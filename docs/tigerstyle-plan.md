@@ -128,7 +128,8 @@ The third build reproduced both published files byte for byte. To repeat it on a
 
 ## Status
 
-Every task in the [task list](tigerstyle-tasks.yaml) is implemented, and each `done_when` command passes on macOS ARM64 with the pinned Odin release. Two steps need a GitHub-hosted runner and are still open.
+Nineteen of the twenty tasks in the [task list](tigerstyle-tasks.yaml) are done. Each of them passes its `done_when` command with the pinned Odin release.
 
-- **Rebuild on a hosted runner.** The v9.0.0 pilot above ran in emulated containers. Dispatch `Rebuild published Linux archive` for `v9.0.0` with `gh workflow run rebuild-release.yml --ref develop -f tag=v9.0.0`, then compare its hashes with the table. Add further targets only after the two runs agree.
-- **Timing calibration.** A manual run of `Startup budget` uploads `native-resources-<os>` with 32 samples per workload from each runner. Native timing has no CI gate. Choose one only from repeated runs on the runner it would gate.
+`archive-pilot` is pending. Its self-test passes, and the v9.0.0 pilot above reproduced the published files in emulated containers. The rebuild has not run on a GitHub-hosted runner. Dispatch `Rebuild published Linux archive` for `v9.0.0` with `gh workflow run rebuild-release.yml --ref develop -f tag=v9.0.0`, then compare its hashes with the table. Add further targets only after the two runs agree.
+
+Native timing has no CI gate. A manual run of `Startup budget` uploads `native-resources-<os>` with 32 samples per workload from each runner. Choose a gate only from repeated runs on the runner it would gate.

@@ -178,7 +178,7 @@ tasks:
       Page old records across rotation and simultaneous sessions. Preserve suggestion-only external
       sources and ranking. Test retrieval of a record larger than the resident window and distinguish
       the selected line's storage from retained history.
-    done_when: ./build_it integration integration.native_history_paging,integration.native_history_sessions,integration.native_autosuggestions
+    done_when: ./build_it integration integration.native_history_paging,integration.native_history_sessions,integration.native_foreign_history_is_suggestion_only,integration.native_autosuggestions
 
   - id: entry-model
     round: 3
@@ -255,7 +255,7 @@ tasks:
     done_when: >-
       ./build_it && WAYU_BIN="$PWD/bin/wayu" ruby tests/integration/test_native_model.rb --seed 17 &&
       ./build_it test test_wayu.test_completed_job_eviction,test_wayu.test_completed_job_eviction_keeps_newest_results &&
-      WAYU_BIN="$PWD/bin/wayu" ./build_it integration integration.native_pipeline_failures
+      WAYU_BIN="$PWD/bin/wayu" ./build_it integration integration.native_pipeline_failures,integration.native_wait_keeps_newest_status
 
   - id: capture-limit
     round: 5

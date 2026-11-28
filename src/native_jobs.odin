@@ -205,9 +205,10 @@ Native_Job_Result :: struct {
 
 NATIVE_COMPLETED_JOB_LIMIT :: 256
 
-// Results are recorded oldest job first. When one pass completes more jobs
-// than the limit retains, the oldest results are the ones evicted and `$!`
-// keeps its status.
+// Results are recorded in the order the jobs started. When one pass finds
+// more completed jobs than the limit retains, the earliest of them are the
+// ones evicted and `$!` keeps its status. Across passes the result recorded
+// first goes first, whichever job it belongs to.
 native_jobs_reap :: proc(s: ^Native_Session) {
 	for i := 0; i < len(s.jobs); {
 		job := &s.jobs[i]

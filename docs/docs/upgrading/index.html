@@ -129,8 +129,10 @@ releases, so they are listed here too.</p>
 <li><p>Host runtime generation now reports exit 74 if a required file cannot be refreshed by
 <code class="nw">wayu build</code>, <code class="nw">wayu init</code>, or a configuration mutation. A saved change remains in the store.
 Correct the path named on stderr, then run <code class="nw">wayu build</code>. Other selected shells are still refreshed.
-<code class="nw">wayu template apply</code> saves all its entries and refreshes once at the end. See
-<a href="/docs/cli/#when-a-runtime-file-cannot-be-refreshed">the CLI reference</a>.</p>
+<code class="nw">wayu template apply</code> saves the entries it adds, then refreshes the runtime files once.
+<code class="nw">wayu path|alias|const add</code> and <code class="nw">remove</code> still run their post-hook for the saved change.
+<code class="nw">wayu plugin restore</code> names a loader file it could not write and still writes the other shells&#39;
+files. See <a href="/docs/cli/#when-a-runtime-file-cannot-be-refreshed">the CLI reference</a>.</p>
 </li>
 <li><p><code class="nw">wayu watch</code> also regenerates when a watched file&#39;s modification time moves backward, for
 example after a restore that keeps the file&#39;s old time.</p>

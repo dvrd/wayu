@@ -714,10 +714,12 @@ regardless of their exit codes, and returns nonzero if a job remains stopped.
 Use `wait %1` for job 1 or `wait "$!"` for the most recent background job.
 `$!` holds the PID of the final process in the pipeline. Either form waits for
 the whole pipeline and returns its pipeline status. With multiple
-operands, `wait` returns the status of the last operand. Wayu retains up to
-256 completed job statuses and drops the oldest job's status first, so `$!`
-keeps its status. A targeted wait consumes its status, and bare `wait` clears
-completed statuses. An unknown, dropped or already consumed job returns 127.
+operands, `wait` returns the status of the last operand. Wayu retains the 256
+most recently completed job statuses. Jobs found complete at the same time
+are recorded in the order they started, so when more than 256 finish before
+the next `wait` or prompt, the earliest ones are dropped and `$!` keeps its
+status. A targeted wait consumes its status, and bare `wait` clears completed
+statuses. An unknown, dropped or already consumed job returns 127.
 
 `read [-r] NAME` reads one line from standard input into a shell variable and
 preserves surrounding spaces. Use `read -r name <file` to preserve backslashes.
@@ -1039,16 +1041,20 @@ This applies to `path`, `alias`, `const`, `template apply`, `optimize`,
 `config edit`, `completions fpath`, `script`, `backup restore` and
 `plugin restore`; `build`, `init` and `reload regenerate` exit `74` the same
 way. Correct the path, then run `wayu build`: it publishes the saved state,
-and running it again changes nothing. An invalid plugins.json still exits
-`78`, with any file failure of the same run on stderr.
+and running it again changes nothing. `build` refreshes `init.<ext>` and
+`turbo.<ext>` only where they exist: if the path you removed was one of
+them, recreate it with `wayu init --shell <shell>` or
+`wayu export --shell <shell>`. An invalid plugins.json still exits `78`, with
+any file failure of the same run on stderr.
 
 A failed write of `entries.json` is a different outcome: it also exits `74`,
 but saves nothing, leaves the runtime as it was and does not say "saved".
 `doctor --fix` lists an unfinished fix under "Manual fixes needed" and keeps
 its own exit status. `wayu watch` prints the diagnostic and keeps watching.
 `--dry-run` writes nothing, and a user-edited `init.<ext>` is never
-rewritten. Hooks run once, with the command that saved the change: its
-post-hook still runs, and the repairing `wayu build` runs no entry hook.
+rewritten. A command that runs hooks (see
+[hooks.conf](config-reference.md#hooksconf)) still runs its post-hook for the
+saved change, and the repairing `wayu build` runs no entry hook.
 
 Tested by `tests/integration/exit_codes.odin` and
 `tests/integration/test_publication.rb`.
