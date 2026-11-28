@@ -1,31 +1,198 @@
 name: Setup pinned Odin
 description: >
-  Install the Odin release pinned in .github/odin-release from the official
-  odin-lang/Odin release assets, verified against the SHA-256 values in
-  .github/odin-release.sha256. No third-party action, no token, no fallback:
-  a missing asset or a checksum mismatch fails the job.
+  Install the Odin compiler pinned in .github/odin-release.
 
-  Bumping Odin: change .github/odin-release and replace every line of
-  .github/odin-release.sha256 (`gh release download <tag> -R odin-lang/Odin
-  -p 'odin-linux-amd64-*' -p 'odin-linux-arm64-*' -p 'odin-macos-arm64-*'`,
-  then `shasum -a 256`).
+  The pin is `<version>:<commit>`: the dvrd/Odin fork at that commit, built
+  from source with the LLVM major in .github/odin-llvm. The commit is fetched
+  by its full hash and checked after checkout; `odin version` and the LLVM
+  backend are checked after the build. The built compiler is cached per runner
+  OS, architecture, LLVM major and commit. No third-party action, no token,
+  no fallback: a mismatch fails the job.
+
+  A tag made before this scheme pins an upstream release name (dev-2026-11a)
+  with .github/odin-release.sha256. The rebuild workflow restores that tag's
+  pin files, and this action then installs the release's official asset after
+  checking its SHA-256.
+
+  Bumping Odin: the pin follows the maintainer's own `odin`. Write
+  `<version>:<full commit>` to .github/odin-release (`odin version` prints the
+  version and the abbreviated commit; the commit must be pushed to dvrd/Odin)
+  and the LLVM major of that build to .github/odin-llvm (`odin report` prints
+  the backend).
 
   Odin publishes no macOS x86_64 toolchain: the macOS Intel release binary
   is cross-compiled on an arm64 Mac (`./build_it build --target=darwin_amd64`).
 
+inputs:
+  cache:
+    description: >
+      'true' reuses a compiler built by an earlier run. Release workflows pass
+      'false' and build it from the pinned source.
+    default: 'true'
+
 runs:
   using: composite
   steps:
-    - name: Install pinned Odin
+    - name: Read the pin
+      id: pin
       shell: bash
       run: |
         set -euo pipefail
         pin_dir="$GITHUB_WORKSPACE/.github"
-        release=$(tr -d '[:space:]' < "$pin_dir/odin-release")
-        if [ -z "$release" ]; then
+        pin=$(tr -d '[:space:]' < "$pin_dir/odin-release")
+        if [ -z "$pin" ]; then
           echo "::error::.github/odin-release is empty"
           exit 1
         fi
+
+        if [[ "$pin" =~ ^([A-Za-z0-9.-]+):([0-9a-f]{40})$ ]]; then
+          version=${BASH_REMATCH[1]}
+          commit=${BASH_REMATCH[2]}
+          llvm=$(tr -d '[:space:]' < "$pin_dir/odin-llvm")
+          if ! [[ "$llvm" =~ ^[0-9]+$ ]]; then
+            echo "::error::.github/odin-llvm must hold the LLVM major of the pinned Odin"
+            exit 1
+          fi
+          {
+            echo "kind=commit"
+            echo "version=$version"
+            echo "commit=$commit"
+            echo "llvm=$llvm"
+          } >> "$GITHUB_OUTPUT"
+        else
+          {
+            echo "kind=release"
+            echo "release=$pin"
+          } >> "$GITHUB_OUTPUT"
+        fi
+
+    # The compiler loads this LLVM at run time, so it is installed on every
+    # job, also when the compiler itself comes from the cache.
+    - name: Install LLVM (macOS)
+      if: steps.pin.outputs.kind == 'commit' && runner.os == 'macOS'
+      shell: bash
+      env:
+        LLVM_MAJOR: ${{ steps.pin.outputs.llvm }}
+      run: |
+        set -euo pipefail
+        if ! brew list --versions "llvm@${LLVM_MAJOR}" >/dev/null 2>&1; then
+          brew install "llvm@${LLVM_MAJOR}"
+        fi
+        "$(brew --prefix "llvm@${LLVM_MAJOR}")/bin/llvm-config" --version
+
+    # From apt.llvm.org, identified by its signing key. clang from the same
+    # LLVM links what Odin compiles, so it goes first on PATH.
+    - name: Install LLVM (Linux)
+      if: steps.pin.outputs.kind == 'commit' && runner.os == 'Linux'
+      shell: bash
+      env:
+        LLVM_MAJOR: ${{ steps.pin.outputs.llvm }}
+        LLVM_APT_KEY: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+      run: |
+        set -euo pipefail
+        codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+        work=$(mktemp -d)
+        curl -sSfL --proto '=https' --retry 3 -o "$work/llvm.asc" \
+          https://apt.llvm.org/llvm-snapshot.gpg.key
+        actual=$(gpg --show-keys --with-colons "$work/llvm.asc" 2>/dev/null |
+          awk -F: '$1 == "fpr" { print $10; exit }' || true)
+        if [ "$actual" != "$LLVM_APT_KEY" ]; then
+          echo "::error::apt.llvm.org signing key is ${actual:-unreadable}, expected $LLVM_APT_KEY"
+          exit 1
+        fi
+        sudo install -D -m 0644 "$work/llvm.asc" /etc/apt/keyrings/apt.llvm.org.asc
+        rm -rf "$work"
+        echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-${LLVM_MAJOR} main" |
+          sudo tee "/etc/apt/sources.list.d/llvm-${LLVM_MAJOR}.list" >/dev/null
+        # Retries and mirror fallback (see the script).
+        "$GITHUB_WORKSPACE/.github/scripts/apt-install.sh" \
+          "clang-${LLVM_MAJOR}" "llvm-${LLVM_MAJOR}-dev" "libclang-rt-${LLVM_MAJOR}-dev"
+        "/usr/lib/llvm-${LLVM_MAJOR}/bin/llvm-config" --version
+        echo "/usr/lib/llvm-${LLVM_MAJOR}/bin" >> "$GITHUB_PATH"
+
+    - name: Cache the built compiler
+      id: cache
+      if: steps.pin.outputs.kind == 'commit' && inputs.cache == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/odin
+        key: odin-${{ runner.os }}-${{ runner.arch }}-llvm${{ steps.pin.outputs.llvm }}-${{ steps.pin.outputs.commit }}
+
+    - name: Build the pinned compiler
+      if: steps.pin.outputs.kind == 'commit' && (inputs.cache != 'true' || steps.cache.outputs.cache-hit != 'true')
+      shell: bash
+      env:
+        ODIN_COMMIT: ${{ steps.pin.outputs.commit }}
+        LLVM_MAJOR: ${{ steps.pin.outputs.llvm }}
+      run: |
+        set -euo pipefail
+        src="$RUNNER_TEMP/odin-src"
+        dest="$RUNNER_TEMP/odin"
+        rm -rf "$src" "$dest"
+        git init -q "$src"
+        cd "$src"
+        git remote add origin https://github.com/dvrd/Odin.git
+        # By hash: the pinned commit need not stay on a branch tip.
+        git fetch -q --depth 1 origin "$ODIN_COMMIT"
+        git checkout -q --detach FETCH_HEAD
+        fetched=$(git rev-parse HEAD)
+        if [ "$fetched" != "$ODIN_COMMIT" ]; then
+          echo "::error::fetched $fetched, .github/odin-release pins $ODIN_COMMIT"
+          exit 1
+        fi
+
+        if [ "$RUNNER_OS" = macOS ]; then
+          LLVM_CONFIG="$(brew --prefix "llvm@${LLVM_MAJOR}")/bin/llvm-config"
+        else
+          LLVM_CONFIG="/usr/lib/llvm-${LLVM_MAJOR}/bin/llvm-config"
+        fi
+        export LLVM_CONFIG
+        ./build_odin.sh release
+
+        # What a release archive holds: the compiler and its collections.
+        mkdir -p "$dest"
+        cp -R odin base core vendor shared LICENSE "$dest/"
+        rm -rf "$src"
+
+    - name: Check the compiler against the pin
+      if: steps.pin.outputs.kind == 'commit'
+      shell: bash
+      env:
+        PIN_VERSION: ${{ steps.pin.outputs.version }}
+        PIN_COMMIT: ${{ steps.pin.outputs.commit }}
+        LLVM_MAJOR: ${{ steps.pin.outputs.llvm }}
+      run: |
+        set -euo pipefail
+        dest="$RUNNER_TEMP/odin"
+        if [ ! -x "$dest/odin" ]; then
+          echo "::error::no odin executable in $dest"
+          exit 1
+        fi
+        # `odin version` ends in <version>:<abbreviated commit>.
+        have=$("$dest/odin" version | awk '{ print $NF }')
+        version=${have%%:*}
+        short=${have#*:}
+        if [ "$version" != "$PIN_VERSION" ] || [ "${#short}" -lt 7 ] ||
+           [ "${PIN_COMMIT#"$short"}" = "$PIN_COMMIT" ]; then
+          echo "::error::odin is $have, .github/odin-release pins $PIN_VERSION:$PIN_COMMIT"
+          exit 1
+        fi
+        backend=$("$dest/odin" report |
+          awk -F'LLVM ' '/Backend: LLVM/ { split($2, v, "."); print v[1] }')
+        if [ "$backend" != "$LLVM_MAJOR" ]; then
+          echo "::error::odin uses LLVM ${backend:-unknown}, .github/odin-llvm pins $LLVM_MAJOR"
+          exit 1
+        fi
+        echo "$dest" >> "$GITHUB_PATH"
+
+    - name: Install the pinned upstream release (tags before the fork pin)
+      if: steps.pin.outputs.kind == 'release'
+      shell: bash
+      env:
+        RELEASE: ${{ steps.pin.outputs.release }}
+      run: |
+        set -euo pipefail
+        pin_dir="$GITHUB_WORKSPACE/.github"
 
         # Only the runners the workflows build on (ubuntu-24.04,
         # ubuntu-24.04-arm, macos-15). Intel Macs only run binaries.
@@ -38,11 +205,11 @@ runs:
             exit 1 ;;
           *) echo "::error::no pinned Odin asset for $RUNNER_OS/$RUNNER_ARCH"; exit 1 ;;
         esac
-        asset="odin-${platform}-${release}.tar.gz"
+        asset="odin-${platform}-${RELEASE}.tar.gz"
 
         expected=$(awk -v a="$asset" '$2 == a { print $1 }' "$pin_dir/odin-release.sha256")
         if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
-          echo "::error::.github/odin-release.sha256 has no sha256 for $asset (bump it with .github/odin-release)"
+          echo "::error::.github/odin-release.sha256 has no sha256 for $asset"
           exit 1
         fi
 
@@ -51,7 +218,7 @@ runs:
         rm -rf "$work" "$dest"
         mkdir -p "$work" "$dest"
         curl -sSfL --proto '=https' --retry 3 -o "$work/$asset" \
-          "https://github.com/odin-lang/Odin/releases/download/${release}/${asset}"
+          "https://github.com/odin-lang/Odin/releases/download/${RELEASE}/${asset}"
 
         if command -v sha256sum >/dev/null 2>&1; then
           actual=$(sha256sum "$work/$asset" | awk '{print $1}')

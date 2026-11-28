@@ -23,6 +23,10 @@ on:
         description: "Prefix for the uploaded artifact names (keeps CI's apart from the release's in one run)"
         type: string
         default: ''
+      odin-cache:
+        description: "Reuse a cached build of the pinned Odin (a release passes false and builds it from source)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -61,6 +65,8 @@ jobs:
 
     - name: Setup Odin
       uses: ./.github/actions/setup-odin
+      with:
+        cache: ${{ inputs.odin-cache }}
 
     # ./build_it build is the one release build: on macOS targets it passes
     # -minimum-os-version from .github/macos-minimum-version (Odin otherwise
