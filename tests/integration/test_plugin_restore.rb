@@ -45,6 +45,7 @@ class PluginRestoreTest
       test_backup_failure_rolls_back
       test_existing_checkout
       test_runtime_publication_failure
+      test_loader_publication_failure
       test_destination_collision
       test_invalid_metadata
       test_unpinned_branch
@@ -195,10 +196,33 @@ class PluginRestoreTest
           git('-C', checkout(home), 'rev-parse', 'HEAD') == @sha, out)
     Dir.rmdir(core)
     command(home, 'build')
-    out = command(home, 'plugin', 'restore')
     loaded, st = Open3.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
-    check('build repairs the runtime and a repeated restore keeps the checkout',
-          out.include?('Keeping existing checkout') && st.success? && loaded.include?('old'), out + loaded)
+    check('build repairs the runtime without another restore', st.success? && loaded.include?('old'), loaded)
+    out = command(home, 'plugin', 'restore')
+    check('a repeated restore keeps the checkout', out.include?('Keeping existing checkout') &&
+          git('-C', checkout(home), 'rev-parse', 'HEAD') == @sha, out)
+  end
+
+  # A loader that cannot be written is named with its shell. The other shells'
+  # loaders and the runtime are still written, and build publishes the rest.
+  def test_loader_publication_failure
+    home = fixture('loader')
+    loader = data(home) + '/plugins.zsh'
+    FileUtils.rm_f(loader)
+    Dir.mkdir(loader)
+    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    others = %w[bash fish].all? do |shell|
+      file = data(home) + "/plugins.#{shell}"
+      File.file?(file) && File.read(file).include?('plugins/origin')
+    end
+    check('a blocked loader is named, the other loaders are written and the plugin is kept',
+          st.exitstatus == 74 && out.include?("zsh runtime file #{loader}") && out.include?('changes saved') &&
+          out.include?('wayu build') && others && config(home)['plugins'][0]['installed_path'] == checkout(home) &&
+          git('-C', checkout(home), 'rev-parse', 'HEAD') == @sha, out)
+    Dir.rmdir(loader)
+    command(home, 'build')
+    loaded, st = Open3.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
+    check('build publishes the loader that was blocked', st.success? && loaded.include?('old'), loaded)
   end
 
   def test_backup_failure_rolls_back
