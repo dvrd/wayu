@@ -10,8 +10,7 @@ usage: >
   Group the publication tasks into one green, documented behavior change before merging to develop.
   Each behavior-changing PR also owns its upgrade note, applicable CLI/config reference and regenerated
   site files, even when these cross-cutting files are omitted from the primary edit sites below.
-  A task with status done is merged and its done_when command passes. A pending task names the
-  step that is left.
+  A task with status done is merged and its done_when command passes.
 delivery_gates:
   - ./build_it check
   - ./build_it test
@@ -195,11 +194,7 @@ tasks:
 
   - id: archive-pilot
     round: 3
-    status: pending
-    pending: >
-      Run the workflow for v9.0.0 on a GitHub-hosted runner (gh workflow run rebuild-release.yml
-      --ref develop -f tag=v9.0.0) and compare it with the emulated pilot in the roadmap. Add
-      further targets only after the two agree.
+    status: done
     title: Independently rebuild one published Linux AMD64 archive
     depends_on: []
     files: [tests/release/rebuild_linux.sh, .github/workflows/rebuild-release.yml]
