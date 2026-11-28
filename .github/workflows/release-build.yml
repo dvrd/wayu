@@ -57,16 +57,40 @@ jobs:
             target: darwin_amd64
 
     steps:
-    - name: Checkout code
+    # The compiler is set up from the commit that started the run, before
+    # inputs.ref is checked out: nothing from that ref runs while the compiler
+    # is built or taken from the cache.
+    - name: Checkout the triggering commit
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
-        ref: ${{ inputs.ref }}
         persist-credentials: false
 
     - name: Setup Odin
       uses: ./.github/actions/setup-odin
       with:
         cache: ${{ inputs.odin-cache }}
+
+    - name: Remember the compiler pin
+      if: inputs.ref != ''
+      run: cat .github/odin-release .github/odin-llvm > "$RUNNER_TEMP/odin-pin"
+
+    - name: Checkout the ref to build
+      if: inputs.ref != ''
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        ref: ${{ inputs.ref }}
+        persist-credentials: false
+
+    # A release is built with the compiler its own tag pins.
+    - name: Check that the ref pins this compiler
+      if: inputs.ref != ''
+      env:
+        REF: ${{ inputs.ref }}
+      run: |
+        if ! cat .github/odin-release .github/odin-llvm | cmp -s - "$RUNNER_TEMP/odin-pin"; then
+          echo "::error::$REF pins another Odin compiler than the commit that started this run"
+          exit 1
+        fi
 
     # ./build_it build is the one release build: on macOS targets it passes
     # -minimum-os-version from .github/macos-minimum-version (Odin otherwise
