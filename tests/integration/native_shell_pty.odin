@@ -761,3 +761,41 @@ native_history_sessions :: proc(t: ^testing.T) {
 		"\"echo rotated\"\n\"echo rotated\"\n\"echo after-rotation\"\n",
 	)
 }
+
+// The launching shell's history only feeds suggestions: Up and Ctrl+R never
+// recall it, and its file is neither rewritten nor copied into Wayu's history.
+@(test)
+native_foreign_history_is_suggestion_only :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	launching := fmt.tprintf("%s/.zsh_history", cli.home)
+	recorded :: ": 1700000000:0;echo from-launching-shell\n"
+	write_fixture(t, launching, recorded)
+	set_cli_env(&cli, "HISTFILE", launching)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo from-")
+	expect_text(t, fd, "\x1b[2mlaunching-shell")
+	// Ctrl+U clears the line. Up has no native command to recall.
+	send(t, fd, "\x15\x1b[Aecho recalled-nothing\r")
+	expect_text(t, fd, "\x1b[?2004lrecalled-nothing\r\n")
+	expect_text(t, fd, "wayu> ")
+	// Ctrl+R finds no native match; Enter leaves the line empty.
+	send(t, fd, "\x12launching\recho search-empty\r")
+	expect_text(t, fd, "\x1b[?2004lsearch-empty\r\n")
+	expect_text(t, fd, "wayu> ")
+	testing.expect_value(t, read_fixture(t, launching), recorded)
+	testing.expect_value(
+		t,
+		read_fixture(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
+		"\"echo recalled-nothing\"\n\"echo search-empty\"\n",
+	)
+}
