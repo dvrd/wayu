@@ -467,6 +467,22 @@ native_shell_arithmetic_and_wait :: proc(t: ^testing.T) {
 	testing.expect_value(t, out, "13\n64\n")
 }
 
+// More background jobs finish than Wayu keeps statuses for, before anything
+// collects them. The newest job's status is still there for `wait "$!"`.
+@(test)
+native_wait_keeps_newest_status :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`for i in $(seq 1 300); do sh -c "exit $((i % 50 + 1))" & done; last=$!; sleep 1; wait "$last" || echo "newest $?"; wait %300 2>/dev/null || echo "consumed $?"`,
+	)
+	testing.expect_value(t, out, "newest 1\nconsumed 127\n")
+}
+
 @(test)
 native_shell_unhandled_status :: proc(t: ^testing.T) {
 	cli := new_cli(t)

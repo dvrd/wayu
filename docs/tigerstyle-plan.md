@@ -106,7 +106,7 @@ green CI on `develop`. [Task dependencies and verification commands](tigerstyle-
 
 ## Recovery campaign cadence
 
-Pull requests run seed 17 across six rename boundaries. The extended campaign runs seeds 17, 29, 43 and 97 on both operating systems, with a separate 24-case trace for each platform. The replay workload took 14.44 seconds on the ARM64 Mac and 25.58 seconds on the ARM64 Linux VM, including four instrumented builds per platform. These measurements exclude runner setup. A manual dispatch accepts other seeds. The weekly schedule checks `develop` on Mondays at 05:23 UTC once the workflow reaches the default branch. [Campaign workflow](../.github/workflows/failure-campaign.yml)
+Pull requests run seed 17 across six rename boundaries. The extended campaign runs seeds 17, 29, 43 and 97 on both operating systems, with a separate 24-case trace for each platform. The replay workload took 14.44 seconds on the ARM64 Mac and 25.58 seconds on the ARM64 Linux VM, including four instrumented builds per platform. These measurements exclude runner setup. A manual dispatch accepts other seeds. The weekly schedule runs on Mondays at 05:23 UTC from `develop`, the repository's default branch. [Campaign workflow](../.github/workflows/failure-campaign.yml)
 
 ## Linux AMD64 rebuild pilot
 
@@ -125,3 +125,15 @@ At the original paths, the executable's 157 absolute Odin paths and the hashes o
 
 
 The third build reproduced both published files byte for byte. To repeat it on a clean Ubuntu 24.04 AMD64 runner, check out v9.0.0 at `/home/runner/work/wayu/wayu`, install the tag's verified Odin at `/home/runner/work/_temp/odin`, and install `libgcc-14-dev=14.2.0-4ubuntu2~24.04.1`. Check that `clang -print-file-name=crtbeginS.o` selects the GCC 14 object. Run the verifier from the separate implementation checkout with `WAYU_REBUILD_CHECKOUT=/home/runner/work/wayu/wayu` and that Odin first on PATH. The published-tag checkout must match the requested commit. The verifier compares the downloaded release with freshly built bytes.
+
+On 28 November 2026 the workflow ran for v9.0.0 on a GitHub-hosted `ubuntu-24.04` runner, image `20261122.23.1` ([run 46192315935](https://github.com/dvrd/wayu/actions/runs/46192315935)). It checked out `ce3cc51` and used the same Odin, Clang 18.1.3, GNU ld 2.42, GNU tar 1.35 and gzip 1.12. The linker took `/usr/lib/gcc/x86_64-linux-gnu/14/crtbeginS.o` from the image, GCC `14.2.0-4ubuntu2~24.04.1`. The executable and the archive matched the published files byte for byte, with the hashes in the first row of the table. The self-test in the same job detected a changed payload and a packaging-only change. The run's `linux-amd64-rebuild` artifact holds the log and the ELF diagnostics.
+
+The emulated build and the hosted run agree. That is the condition the plan sets for extending the comparison to another target.
+
+## Status
+
+All twenty tasks in the [task list](tigerstyle-tasks.yaml) are done. Each passes its `done_when` command with the pinned Odin release. `archive-pilot` passed on the hosted runner described above.
+
+Extending the rebuild comparison to another target is the next step. It is not part of this task list.
+
+Native timing has no CI gate. A manual run of `Startup budget` uploads `native-resources-<os>` with 32 samples per workload from each runner. Choose a gate only from repeated runs on the runner it would gate.

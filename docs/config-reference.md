@@ -1051,7 +1051,12 @@ Placeholder quoting:
 
 Hooks run with `sh -c`, stdin on `/dev/null`; their exit status is ignored.
 A hook's stdout and stderr are shown. Pre-hooks run only when the operation will change something,
-post-hooks only after a successful write, and none under `--dry-run`. Hooks
+post-hooks only after the change was saved, and none under `--dry-run`. The path, alias and
+constant events fire for `wayu path|alias|const add` and `remove`. Commands that change entries in
+bulk (`template apply`, `optimize`, `path clean`, `path dedup`, `doctor --fix`) run no entry hook.
+When one of those `add` or `remove` commands saves its change and then exits `74` because a
+runtime file could not be refreshed, its post-hook still runs; the `wayu build` that repairs the
+runtime runs no entry hook. Hooks
 run outside wayu's config lock (pre-hooks before it is taken, post-hooks
 after it is released), so a hook may run `wayu` itself. A hook still running
 after 30 s is killed with its child processes (the CLI prints a warning
