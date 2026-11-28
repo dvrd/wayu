@@ -41,15 +41,26 @@ WayuFixture.with_directory('wayu-replay') do |workspace|
             raise "#{file} changed before its rename" unless observed[index] == before[index]
           end
         end
-        # A renamed runtime is complete: a fresh shell loads it and has the
-        # entry. A shell whose runtime was not reached still has the old one.
+        # A fresh shell loads a renamed runtime and has the entry. A shell whose
+        # runtime was not reached still has the old one. The anchor shows that
+        # the runtime loaded at all: without it every name would look absent.
         { 'core.bash' => 'bash', 'core.zsh' => 'zsh' }.each do |file, shell|
+          loaded, anchor, = model.probe(shell, 'aliases', 'probe_anchor')
+          raise "fresh #{shell} did not load #{file}: #{anchor}" unless loaded.success? && anchor.include?('echo anchor')
           status, out, = model.probe(shell, 'aliases', 'interrupted')
           if files.index(file) < renamed
             raise "fresh #{shell} did not load the renamed #{file}: #{out}" unless status.success? && out.include?('echo interrupted')
           else
             raise "fresh #{shell} has an entry before #{file} was renamed: #{out}" unless status.exitstatus == 1
           end
+        end
+        # A renamed runtime was complete at its rename: regenerating it with
+        # the binary that wrote it changes nothing in it.
+        _, build_err, built = Open3.capture3(model.env, instrumented, 'build', unsetenv_others: true)
+        raise "instrumented build: #{build_err}" unless built.success?
+        files.each_with_index do |file, index|
+          next if index.zero? || index >= renamed
+          raise "#{file} was incomplete at its rename" unless File.binread(File.join(model.data, file)) == observed[index]
         end
         2.times { model.command('build') }
         model.verify_shells

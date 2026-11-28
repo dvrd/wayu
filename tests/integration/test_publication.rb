@@ -54,6 +54,22 @@ class PublicationTest
     unblock(file)
   end
 
+  # A non-empty directory where a bytecode file belongs cannot be removed as a
+  # file. Earlier commands compile bytecode in the background and may still
+  # install theirs at this path, so retry until the directory is in place; a
+  # later install then lands inside it and leaves it there.
+  def obstruct_bytecode(file)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    begin
+      FileUtils.rm_rf(data(file))
+      FileUtils.mkdir_p(File.join(data(file), 'keep'))
+    rescue Errno::EEXIST, Errno::ENOTDIR
+      raise if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      retry
+    end
+    data(file)
+  end
+
   def saved_failure!(err, path, shell = 'bash')
     return if err.include?(path) && err.include?("#{shell} runtime file") && err.include?('changes saved') && err.include?('wayu build')
     raise "missing partial-save diagnostic for #{path}: #{err}"
@@ -61,18 +77,33 @@ class PublicationTest
 
   def shell_output(shell, script)
     args = shell == 'bash' ? ['--noprofile', '--norc'] : ['-f']
-    out, status = Open3.capture2e({ 'HOME' => @tmp_home }, shell, *args, '-c', "source \"$1\" && { #{script}\n}", shell, data("init.#{shell}"))
+    # Only HOME and PATH: an inherited BASH_ENV or ENV would run the caller's startup code.
+    out, status = Open3.capture2e({ 'HOME' => @tmp_home, 'PATH' => ENV.fetch('PATH') }, shell, *args, '-c',
+                                  "source \"$1\" && { #{script}\n}", shell, data("init.#{shell}"), unsetenv_others: true)
     raise "fresh #{shell}: #{out}" unless status.success?
     out
   end
 
-  # Every regular file and link under the test home. Bytecode is compiled in the
-  # background after a command returns, so it is not part of a command's writes.
+  # Every file, link and directory under the test home. Bytecode is compiled in
+  # the background after a command returns, so it is not part of a command's writes.
   def snapshot
-    Dir.glob(File.join(@tmp_home, '**', '*'), File::FNM_DOTMATCH).sort.each_with_object({}) do |path, files|
-      next if path.end_with?('.zwc') || File.directory?(path)
-      files[path] = File.symlink?(path) ? File.readlink(path) : Digest::SHA256.file(path).hexdigest
+    Dir.glob(File.join(@tmp_home, '**', '*'), File::FNM_DOTMATCH).sort.each_with_object({}) do |path, entries|
+      next if path.end_with?('.zwc')
+      entries[path] = if File.symlink?(path) then "link to #{File.readlink(path)}"
+                      elsif File.directory?(path) then 'directory'
+                      else Digest::SHA256.file(path).hexdigest
+                      end
     end
+  end
+
+  # Runs the block and fails when it created, removed or changed anything.
+  def unchanged(what)
+    before = snapshot
+    result = yield
+    after = snapshot
+    changed = (before.keys | after.keys).reject { |path| before[path] == after[path] }
+    raise "#{what} changed the filesystem: #{changed.first(5).inspect}" unless changed.empty?
+    result
   end
 
   def entry
@@ -151,12 +182,12 @@ class PublicationTest
 
       # A dry run previews and leaves every file as it was, obstruction or not,
       # and runs no hook.
-      before = snapshot
-      out, = cli('alias', 'add', 'preview', 'true', '--dry-run')
-      raise "dry run did not preview the change: #{out}" unless out.include?('preview')
-      cli('const', 'rm', 'PUBLICATION_VAR', '--dry-run')
-      cli('build', '--dry-run')
-      raise 'a dry run changed the filesystem' unless snapshot == before
+      unchanged('a dry run') do
+        out, = cli('alias', 'add', 'preview', 'true', '--dry-run')
+        raise "dry run did not preview the change: #{out}" unless out.include?('preview')
+        cli('const', 'rm', 'PUBLICATION_VAR', '--dry-run')
+        cli('build', '--dry-run')
+      end
     end
 
     2.times { cli('build') }
@@ -181,9 +212,7 @@ class PublicationTest
 
     # Stale zsh bytecode that cannot be removed would shadow the new text: the
     # refresh fails for zsh and the diagnostic names the bytecode file.
-    zwc = data('core.zsh.zwc')
-    FileUtils.rm_rf(zwc)
-    FileUtils.mkdir_p(File.join(zwc, 'keep'))
+    zwc = obstruct_bytecode('core.zsh.zwc')
     _, err = cli('alias', 'add', 'bytecode_probe', 'true', code: 74)
     saved_failure!(err, data('core.zsh'), 'zsh')
     raise "bytecode obstruction not named: #{err}" unless err.include?(zwc)
@@ -275,11 +304,11 @@ class PublicationTest
       raise "template repeated or mislabeled the failure: #{err}" if err.include?('skipped') || err.scan('could not refresh').size != 1
       raise "template reported success: #{out}" if out.include?('template applied')
       raise 'template entries were not saved' unless store_map('aliases')['gs'] == 'git status'
-      raise 'template dry run wrote' unless cli('template', 'apply', 'full', '--dry-run').first.include?('Nothing was written')
+      out, = unchanged('a template dry run') { cli('template', 'apply', 'full', '--dry-run') }
+      raise "template dry run: #{out}" unless out.include?('Nothing was written')
 
       File.write(bashrc, LOADER + "alias moved_by_optimize='true'\n")
-      cli('optimize', '--dry-run')
-      raise 'optimize dry run wrote' unless File.read(bashrc).include?('moved_by_optimize') && !store_map('aliases').key?('moved_by_optimize')
+      unchanged('an optimize dry run') { cli('optimize', '--dry-run') }
       saved_failure!(cli('optimize', '--yes', code: 74).last, core)
       raise 'optimize did not keep its completed move' unless store_map('aliases')['moved_by_optimize'] == 'true' && File.read(bashrc) == LOADER
 
@@ -348,6 +377,8 @@ class PublicationTest
       saved_failure!(err, core)
       raise 'a diagnostic printed the secret value' if (out + err).include?(SECRET)
       raise 'the removed secret is still stored' if read_entries['env'].any? { |e| e['name'] == 'PUBLICATION_SECRET' }
+      raise 'the removed secret left its ciphertext behind' if File.file?(data('secrets.json')) && File.read(data('secrets.json')).include?('PUBLICATION_SECRET')
+      cli('const', 'get', 'PUBLICATION_SECRET', code: 65)
       raise 'the key changed during a failed refresh' unless File.binread(key_file) == key
       cli('const', 'add', 'PUBLICATION_SECRET', SECRET, '--secret', code: 74)
     end

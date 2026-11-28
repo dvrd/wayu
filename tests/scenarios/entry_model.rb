@@ -69,8 +69,10 @@ class EntryModel
   end
 
   # One name as a fresh host shell sees it: [status, stdout, stderr]. Status 1
-  # means the shell loaded its runtime and does not have the name.
+  # means the shell loaded its runtime and does not have the name. Without a
+  # core file init only prints a hint, and every name would look absent.
   def probe(shell, kind, name)
+    raise "#{shell} has no runtime file to load" unless File.file?("#{@data}/core.#{shell}")
     args = shell == 'bash' ? ['--noprofile', '--norc'] : ['-f']
     lookup = kind == 'env' ? %q{printenv "$2"} : %q{alias "$2"}
     out, err, status = Open3.capture3(@env, shell, *args, '-c',
