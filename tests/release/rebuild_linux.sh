@@ -57,6 +57,7 @@ epoch=$(git show -s --format=%ct "$commit")
   sha256sum -c "$asset.sha256"
   echo "Tag $tag, commit $commit, epoch $epoch"
   odin version
+  odin report | awk '/Backend:/ { $1 = $1; print }'
   clang --version
   crt=$(clang -print-file-name=crtbeginS.o)
   echo "Linker startup object $crt"
