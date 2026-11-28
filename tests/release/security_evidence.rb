@@ -12,7 +12,7 @@ puts "Dirty: #{!Open3.capture2('git', 'status', '--porcelain').first.empty?}"
   path = "src/#{name}.odin"
   puts "#{Digest::SHA256.file(path).hexdigest}  #{path}"
 end
-puts File.read('.github/odin-release').strip
+puts "Odin #{File.read('.github/odin-release').strip}, LLVM #{File.read('.github/odin-llvm').strip}"
 if ARGV == ['--manifest-only']
   puts 'Source manifest only; use the accompanying CI job logs for test outcomes.'
   exit 0
