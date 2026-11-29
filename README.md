@@ -64,15 +64,17 @@ Homebrew-managed wayu unless `WAYU_FORCE=1`. Run it again to upgrade.
 
 ### From source
 
-Requires the Odin compiler pinned in
-[`.github/odin-release`](.github/odin-release): the
-[`dvrd/Odin`](https://github.com/dvrd/Odin) fork at the commit named there,
-built with the LLVM major in [`.github/odin-llvm`](.github/odin-llvm). CI and
-releases build exactly that compiler; `./build_it` warns when your `odin` is
-a different one.
+Requires an [Odin compiler](https://odin-lang.org/docs/install/). CI and
+releases are built with the one pinned in
+[`.github/odin-release`](.github/odin-release): a commit of
+[`dvrd/Odin`](https://github.com/dvrd/Odin), built with the LLVM major in
+[`.github/odin-llvm`](.github/odin-llvm). wayu uses only Odin's `core` and
+`base` packages, so another Odin with the same `core` can build it too, but
+only the pinned one is tested; `./build_it` warns when your `odin` is a
+different one. To build the pinned compiler:
 
 ```bash
-# The pinned compiler: needs clang and the LLVM major in .github/odin-llvm
+# Needs clang and the LLVM major in .github/odin-llvm
 git clone https://github.com/dvrd/Odin ../Odin
 git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
 (cd ../Odin && ./build_odin.sh release)
