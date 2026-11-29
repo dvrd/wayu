@@ -136,11 +136,11 @@ installs that release, <code class="nw">WAYU_INSTALL_DIR</code> another director
 install next to a Homebrew-managed wayu (<code class="nw">WAYU_FORCE=1</code> overrides), and says
 when the directory is not on your <code class="nw">PATH</code>. To upgrade, run it again. Read it
 first if you like: <a href="https://wayu.dvrd.io/install.sh" rel="noopener">install.sh</a>.</p>
-<p>Other platforms (older macOS, musl Linux, the BSDs) build from source. It
-needs the Odin compiler pinned in
-<a href="https://github.com/dvrd/wayu/blob/main/.github/odin-release" rel="noopener"><code class="nw">.github/odin-release</code></a>:
-the <a href="https://github.com/dvrd/Odin" rel="noopener"><code class="nw">dvrd/Odin</code></a> fork at that commit, built
-with clang and the LLVM major in <code class="nw">.github/odin-llvm</code>:</p>
+<p>Other platforms (older macOS, musl Linux, the BSDs) build from source with
+an Odin compiler. Releases are built and tested with the one pinned in
+<a href="https://github.com/dvrd/wayu/blob/main/.github/odin-release" rel="noopener"><code class="nw">.github/odin-release</code></a>,
+a commit of <a href="https://github.com/dvrd/Odin" rel="noopener"><code class="nw">dvrd/Odin</code></a> built with clang and
+the LLVM major in <code class="nw">.github/odin-llvm</code>:</p>
 <div class="code"><pre><code class="language-bash">git clone https://github.com/dvrd/wayu &amp;&amp; cd wayu
 git clone https://github.com/dvrd/Odin ../Odin
 git -C ../Odin checkout &quot;$(cut -d: -f2 .github/odin-release)&quot;

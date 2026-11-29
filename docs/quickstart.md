@@ -30,11 +30,11 @@ install next to a Homebrew-managed wayu (`WAYU_FORCE=1` overrides), and says
 when the directory is not on your `PATH`. To upgrade, run it again. Read it
 first if you like: [install.sh](https://wayu.dvrd.io/install.sh).
 
-Other platforms (older macOS, musl Linux, the BSDs) build from source. It
-needs the Odin compiler pinned in
-[`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release):
-the [`dvrd/Odin`](https://github.com/dvrd/Odin) fork at that commit, built
-with clang and the LLVM major in `.github/odin-llvm`:
+Other platforms (older macOS, musl Linux, the BSDs) build from source with
+an Odin compiler. Releases are built and tested with the one pinned in
+[`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release),
+a commit of [`dvrd/Odin`](https://github.com/dvrd/Odin) built with clang and
+the LLVM major in `.github/odin-llvm`:
 
 ```bash
 git clone https://github.com/dvrd/wayu && cd wayu
