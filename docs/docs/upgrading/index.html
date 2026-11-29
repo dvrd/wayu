@@ -137,9 +137,9 @@ files. See <a href="/docs/cli/#when-a-runtime-file-cannot-be-refreshed">the CLI 
 <li><p><code class="nw">wayu watch</code> also regenerates when a watched file&#39;s modification time moves backward, for
 example after a restore that keeps the file&#39;s old time.</p>
 </li>
-<li><p>Building from source needs an Odin whose <code class="nw">core:encoding/json</code> is newer than the
-<code class="nw">dev-2026-11a</code> release. CI and releases now use the compiler pinned in <code class="nw">.github/odin-release</code>,
-a commit of <a href="https://github.com/dvrd/Odin" rel="noopener"><code class="nw">dvrd/Odin</code></a> built with LLVM 22. The README&#39;s
+<li><p>CI and releases are now built with the Odin compiler pinned in <code class="nw">.github/odin-release</code>: a commit
+of <a href="https://github.com/odin-lang/Odin" rel="noopener"><code class="nw">odin-lang/Odin</code></a> master, built from source with LLVM 22.
+The upstream <code class="nw">dev-2026-11a</code> release is older and does not compile wayu. The README&#39;s
 &quot;From source&quot; section has the commands. Installing a release is unchanged.</p>
 </li>
 <li><p>Source installation runs host-shell setup only for Bash, Zsh, and Fish. With Wayu, another login shell, or no login shell set, the installed native shell is ready to run directly.</p>

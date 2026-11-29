@@ -105,8 +105,8 @@ main :: proc() {
 }
 
 // The Odin compiler wayu is built and released with (CI + release builds):
-// `<version>:<commit>` of the dvrd/Odin fork, for example
-// dev-2026-11:54322e177b44c492ea86fecbbcff124e9d45e286.
+// `<version>:<commit>` of odin-lang/Odin master, for example
+// dev-2026-11:b5370a9bb8939e1618ee87e46edb88004d71fd2b.
 ODIN_PIN_FILE :: ".github/odin-release"
 
 compiler_version: string
@@ -134,7 +134,9 @@ warn_if_odin_unpinned :: proc() {
 		return
 	}
 	bld.log_warn("Odin is '%s' but wayu pins %s (see %s).", have, pin, ODIN_PIN_FILE)
-	bld.log_warn("Build that commit of https://github.com/dvrd/Odin (README.md, \"From source\").")
+	bld.log_warn(
+		"Build that commit of https://github.com/odin-lang/Odin (README.md, \"From source\").",
+	)
 }
 
 // `have` is what `odin version` prints: it ends in `<version>:<commit>` with

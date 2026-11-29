@@ -17,8 +17,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The tag's own compiler pin: every pin file the tag has, and none it
-      # lacks. Tags before the fork pin carry a release name and its checksums;
-      # later tags carry a fork commit and its LLVM major.
+      # lacks. Tags before the commit pin carry a release name and its checksums;
+      # later tags carry an Odin master commit and its LLVM major.
       - name: Validate tag and select the release compiler
         env:
           TAG: ${{ inputs.tag }}

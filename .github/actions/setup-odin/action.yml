@@ -2,7 +2,7 @@ name: Setup pinned Odin
 description: >
   Install the Odin compiler pinned in .github/odin-release.
 
-  The pin is `<version>:<commit>`: the dvrd/Odin fork at that commit, built
+  The pin is `<version>:<commit>`: odin-lang/Odin master at that commit, built
   from source with the LLVM major in .github/odin-llvm. The commit is fetched
   by its full hash and checked after checkout; `odin version` and the LLVM
   backend are checked after the build. The built compiler is cached per runner
@@ -14,11 +14,10 @@ description: >
   pin files, and this action then installs the release's official asset after
   checking its SHA-256.
 
-  Bumping Odin: the pin follows the maintainer's own `odin`. Write
-  `<version>:<full commit>` to .github/odin-release (`odin version` prints the
-  version and the abbreviated commit; the commit must be pushed to dvrd/Odin)
-  and the LLVM major of that build to .github/odin-llvm (`odin report` prints
-  the backend).
+  Bumping Odin: write `<version>:<full commit>` of an odin-lang/Odin master
+  commit to .github/odin-release (`odin version` of a build of it prints the
+  version and the abbreviated commit) and the LLVM major to build it with to
+  .github/odin-llvm (`odin report` prints the backend).
 
   Odin publishes no macOS x86_64 toolchain: the macOS Intel release binary
   is cross-compiled on an arm64 Mac (`./build_it build --target=darwin_amd64`).
@@ -131,8 +130,8 @@ runs:
         rm -rf "$src" "$dest"
         git init -q "$src"
         cd "$src"
-        git remote add origin https://github.com/dvrd/Odin.git
-        # By hash: the pinned commit need not stay on a branch tip.
+        git remote add origin https://github.com/odin-lang/Odin.git
+        # By hash: master moves on, the pin does not.
         git fetch -q --depth 1 origin "$ODIN_COMMIT"
         git checkout -q --detach FETCH_HEAD
         fetched=$(git rev-parse HEAD)
@@ -185,7 +184,7 @@ runs:
         fi
         echo "$dest" >> "$GITHUB_PATH"
 
-    - name: Install the pinned upstream release (tags before the fork pin)
+    - name: Install the pinned upstream release (tags before the commit pin)
       if: steps.pin.outputs.kind == 'release'
       shell: bash
       env:

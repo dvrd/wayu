@@ -33,12 +33,12 @@ first if you like: [install.sh](https://wayu.dvrd.io/install.sh).
 Other platforms (older macOS, musl Linux, the BSDs) build from source with
 an Odin compiler. Releases are built and tested with the one pinned in
 [`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release),
-a commit of [`dvrd/Odin`](https://github.com/dvrd/Odin) built with clang and
+a commit of [`odin-lang/Odin`](https://github.com/odin-lang/Odin) master built with clang and
 the LLVM major in `.github/odin-llvm`:
 
 ```bash
 git clone https://github.com/dvrd/wayu && cd wayu
-git clone https://github.com/dvrd/Odin ../Odin
+git clone https://github.com/odin-lang/Odin ../Odin
 git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
 (cd ../Odin && ./build_odin.sh release) && export PATH="$PWD/../Odin:$PATH"
 odin build build -out:build_it && ./build_it install   # installs to ~/.local/bin
