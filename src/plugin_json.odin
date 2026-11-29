@@ -61,12 +61,12 @@ read_plugin_config_json :: proc(relocate := false) -> (config: PluginConfigJSON,
 	json_err := json.unmarshal(data, &config, spec = .JSON5)
 	if json_err != nil {
 		fmt.eprintfln("Error: Failed to parse plugins.json: %v", json_err)
-		// A type error owns the name of the field it stopped at.
-		#partial switch e in json_err {
-		case json.Unsupported_Type_Error:
-			delete(e.field)
-		case json.Unknown_Field_Error:
-			delete(e.field)
+		// A type error owns the name of the field it stopped at. Older
+		// core:encoding/json has no such field and nothing to free.
+		when intrinsics.type_has_field(json.Unsupported_Type_Error, "field") {
+			if e, is_type := json_err.(json.Unsupported_Type_Error); is_type {
+				delete(e.field)
+			}
 		}
 
 		return config, false

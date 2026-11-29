@@ -22,10 +22,10 @@ releases, so they are listed here too.
 - `wayu watch` also regenerates when a watched file's modification time moves backward, for
   example after a restore that keeps the file's old time.
 
-- Building from source needs an Odin whose `core:encoding/json` is newer than the
-  `dev-2026-11a` release. CI and releases now use the compiler pinned in `.github/odin-release`,
-  a commit of [`dvrd/Odin`](https://github.com/dvrd/Odin) built with LLVM 22. The README's
-  "From source" section has the commands. Installing a release is unchanged.
+- CI and releases are now built with the Odin compiler pinned in `.github/odin-release`, a commit
+  of [`dvrd/Odin`](https://github.com/dvrd/Odin) built with LLVM 22. Building from source still
+  works with other Odin compilers, including the upstream `dev-2026-11a` release; only the pinned
+  one is tested. Installing a release is unchanged.
 
 - Source installation runs host-shell setup only for Bash, Zsh, and Fish. With Wayu, another login shell, or no login shell set, the installed native shell is ready to run directly.
 
