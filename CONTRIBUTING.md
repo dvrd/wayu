@@ -28,11 +28,12 @@ them with `<redacted>` before pasting.
 
 ## Prerequisites
 
-- The Odin compiler pinned in [`.github/odin-release`](.github/odin-release):
-  the [`dvrd/Odin`](https://github.com/dvrd/Odin) fork at that commit, built
-  with the LLVM major in [`.github/odin-llvm`](.github/odin-llvm) (see
-  "From source" in the README). CI and releases build exactly that compiler;
-  `./build_it` warns when your `odin` differs.
+- An Odin compiler. CI and releases build with the one pinned in
+  [`.github/odin-release`](.github/odin-release): a commit of
+  [`dvrd/Odin`](https://github.com/dvrd/Odin), built with the LLVM major in
+  [`.github/odin-llvm`](.github/odin-llvm) (see "From source" in the README).
+  Test with that one before opening a pull request; `./build_it` warns when
+  your `odin` differs.
 - Ruby 3.x for the integration tests.
 - zsh, bash and fish on `PATH` (the integration tests source the generated
   shell code with each).
