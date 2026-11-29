@@ -110,7 +110,7 @@ Pull requests run seed 17 across six rename boundaries. The extended campaign ru
 
 ## Linux AMD64 rebuild pilot
 
-The verifier rebuilds a named tag with its checksum-pinned Odin release. It compares both the executable and the gzip archive against the published release. A payload mismatch or a packaging-only mismatch fails the job. The manual workflow retains ELF section and build-ID diagnostics. The self-test exercises both types of mismatch. [Verifier](../tests/release/rebuild_linux.sh) · [Read-only workflow](../.github/workflows/rebuild-release.yml)
+The verifier rebuilds a named tag with the Odin compiler that tag pins. It compares both the executable and the gzip archive against the published release. A payload mismatch or a packaging-only mismatch fails the job. The manual workflow retains ELF section and build-ID diagnostics. The self-test exercises both types of mismatch. [Verifier](../tests/release/rebuild_linux.sh) · [Read-only workflow](../.github/workflows/rebuild-release.yml)
 
 The v9.0.0 pilot used commit `ce3cc51b9947b5fb8af8ed38b9ff29b508a34b66`, Odin `dev-2026-11a`, Clang 18.1.3, GNU ld 2.42, GNU tar 1.35 and gzip 1.12 in fresh Ubuntu 24.04 AMD64 containers under emulation.
 

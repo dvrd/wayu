@@ -16,21 +16,32 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The tag's own compiler pin: every pin file the tag has, and none it
+      # lacks. Tags before the fork pin carry a release name and its checksums;
+      # later tags carry a fork commit and its LLVM major.
       - name: Validate tag and select the release compiler
         env:
           TAG: ${{ inputs.tag }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git show "refs/tags/$TAG:.github/odin-release" > .github/odin-release
-          git show "refs/tags/$TAG:.github/odin-release.sha256" > .github/odin-release.sha256
+          for file in odin-release odin-release.sha256 odin-llvm; do
+            if git cat-file -e "refs/tags/$TAG:.github/$file" 2>/dev/null; then
+              git show "refs/tags/$TAG:.github/$file" > ".github/$file"
+            else
+              rm -f ".github/$file"
+            fi
+          done
+          cat .github/odin-release
+      # Built from the pinned source, as the release was: no cached compiler.
       - uses: ./.github/actions/setup-odin
+        with:
+          cache: 'false'
       - name: Preserve verifier and check out the published source
         env:
           TAG: ${{ inputs.tag }}
         run: |
           cp tests/release/rebuild_linux.sh "$RUNNER_TEMP/rebuild_linux.sh"
-          git restore .github/odin-release .github/odin-release.sha256
-          git checkout --detach "refs/tags/$TAG"
+          git checkout --force --detach "refs/tags/$TAG"
       - name: Compare independent build with published bytes
         shell: bash
         env:

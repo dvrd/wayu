@@ -104,22 +104,21 @@ main :: proc() {
 	}
 }
 
-// The Odin release wayu is built and released with (CI + release builds).
+// The Odin compiler wayu is built and released with (CI + release builds):
+// `<version>:<commit>` of the dvrd/Odin fork, for example
+// dev-2026-11:54322e177b44c492ea86fecbbcff124e9d45e286.
 ODIN_PIN_FILE :: ".github/odin-release"
 
 compiler_version: string
 
-// Warn (never fail) when the local `odin` isn't the pinned release series.
-// Release tags look like dev-2026-11a while `odin version` prints
-// dev-2026-11:<hash>, so the comparison is on the dev-YYYY-MM series.
+// Warn (never fail) when the local `odin` isn't the pinned compiler.
 warn_if_odin_unpinned :: proc() {
 	data, err := os.read_entire_file_from_path(ODIN_PIN_FILE, context.temp_allocator)
 	if err != nil {
 		return
 	}
 	pin := strings.trim_space(string(data))
-	series := strings.trim_right(pin, "abcdefghijklmnopqrstuvwxyz")
-	if series == "" {
+	if pin == "" {
 		return
 	}
 
@@ -131,11 +130,25 @@ warn_if_odin_unpinned :: proc() {
 	}
 	have := strings.trim_space(string(out))
 	compiler_version = strings.clone(have)
-	if strings.contains(have, series) {
+	if odin_matches_pin(have, pin) {
 		return
 	}
 	bld.log_warn("Odin is '%s' but wayu pins %s (see %s).", have, pin, ODIN_PIN_FILE)
-	bld.log_warn("Install it from https://github.com/odin-lang/Odin/releases/tag/%s", pin)
+	bld.log_warn("Build that commit of https://github.com/dvrd/Odin (README.md, \"From source\").")
+}
+
+// `have` is what `odin version` prints: it ends in `<version>:<commit>` with
+// the commit abbreviated (7 characters or more, depending on the checkout).
+// `pin` is `<version>:<full commit>`.
+odin_matches_pin :: proc(have, pin: string) -> bool {
+	fields := strings.fields(have, context.temp_allocator)
+	if len(fields) == 0 {
+		return false
+	}
+
+	version, _, short := strings.partition(fields[len(fields) - 1], ":")
+	pin_version, _, pin_commit := strings.partition(pin, ":")
+	return version == pin_version && len(short) >= 7 && strings.has_prefix(pin_commit, short)
 }
 
 // bump.yml's "Install git-cliff" step pins CLIFF_VERSION; a local release
