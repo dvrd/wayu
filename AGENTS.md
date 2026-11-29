@@ -34,7 +34,7 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 ## Build & Development Commands
 
 > Build system is `./build_it` (an Odin binary at repo root, source in `build/build.odin`). There is no Taskfile.
-> The Odin compiler is pinned in `.github/odin-release` as `<version>:<commit>` of the `dvrd/Odin` fork, with the LLVM major of that build in `.github/odin-llvm`. CI and releases build that commit from source; `./build_it` warns on a mismatch. The pin follows the maintainer's own `odin`: use the `odin` on PATH, and when it differs from the pin, update the pin (what `odin version` prints, with the full commit hash, pushed to `dvrd/Odin`; the backend major from `odin report`) instead of installing another compiler.
+> The Odin compiler is pinned in `.github/odin-release` as `<version>:<commit>` of `odin-lang/Odin` master (not an upstream release), with the LLVM major to build it with in `.github/odin-llvm`. CI and releases build that commit from source; `./build_it` warns when the local `odin` is another commit.
 
 ```bash
 # Build
