@@ -139,10 +139,10 @@ first if you like: <a href="https://wayu.dvrd.io/install.sh" rel="noopener">inst
 <p>Other platforms (older macOS, musl Linux, the BSDs) build from source with
 an Odin compiler. Releases are built and tested with the one pinned in
 <a href="https://github.com/dvrd/wayu/blob/main/.github/odin-release" rel="noopener"><code class="nw">.github/odin-release</code></a>,
-a commit of <a href="https://github.com/dvrd/Odin" rel="noopener"><code class="nw">dvrd/Odin</code></a> built with clang and
+a commit of <a href="https://github.com/odin-lang/Odin" rel="noopener"><code class="nw">odin-lang/Odin</code></a> master built with clang and
 the LLVM major in <code class="nw">.github/odin-llvm</code>:</p>
 <div class="code"><pre><code class="language-bash">git clone https://github.com/dvrd/wayu &amp;&amp; cd wayu
-git clone https://github.com/dvrd/Odin ../Odin
+git clone https://github.com/odin-lang/Odin ../Odin
 git -C ../Odin checkout &quot;$(cut -d: -f2 .github/odin-release)&quot;
 (cd ../Odin &amp;&amp; ./build_odin.sh release) &amp;&amp; export PATH=&quot;$PWD/../Odin:$PATH&quot;
 odin build build -out:build_it &amp;&amp; ./build_it install   # installs to ~/.local/bin

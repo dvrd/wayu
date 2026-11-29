@@ -64,18 +64,16 @@ Homebrew-managed wayu unless `WAYU_FORCE=1`. Run it again to upgrade.
 
 ### From source
 
-Requires an [Odin compiler](https://odin-lang.org/docs/install/). CI and
-releases are built with the one pinned in
-[`.github/odin-release`](.github/odin-release): a commit of
-[`dvrd/Odin`](https://github.com/dvrd/Odin), built with the LLVM major in
-[`.github/odin-llvm`](.github/odin-llvm). wayu uses only Odin's `core` and
-`base` packages, so another Odin with the same `core` can build it too, but
-only the pinned one is tested; `./build_it` warns when your `odin` is a
-different one. To build the pinned compiler:
+Requires the Odin compiler built from source. CI and releases build the
+[`odin-lang/Odin`](https://github.com/odin-lang/Odin) master commit pinned in
+[`.github/odin-release`](.github/odin-release), with the LLVM major in
+[`.github/odin-llvm`](.github/odin-llvm). That commit is the tested one: the
+upstream `dev-2026-11a` release is older and does not compile wayu.
+`./build_it` warns when your `odin` is another commit. To build it:
 
 ```bash
 # Needs clang and the LLVM major in .github/odin-llvm
-git clone https://github.com/dvrd/Odin ../Odin
+git clone https://github.com/odin-lang/Odin ../Odin
 git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
 (cd ../Odin && ./build_odin.sh release)
 export PATH="$PWD/../Odin:$PATH"

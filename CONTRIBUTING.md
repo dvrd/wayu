@@ -30,7 +30,7 @@ them with `<redacted>` before pasting.
 
 - An Odin compiler. CI and releases build with the one pinned in
   [`.github/odin-release`](.github/odin-release): a commit of
-  [`dvrd/Odin`](https://github.com/dvrd/Odin), built with the LLVM major in
+  [`odin-lang/Odin`](https://github.com/odin-lang/Odin) master, built with the LLVM major in
   [`.github/odin-llvm`](.github/odin-llvm) (see "From source" in the README).
   Test with that one before opening a pull request; `./build_it` warns when
   your `odin` differs.
