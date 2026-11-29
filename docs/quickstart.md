@@ -31,12 +31,16 @@ when the directory is not on your `PATH`. To upgrade, run it again. Read it
 first if you like: [install.sh](https://wayu.dvrd.io/install.sh).
 
 Other platforms (older macOS, musl Linux, the BSDs) build from source. It
-needs the
-[Odin compiler](https://odin-lang.org/docs/install/) at the release named in
+needs the Odin compiler pinned in
 [`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release):
+the [`dvrd/Odin`](https://github.com/dvrd/Odin) fork at that commit, built
+with clang and the LLVM major in `.github/odin-llvm`:
 
 ```bash
 git clone https://github.com/dvrd/wayu && cd wayu
+git clone https://github.com/dvrd/Odin ../Odin
+git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
+(cd ../Odin && ./build_odin.sh release) && export PATH="$PWD/../Odin:$PATH"
 odin build build -out:build_it && ./build_it install   # installs to ~/.local/bin
 ```
 

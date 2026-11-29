@@ -177,6 +177,11 @@ test_plugins_json_rejects_bad_fields :: proc(t: ^testing.T) {
 		`{"plugins":[{"name":"p","url":"https://h/p.git","shell":9}]}`,
 		`{"plugins":[{"name":"p","url":"https://h/p.git","shell":3}]}`, // numbers are not enum names
 		`{"plugins":[{"name":"p","url":"https://h/p.git","template":"Run"}]}`,
+		// Not a name either; a type error here owns its field name (no leak).
+		`{"plugins":[{"name":"p","url":"https://h/p.git","shell":true}]}`,
+		`{"plugins":[{"name":"p","url":"https://h/p.git","source_type":null}]}`,
+		`{"plugins":[{"name":"p","url":"https://h/p.git","git":{"ref_type":["Commit"]}}]}`,
+		`{"plugins":[{"name":"p","url":"https://h/p.git","enabled":"yes"}]}`,
 		`{"plugins":[{"name":"p","url":"https://h/p.git","installed_path":"-rf"}]}`,
 		// A newline would break out of the loader's "# missing deps" comment.
 		`{"plugins":[{"name":"p","url":"https://h/p.git","dependencies":["x\necho PWNED"]}]}`,

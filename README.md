@@ -64,13 +64,20 @@ Homebrew-managed wayu unless `WAYU_FORCE=1`. Run it again to upgrade.
 
 ### From source
 
-Requires the [Odin compiler](https://odin-lang.org/docs/install/) at the
-release named in [`.github/odin-release`](.github/odin-release) — the one CI
-and releases are built with (download it from
-[Odin releases](https://github.com/odin-lang/Odin/releases)); `./build_it`
-warns when your `odin` is a different release.
+Requires the Odin compiler pinned in
+[`.github/odin-release`](.github/odin-release): the
+[`dvrd/Odin`](https://github.com/dvrd/Odin) fork at the commit named there,
+built with the LLVM major in [`.github/odin-llvm`](.github/odin-llvm). CI and
+releases build exactly that compiler; `./build_it` warns when your `odin` is
+a different one.
 
 ```bash
+# The pinned compiler: needs clang and the LLVM major in .github/odin-llvm
+git clone https://github.com/dvrd/Odin ../Odin
+git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
+(cd ../Odin && ./build_odin.sh release)
+export PATH="$PWD/../Odin:$PATH"
+
 # Bootstrap the build system, then build and install Wayu
 odin build build -out:build_it && ./build_it install
 ```
@@ -651,7 +658,8 @@ Releases are **automatic**. Every push to `main` runs
 
 The workflow never deletes or moves an existing tag or release: if the target
 version's tag already exists elsewhere it fails and prints the manual fix.
-CI uses the Odin release pinned in `.github/odin-release`.
+CI builds the Odin compiler pinned in `.github/odin-release`; a release
+builds it from that source without the CI cache.
 
 Behavior changes users must know about are marked breaking (`fix(scope)!:` or a
 `BREAKING CHANGE:` footer): they force a major bump and are listed under

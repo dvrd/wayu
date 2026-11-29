@@ -201,9 +201,12 @@ jobs:
         sed -i "s/VERSION :: \"[^\"]*\"/VERSION :: \"${VERSION_BARE}\"/" src/main.odin
         grep -q "VERSION :: \"${VERSION_BARE}\"" src/main.odin || { echo "::error::VERSION not updated"; exit 1; }
 
+    # A release builds the pinned compiler from source: no cached compiler.
     - name: Setup Odin
       if: steps.version.outputs.MODE == 'bump'
       uses: ./.github/actions/setup-odin
+      with:
+        cache: 'false'
 
     - name: Generate CHANGELOG
       if: steps.version.outputs.MODE == 'bump'
@@ -293,6 +296,7 @@ jobs:
     with:
       ref: ${{ needs.bump.outputs.version }}
       version: ${{ needs.bump.outputs.version }}
+      odin-cache: false
 
   # Signed SLSA build provenance for each archive and the binary inside it:
   # `gh attestation verify <file> --repo dvrd/wayu` (see SECURITY.md).
