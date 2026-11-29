@@ -1,5 +1,6 @@
 package wayu
 import "base:intrinsics"
+import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
@@ -56,9 +57,18 @@ read_plugin_config_json :: proc(relocate := false) -> (config: PluginConfigJSON,
 	}
 
 	// Parse as JSON5 (allows comments and trailing commas)
+	plugin_json_register_enums()
 	json_err := json.unmarshal(data, &config, spec = .JSON5)
 	if json_err != nil {
 		fmt.eprintfln("Error: Failed to parse plugins.json: %v", json_err)
+		// A type error owns the name of the field it stopped at.
+		#partial switch e in json_err {
+		case json.Unsupported_Type_Error:
+			delete(e.field)
+		case json.Unknown_Field_Error:
+			delete(e.field)
+		}
+
 		return config, false
 	}
 
@@ -179,9 +189,53 @@ write_plugin_config_json :: proc(config: ^PluginConfigJSON) -> bool {
 	return true
 }
 
+// plugins.json enum fields (shell, template, source_type, git.ref_type) are
+// resolved by plugin_json_resolve_enums: any case, with an error that names
+// the choices. json.unmarshal only takes a value's exact name and fails on
+// anything else, so while the struct is unmarshalled these types accept any
+// scalar and keep their zero value.
+@(private = "file")
+plugin_json_enum_placeholder :: proc(p: ^json.Parser, v: any) -> json.Unmarshal_Error {
+	#partial switch p.curr_token.kind {
+	case .String, .Integer, .Float, .True, .False, .Null, .Ident, .Infinity, .NaN:
+		if _, err := json.advance_token(p); err != .None {
+			return err
+		}
+
+		return nil
+	}
+
+	return json.Unsupported_Type_Error{id = v.id, token = p.curr_token}
+}
+
+// The json package keeps one process-wide table of user unmarshalers.
+// Process lifetime, so the table comes from the heap allocator.
+@(private = "file")
+plugin_json_unmarshalers: map[typeid]json.User_Unmarshaler
+
+@(private = "file")
+plugin_json_enums_registered: bool
+
+// Called under _plugins_json_mutex.
+@(private = "file")
+plugin_json_register_enums :: proc() {
+	if plugin_json_enums_registered {
+		return
+	}
+
+	plugin_json_enums_registered = true
+	if json._user_unmarshalers == nil {
+		plugin_json_unmarshalers = make(map[typeid]json.User_Unmarshaler, runtime.heap_allocator())
+		json.set_user_unmarshalers(&plugin_json_unmarshalers)
+	}
+
+	for id in ([]typeid{ShellCompat, PluginLoadTemplate, PluginSourceType, GitRefType}) {
+		_ = json.register_user_unmarshaler(id, plugin_json_enum_placeholder)
+	}
+}
+
 // Resolve one plugins.json enum value: a value name, case-insensitively
-// ("zsh", "ZSH", "Both"); numbers are refused. json.unmarshal maps unknown or differently-cased names to the
-// zero value without an error, so enums are resolved here instead.
+// ("zsh", "ZSH", "Both"); numbers are refused.
 plugin_enum_from_json :: proc(
 	$E: typeid,
 	v: json.Value,
