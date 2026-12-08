@@ -24,7 +24,10 @@ end
 %w[zsh bash fish].each do |shell|
   exe = ENV.fetch('PATH').split(':').map { |d| File.join(d, shell) }.find { |p| File.executable?(p) }
   abort "Required trial shell missing: #{shell}" unless exe
-  Dir.mktmpdir("wayu candidate #{shell} ") do |home|
+  # Not Dir.mktmpdir's block form: its cleanup fails on a file that vanishes
+  # mid-delete, and wayu's background zcompile removes its own temp dir there.
+  home = Dir.mktmpdir("wayu candidate #{shell} ")
+  begin
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     FileUtils.mkdir_p([cfg, "#{home}/bin", "#{home}/tools", "#{home}/run", "#{home}/tmp"])
@@ -89,6 +92,8 @@ end
     results << { 'shell' => shell, 'executable' => exe, 'rounds' => rounds,
                  'home_with_spaces' => true, 'result' => 'PASS' }
     puts "PASS candidate trial: #{shell}, #{rounds} fresh sessions, PATH/alias/plain/secret/run-only, rekey, build, export, doctor"
+  ensure
+    FileUtils.rm_rf(home)
   end
 end
 raise 'candidate binary changed during trial' unless Digest::SHA256.file(binary).hexdigest == binary_hash
