@@ -217,17 +217,18 @@ every <code class="nw">export</code> mode, ...) exits <code class="nw">64</code>
 <li><code class="nw">--</code> ends flag parsing. Everything after it is a literal argument and
 the <code class="nw">--</code> itself is dropped: <code class="nw">wayu alias add g -- -n</code> stores <code class="nw">-n</code>.
 </li>
-<li>In <code class="nw">alias add</code> and <code class="nw">constants add</code> (<code class="nw">const</code>, <code class="nw">env</code>), once the name and the
-first value word have been given, the rest of the line is the value,
-dashes included: <code>wayu alias add gpf git push -f</code> stores <code class="nw">git push -f</code>.
-Flags may still come before the first value word
-(<code>wayu alias add -n gc &#39;git commit&#39;</code>). A dash word right where the value
-starts is the value: <code class="nw">wayu const add OFFSET -5</code>.
-Exception: <code class="nw">--dry-run</code>, <code class="nw">--yes</code>, <code class="nw">--json</code> and <code class="nw">--no-color</code> (and, for
-<code class="nw">constants add</code>, <code class="nw">--secret</code>; for <code class="nw">alias add</code>, <code class="nw">--host-only</code>) at the very end of the line are flags
-(<code>wayu alias add gpf git push -f --dry-run</code> previews). To keep them in the value, put <code class="nw">--</code> before it:
-<code>wayu alias add hd -- helm install --dry-run</code>. A trailing <code class="nw">-n</code> or <code class="nw">-y</code>
-stays in the value with a warning on stderr.
+<li><code class="nw">alias add</code> and <code class="nw">constants add</code> (<code class="nw">const</code>, <code class="nw">env</code>) take the value as one
+argument: quote a value with spaces, <code>wayu alias add gpf &#39;git push -f&#39;</code>.
+Several value words exit <code class="nw">64</code> with the quoted form on stderr, since wayu
+cannot tell where the value ends and its own flags begin (for a secret
+it shows the prompt form instead, without the value). Flags go before the
+name. After the value only these long flags are recognised: <code class="nw">--dry-run</code>,
+<code class="nw">--yes</code>, <code class="nw">--json</code>, <code class="nw">--no-color</code>, and <code class="nw">--secret</code> / <code class="nw">--run-only</code> (<code class="nw">const add</code>)
+or <code class="nw">--host-only</code> (<code class="nw">alias add</code>); <code>wayu alias add gpf &#39;git push -f&#39; --dry-run</code>
+previews. A short flag such as <code class="nw">-n</code> there counts as another value word.
+Inside the quotes flags are part of the value
+(<code>wayu alias add hd &#39;helm install --dry-run&#39;</code>). A dash word right where
+the value starts is the value: <code class="nw">wayu const add OFFSET -5</code>.
 </li>
 <li>Anywhere else a global flag may appear in any position.
 </li>
@@ -320,12 +321,12 @@ names starting with <code class="nw">_wayu</code> (wayu&#39;s own helpers) are r
 <tbody>
 <tr>
 <td><code class="nw">add</code></td>
-<td><code class="nw">&lt;name&gt; &lt;command...&gt;</code></td>
+<td><code class="nw">&lt;name&gt; &lt;command&gt;</code></td>
 <td>Add or replace an alias</td>
 </tr>
 <tr>
 <td><code class="nw">add</code></td>
-<td><code>&lt;name&gt; &lt;command...&gt; --host-only</code></td>
+<td><code class="nw">&lt;name&gt; &lt;command&gt; --host-only</code></td>
 <td>Add an alias that zsh, bash and fish define but the native shell does not</td>
 </tr>
 <tr>
@@ -360,7 +361,7 @@ names starting with <code class="nw">_wayu</code> (wayu&#39;s own helpers) are r
 <tbody>
 <tr>
 <td><code class="nw">--host-only</code></td>
-<td><code class="nw">add</code>: keep the alias out of the native shell, for a command only a host shell understands (<code>wayu alias add reload source &#39;~/.zshrc&#39; --host-only</code>)</td>
+<td><code class="nw">add</code>: keep the alias out of the native shell, for a command only a host shell understands (<code>wayu alias add reload &#39;source ~/.zshrc&#39; --host-only</code>)</td>
 </tr>
 </tbody>
 </table></div>
@@ -392,12 +393,12 @@ invalid UTF-8 exits <code class="nw">65</code>.</p>
 <tbody>
 <tr>
 <td><code class="nw">add</code></td>
-<td><code class="nw">&lt;NAME&gt; &lt;value...&gt;</code></td>
+<td><code class="nw">&lt;NAME&gt; &lt;value&gt;</code></td>
 <td>Add or replace a variable</td>
 </tr>
 <tr>
 <td><code class="nw">add</code></td>
-<td><code class="nw">&lt;NAME&gt; [value...] --secret</code></td>
+<td><code class="nw">&lt;NAME&gt; [value] --secret</code></td>
 <td>Store the value encrypted (see <a href="#wayu-secrets-secret"><code class="nw">wayu secrets</code></a>)</td>
 </tr>
 <tr>
@@ -1694,7 +1695,7 @@ Ctrl-C, <code class="nw">143</code> for <code class="nw">SIGTERM</code>, <code c
 <td>0</td>
 </tr>
 <tr>
-<td><code>wayu alias add gpf git push -f --dry-run</code></td>
+<td><code>wayu alias add gpf &#39;git push -f&#39; --dry-run</code></td>
 <td>0</td>
 </tr>
 <tr>
@@ -1771,6 +1772,10 @@ Ctrl-C, <code class="nw">143</code> for <code class="nw">SIGTERM</code>, <code c
 </tr>
 <tr>
 <td><code>wayu const add NAME --run-only --json</code></td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>wayu alias add gpf git push -f</code></td>
 <td>64</td>
 </tr>
 <tr>

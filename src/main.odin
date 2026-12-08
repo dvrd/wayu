@@ -313,10 +313,11 @@ main :: proc() {
 	if f := parsed.ambiguous_tail_flag; len(f) > 0 {
 		long := "--dry-run" if f == "-n" else "--yes"
 		fmt.eprintfln(
-			"%s⚠ trailing '%s' was kept as part of the value; use '%s' for the flag (put '--' before the value to silence this)%s",
+			"%s⚠ '%s' after the value is not a flag there; use '%s', or put '%s' before the name%s",
 			get_warning(),
 			f,
 			long,
+			f,
 			RESET,
 		)
 	}
@@ -908,15 +909,15 @@ print_help :: proc() {
 	fmt.printf("  wayu --dry-run path add /new/path\n")
 	fmt.printf("  wayu -n alias add gc 'git commit'\n")
 	fmt.println()
-	fmt.printf("  # Flags are global and may appear anywhere, except: after '--', and\n")
-	fmt.printf("  # in 'alias add' / 'const add' once the name and first value word were\n")
-	fmt.printf("  # given — the rest of the line is the value, flags included (but a\n")
-	fmt.printf("  # trailing --dry-run/--yes/--json/--no-color is still a flag).\n")
-	fmt.printf("  # Unknown options are an error (exit 64).\n")
-	fmt.printf("  wayu alias add gpf git push -f    # value: 'git push -f'\n")
-	fmt.printf("  wayu alias add gpf git push -f --dry-run  # preview\n")
-	fmt.printf("  wayu alias add g -- -n            # value: '-n'\n")
-	fmt.printf("  wayu alias add hd -- helm install --dry-run  # value keeps --dry-run\n")
+	fmt.printf("  # Flags are global and may appear anywhere, except after '--'.\n")
+	fmt.printf("  # 'alias add' / 'const add' take the value as ONE argument: quote a\n")
+	fmt.printf("  # value with spaces (several words exit 64). After the value only long\n")
+	fmt.printf("  # flags (--dry-run, --host-only, ...) count; put -n/-y before the name.\n")
+	fmt.printf("  # Unknown options exit 64.\n")
+	fmt.printf("  wayu alias add gpf 'git push -f'             # value: 'git push -f'\n")
+	fmt.printf("  wayu alias add gpf 'git push -f' --dry-run   # preview\n")
+	fmt.printf("  wayu alias add g -- -n                       # value: '-n'\n")
+	fmt.printf("  wayu alias add hd 'helm install --dry-run'   # value keeps --dry-run\n")
 	fmt.println()
 	fmt.printf("  # Destructive operations require --yes flag:\n")
 	fmt.printf("  wayu path clean --yes            # Remove missing directories\n")

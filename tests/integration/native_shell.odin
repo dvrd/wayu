@@ -603,7 +603,7 @@ native_host_only_alias :: proc(t: ^testing.T) {
 	defer os.remove_all(cli.home)
 
 	checked_cli(t, cli, "init", "--shell", "zsh")
-	out := checked_cli(t, cli, "alias", "add", "hostcmd", "echo", "from-host", "--host-only")
+	out := checked_cli(t, cli, "alias", "add", "hostcmd", "echo from-host", "--host-only")
 	testing.expect(t, strings.contains(out, "zsh, bash and fish only"), out)
 	checked_cli(t, cli, "alias", "add", "both", "echo from-both")
 	core := read_fixture(t, fmt.tprintf("%s/.local/share/wayu/core.zsh", cli.home))

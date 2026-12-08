@@ -93,8 +93,49 @@ aliases :: proc(t: ^testing.T) {
 		strings.trim_space(checked_cli(t, cli, "alias", "get", "glf")),
 		"git log --format='%h'",
 	)
-	expect_exit(t, cli, 0, "alias", "add", "gpf", "git", "push", "-f")
+	expect_exit(t, cli, 0, "alias", "add", "gpf", "git push -f")
 	expect_exit(t, cli, 0, "alias", "add", "gn", "--", "-n")
+	// Several value words exit 64 and name the quoted form; nothing is stored.
+	_, words_err, words_code := cli_streams(
+		t,
+		cli,
+		"alias",
+		"add",
+		"gpd",
+		"git",
+		"push",
+		"--dry-run",
+	)
+	testing.expect_value(t, words_code, 64)
+	testing.expect(t, strings.contains(words_err, "wayu alias add gpd 'git push'"), words_err)
+	expect_exit(t, cli, 64, "const", "add", "TWO_WORDS", "a", "b")
+	// The suggestion keeps the mode flags and never echoes a secret.
+	_, secret_err, secret_code := cli_streams(
+		t,
+		cli,
+		"const",
+		"add",
+		"TWO_SECRET",
+		"fake-alpha",
+		"fake-beta",
+		"--secret",
+		"--dry-run",
+	)
+	testing.expect_value(t, secret_code, 64)
+	testing.expect(t, !strings.contains(secret_err, "fake-alpha"), secret_err)
+	testing.expect(
+		t,
+		strings.contains(secret_err, "wayu const add TWO_SECRET --secret --dry-run"),
+		secret_err,
+	)
+	_, host_err, _ := cli_streams(t, cli, "alias", "add", "hx", "echo", "hi", "--host-only")
+	testing.expect(
+		t,
+		strings.contains(host_err, "wayu alias add hx 'echo hi' --host-only"),
+		host_err,
+	)
+	expect_exit(t, cli, 65, "alias", "get", "gpd")
+	expect_exit(t, cli, 65, "const", "get", "TWO_WORDS")
 	testing.expect_value(
 		t,
 		strings.trim_space(checked_cli(t, cli, "alias", "get", "gpf")),

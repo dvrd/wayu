@@ -8,6 +8,15 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Breaking:** `wayu alias add` and `wayu const add` take the value as one
+  argument. Quote a value with spaces: `wayu alias add gpf 'git push -f'`.
+  Several value words (`wayu alias add gpf git push -f`) now exit 64 and
+  print the quoted form, instead of joining the words. Joining guessed where
+  the value ended: `wayu alias add x git push --dry-run` ran a preview rather
+  than storing `git push --dry-run`. Put wayu's own flags (`--dry-run`,
+  `--host-only`, `--secret`) after the closing quote. Update scripts that pass
+  an unquoted multi-word value. Stored aliases and constants are unchanged.
+
 - Open native shell sessions apply `wayu alias|path|const add` and `remove`,
   `alias-sources.conf` changes and new managed functions from their next command
   line; you no longer need to start a new session. The new `reload` builtin

@@ -79,13 +79,15 @@ GlobalFlags :: struct {
 //      (the `--` itself is dropped). `wayu alias add x -- grep -n foo`
 //   2. For value-taking adds (`alias add`, `const|constants|env add`), once
 //      the name AND the first value token have been seen, the rest of argv
-//      is part of the value. `wayu alias add gpf git push -f` keeps `-f`.
-//      Flags may still go anywhere before the first value token
-//      (`wayu alias add -n gc 'git commit'`).
+//      is collected as value words. The handler accepts exactly one
+//      (require_single_value: `wayu alias add gpf 'git push -f'`), so a
+//      stray dash word there gets the "quote it" error instead of
+//      "Unknown option". Flags may still go anywhere before the first value
+//      token (`wayu alias add -n gc 'git commit'`).
 //      Exception: global LONG flags at the very end of argv (`--dry-run`,
-//      `--yes`, `--json`, `--no-color`) are flags, not value
-//      (`wayu alias add x y --dry-run` previews). Put `--` before the value
-//      to keep them: `wayu alias add hd -- helm install --dry-run`.
+//      `--yes`, `--json`, `--no-color`, and `--secret`/`--host-only` for
+//      their command) are flags, not value (`wayu alias add x y --dry-run`
+//      previews).
 //   3. Everywhere else a global flag may appear in any position.
 //   4. Any other `-x`/`--xyz` token outside a literal position (rule 1, the
 //      add value) must be a flag the command itself accepts
