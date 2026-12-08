@@ -6,7 +6,7 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
-## 9.0.0
+## 10.0.0
 
 - `./build_it install` now installs to `/usr/local/bin` by default instead of
   `~/.local/bin`, so the path a login shell names stays the one you upgrade.
@@ -75,6 +75,8 @@ releases, so they are listed here too.
   `defer COMMAND` to run cleanup when the scope exits.
 
 - The native shell handles `read`, `umask`, and `wait` as builtins. Use `wait "$!"` or `wait %1` to collect a background job’s exit status. Arithmetic expansion (`$((...))`) supports integer calculations and numeric variables.
+
+## 9.0.0
 
 - Set `WAYU_DEBUG=1` to enable diagnostic logging in a debug build. Diagnostics go to stderr so redirected command output can be consumed by scripts.
 
