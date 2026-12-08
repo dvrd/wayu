@@ -31,7 +31,13 @@ releases, so they are listed here too.
   reloads on demand. It takes precedence over a `reload` program on `PATH`
   (run that one by its full path); an alias or managed function you named
   `reload` still takes precedence over the builtin. A malformed `entries.json` no longer affects an open session
-  beyond a one-time error; new sessions still exit 78.
+  beyond a one-time error.
+
+- A new native shell session (`wayu`, `wayu -c`, a script, or a login shell
+  set to `wayu`) starts even when `entries.json` is malformed. It prints the
+  error, starts without the file's PATH entries, aliases and constants, and
+  loads them at the next prompt once the file is fixed. It used to exit 78,
+  which left a login shell set to `wayu` unable to open.
 
 - `wayu alias add NAME COMMAND --host-only` adds an alias that zsh, bash and
   fish define but the native shell does not, for commands only a host shell
