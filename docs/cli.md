@@ -1045,7 +1045,7 @@ Run against a freshly initialized config (`wayu init`) by
 Also tested: `path`, `alias` and `const` exit `78` before `wayu init`;
 `wayu doctor` exits `78` and `wayu toml validate` `65` when wayu.toml does
 not parse; every command that reads entries.json exits `78` when it does not
-parse, except a native shell session (`wayu`, `wayu -c`, a script), which
+parse, except a native shell session (interactive, `-c` or a script), which
 reports it and starts without the file's entries.
 
 ### When a runtime file cannot be refreshed

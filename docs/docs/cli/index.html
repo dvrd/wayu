@@ -1925,7 +1925,7 @@ Ctrl-C, <code class="nw">143</code> for <code class="nw">SIGTERM</code>, <code c
 <p>Also tested: <code class="nw">path</code>, <code class="nw">alias</code> and <code class="nw">const</code> exit <code class="nw">78</code> before <code class="nw">wayu init</code>;
 <code class="nw">wayu doctor</code> exits <code class="nw">78</code> and <code class="nw">wayu toml validate</code> <code class="nw">65</code> when wayu.toml does
 not parse; every command that reads entries.json exits <code class="nw">78</code> when it does not
-parse, except a native shell session (<code class="nw">wayu</code>, <code class="nw">wayu -c</code>, a script), which
+parse, except a native shell session (interactive, <code class="nw">-c</code> or a script), which
 reports it and starts without the file&#39;s entries.</p>
 <h3 id="when-a-runtime-file-cannot-be-refreshed">When a runtime file cannot be refreshed<a class="anchor" href="#when-a-runtime-file-cannot-be-refreshed" aria-label="Link to this section">#</a></h3>
 <p>A command that changes stored configuration saves it first, then refreshes
