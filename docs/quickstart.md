@@ -41,7 +41,7 @@ git clone https://github.com/dvrd/wayu && cd wayu
 git clone https://github.com/odin-lang/Odin ../Odin
 git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
 (cd ../Odin && ./build_odin.sh release) && export PATH="$PWD/../Odin:$PATH"
-odin build build -out:build_it && ./build_it install   # installs to ~/.local/bin
+odin build build -out:build_it && ./build_it install   # installs to /usr/local/bin (asks for sudo if needed)
 ```
 
 Use one install method: while Homebrew manages wayu, `./build_it install`

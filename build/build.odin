@@ -10,7 +10,8 @@
 //   test      — run unit tests
 //   check     — type-check only
 //   clean     — remove build artifacts
-//   install   — build + copy to $PREFIX/bin (default ~/.local/bin) + init for bash/zsh/fish;
+//   install   — build + copy to $PREFIX/bin (default /usr/local/bin, through sudo
+//               when not writable) + init for bash/zsh/fish;
 //               refuses while Homebrew manages wayu unless --force
 //   dev       — debug build + run with remaining args
 //   release   — test + commit + tag + atomic push of main and the tag
@@ -23,8 +24,10 @@
 package main
 
 import bld "../bld"
+import "core:c"
 import "core:fmt"
 import "core:hash"
+import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -52,7 +55,7 @@ main :: proc() {
 			clean, _ := os.clean_path(dir, context.temp_allocator)
 			if clean == "/bin" || clean == "/usr/bin" {
 				bld.log_error(
-					"%s is a protected macOS system directory. Run ./build_it install for ~/.local/bin, or use /usr/local/bin for a system-wide install.",
+					"%s is a protected macOS system directory. Run ./build_it install for /usr/local/bin, or set PREFIX to another directory.",
 					clean,
 				)
 				os.exit(1)
@@ -589,19 +592,77 @@ do_clean :: proc() {
 	bld.log_info("Clean complete")
 }
 
-// Install directory: $PREFIX/bin when PREFIX is set, else ~/.local/bin.
-// Never /usr/local/bin by default: it is root-owned on many Macs (and
-// `sudo ./build_it install` would then run `wayu init` as root), and on
-// Apple Silicon Homebrew's /opt/homebrew/bin precedes it on PATH.
+DEFAULT_INSTALL_DIR :: "/usr/local/bin"
+
+// Install directory: $PREFIX/bin when PREFIX is set, else /usr/local/bin,
+// where a login shell can name it (/etc/shells) for every user. It is
+// root-owned on many Macs: install_binary then copies through sudo, and the
+// build and `wayu init` still run as the user (never `sudo ./build_it`).
 install_dir :: proc() -> (dir: string, ok: bool) {
 	if prefix, found := os.lookup_env("PREFIX", context.temp_allocator); found && len(prefix) > 0 {
 		return fmt.tprintf("%s/bin", strings.trim_right(prefix, "/")), true
 	}
+	return DEFAULT_INSTALL_DIR, true
+}
+
+// Before 10.0 the default was ~/.local/bin. A wayu left there would shadow
+// the new install on PATH (two copies: the shell runs one, upgrades replace
+// the other), so a default install replaces it with a symlink to the new
+// one, saying so. A link rather than a removal: shells started before the
+// upgrade call that path directly (_WAYU_BIN) and must keep working.
+remove_previous_default_install :: proc(install_path: string) {
 	home, found := os.lookup_env("HOME", context.temp_allocator)
 	if !found || len(home) == 0 {
-		return "", false
+		return
 	}
-	return fmt.tprintf("%s/.local/bin", home), true
+
+	old := fmt.tprintf("%s/.local/bin/%s", home, BINARY_NAME)
+	if old == install_path {
+		return
+	}
+
+	fi, err := os.lstat(old, context.temp_allocator)
+	if err != nil || fi.type != .Regular {
+		return
+	}
+
+	version := bld.cmd_create(context.temp_allocator)
+	bld.cmd_append(&version, old, "--version")
+	out, ok := bld.cmd_run_capture(&version, context.temp_allocator)
+	if !ok || !strings.has_prefix(string(out), "wayu v") {
+		return
+	}
+
+	// Link next to it, then rename over it: the old path never goes missing.
+	tmp_link := fmt.tprintf("%s.link-%d", old, os.get_pid())
+	if err := os.symlink(install_path, tmp_link); err != nil {
+		bld.log_warn(
+			"Could not link the previous install %s to %s: %v; delete it so it does not shadow %s",
+			old,
+			install_path,
+			err,
+			install_path,
+		)
+		return
+	}
+
+	if err := os.rename(tmp_link, old); err != nil {
+		os.remove(tmp_link)
+		bld.log_warn(
+			"Could not replace the previous install %s: %v; delete it so it does not shadow %s",
+			old,
+			err,
+			install_path,
+		)
+		return
+	}
+
+	bld.log_info(
+		"Replaced the previous install %s with a link to %s (the default is now %s)",
+		old,
+		install_path,
+		DEFAULT_INSTALL_DIR,
+	)
 }
 
 // A wayu installed by Homebrew: <prefix>/bin/wayu is a symlink into
@@ -656,11 +717,7 @@ do_install :: proc() {
 		}
 	}
 
-	dir, dir_ok := install_dir()
-	if !dir_ok {
-		bld.log_error("Neither PREFIX nor HOME is set; cannot choose an install directory")
-		os.exit(1)
-	}
+	dir, _ := install_dir()
 	install_path := fmt.tprintf("%s/%s", dir, BINARY_NAME)
 
 	if brew := homebrew_wayu(); len(brew) > 0 && !force {
@@ -674,6 +731,9 @@ do_install :: proc() {
 	}
 
 	do_build(install_to = install_path)
+	if os.get_env("PREFIX", context.temp_allocator) == "" {
+		remove_previous_default_install(install_path)
+	}
 
 	login_shell := os.get_env("SHELL", context.temp_allocator)
 	if login_shell == "" {
@@ -697,7 +757,7 @@ do_install :: proc() {
 	// Say so when a shell would not run what was just installed.
 	if found := wayu_on_path(); found == "" {
 		bld.log_warn("%s is not on your PATH; add it to use the installed wayu", dir)
-	} else if found != install_path {
+	} else if found != install_path && resolved_path(found) != resolved_path(install_path) {
 		bld.log_warn(
 			"`wayu` on your PATH is %s, which shadows %s; put %s earlier in PATH",
 			found,
@@ -707,13 +767,78 @@ do_install :: proc() {
 	}
 }
 
+// Run `sudo args...` and wait for it. Not bld.cmd_run: on macOS
+// os.process_wait first reads the child's rusage, which a setuid child
+// (sudo) refuses with EPERM, so a successful copy would look failed.
+run_sudo :: proc(args: ..string) -> bool {
+	bld.log_info("CMD: sudo %s", strings.join(args, " ", context.temp_allocator))
+	argv := make([dynamic]cstring, context.temp_allocator)
+	append(&argv, "sudo")
+	for arg in args {
+		append(&argv, strings.clone_to_cstring(arg, context.temp_allocator))
+	}
+
+	append(&argv, nil)
+	pid := posix.fork()
+	if pid == 0 {
+		posix.execvp("sudo", raw_data(argv))
+		posix._exit(127)
+	}
+
+	if pid < 0 {
+		return false
+	}
+
+	status: c.int
+	for posix.waitpid(pid, &status, {}) < 0 {
+		if posix.errno() != .EINTR {
+			return false
+		}
+	}
+
+	return posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
+}
+
+// `path` with symlinks resolved (itself when it cannot be resolved).
+resolved_path :: proc(path: string) -> string {
+	buf: [posix.PATH_MAX]byte
+	if posix.realpath(strings.clone_to_cstring(path, context.temp_allocator), raw_data(buf[:])) ==
+	   nil {
+		return path
+	}
+
+	return strings.clone_from_cstring(cstring(raw_data(buf[:])), context.temp_allocator)
+}
+
 install_binary :: proc(install_path: string) {
 	dir := filepath.dir(install_path)
 	if !os.is_dir(dir) {
-		if err := os.make_directory_all(dir); err != nil {
+		if err := os.make_directory_all(dir); err != nil && !is_permission_error(err) {
 			bld.log_error("Cannot create %s: %v", dir, err)
 			os.exit(1)
 		}
+	}
+
+	// A root-owned directory (/usr/local/bin on many Macs): only the copy runs
+	// as root. As below, copy to a temp file in the same directory and rename
+	// it over the old binary, so the path is never missing (it may be the
+	// login shell) and a running or signed binary gets a new inode.
+	if !os.is_dir(dir) ||
+	   posix.access(strings.clone_to_cstring(dir, context.temp_allocator), {.W_OK}) != .OK {
+		bld.log_info("Installing to %s with sudo (%s is not writable)...", install_path, dir)
+		tmp := fmt.tprintf("%s/.%s.install-%d", dir, BINARY_NAME, os.get_pid())
+		if (!os.is_dir(dir) && !run_sudo("mkdir", "-p", dir)) ||
+		   !run_sudo("install", "-m", "755", bin_path(), tmp) ||
+		   !run_sudo("mv", "-f", tmp, install_path) {
+			_ = run_sudo("rm", "-f", tmp)
+			bld.log_error(
+				"Failed to install %s through sudo (set PREFIX to a directory you own instead)",
+				install_path,
+			)
+			os.exit(1)
+		}
+
+		return
 	}
 
 	bld.log_info("Installing to %s...", install_path)
@@ -738,6 +863,17 @@ install_binary :: proc(install_path: string) {
 		bld.log_error("Failed to install %s: %v", install_path, err)
 		os.exit(1)
 	}
+}
+
+is_permission_error :: proc(err: os.Error) -> bool {
+	#partial switch e in err {
+	case io.Error:
+		return e == .Permission_Denied
+	case os.Platform_Error:
+		errno := posix.Errno(e)
+		return errno == .EACCES || errno == .EPERM || errno == .EROFS
+	}
+	return false
 }
 
 do_dev :: proc() {

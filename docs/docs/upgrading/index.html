@@ -122,6 +122,14 @@ section after its version and publishes it as the GitHub release&#39;s
 releases, so they are listed here too.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
+<li><p><code class="nw">./build_it install</code> now installs to <code class="nw">/usr/local/bin</code> by default instead of
+<code class="nw">~/.local/bin</code>, so the path a login shell names stays the one you upgrade.
+When <code class="nw">/usr/local/bin</code> is not writable it copies the binary through <code class="nw">sudo</code>
+(the build and <code class="nw">wayu init</code> still run as you). A default install replaces a
+wayu left at <code class="nw">~/.local/bin/wayu</code> with a link to <code class="nw">/usr/local/bin/wayu</code>. Set <code class="nw">PREFIX=~/.local</code> to keep the old
+location. The install script (<code class="nw">install.sh</code>) still defaults to
+<code class="nw">~/.local/bin</code>.</p>
+</li>
 <li><p><strong>Breaking:</strong> <code class="nw">wayu alias add</code> and <code class="nw">wayu const add</code> take the value as one
 argument. Quote a value with spaces: <code>wayu alias add gpf &#39;git push -f&#39;</code>.
 Several value words (<code>wayu alias add gpf git push -f</code>) now exit 64 and
