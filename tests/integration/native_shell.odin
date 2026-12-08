@@ -526,3 +526,112 @@ native_shell_unhandled_status :: proc(t: ^testing.T) {
 		)
 	}
 }
+
+@(test)
+native_reload :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	tools := fmt.tprintf("%s/tools", cli.home)
+	testing.expect_value(t, os.make_directory_all(tools), nil)
+	write_fixture(t, fmt.tprintf("%s/reload_tool", tools), "#!/bin/sh\necho tool\n")
+	testing.expect_value(
+		t,
+		os.chmod(fmt.tprintf("%s/reload_tool", tools), {.Read_User, .Write_User, .Execute_User}),
+		nil,
+	)
+	entries := fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home)
+
+	// Each line is read and run before the next, so a change a wayu command
+	// makes applies from the following line.
+	script := strings.join(
+		{
+			`"$W" alias add hi 'echo hello' > /dev/null`,
+			`hi`,
+			`"$W" const add NATIVE_RELOAD seed > /dev/null`,
+			`echo "$NATIVE_RELOAD"`,
+			`"$W" path add "$HOME/tools" > /dev/null`,
+			`reload_tool`,
+			`"$W" alias remove hi --yes > /dev/null`,
+			`hi 2> /dev/null || echo alias-gone`,
+			`"$W" const remove NATIVE_RELOAD --yes > /dev/null`,
+			`echo "${NATIVE_RELOAD:-unset}"`,
+			`"$W" path remove "$HOME/tools" --yes > /dev/null`,
+			`command -v reload_tool || echo path-gone`,
+			`"$W" alias add kept 'echo kept' > /dev/null`,
+			`cp "$E" "$HOME/entries.good"; printf '{bad' > "$E"`,
+			`reload 2> /dev/null || echo "reload=$?"`,
+			`kept`,
+			`cp "$HOME/entries.good" "$E"; reload; echo "reload=$?"`,
+			`NATIVE_LOCAL=local`,
+			`"$W" const add NATIVE_LOCAL managed > /dev/null`,
+			`echo "$NATIVE_LOCAL"`,
+			`printf 'reload() { echo function-reload; }\n' > "$F/reload.bash"`,
+			`reload`,
+			"",
+		},
+		"\n",
+		context.temp_allocator,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out, err, status := cli_streams(
+		t,
+		sh,
+		"-c",
+		`mkdir -p "$4" && printf '%s' "$3" | W="$1" E="$2" F="$4" "$1"`,
+		"reload-test",
+		cli.binary,
+		entries,
+		script,
+		fmt.tprintf("%s/.local/share/wayu/functions", cli.home),
+	)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(
+		t,
+		out,
+		"hello\nseed\ntool\nalias-gone\nunset\npath-gone\nreload=78\nkept\nreload=0\nmanaged\nfunction-reload\n",
+	)
+	// The malformed file is reported once: by the prompt check, not again by `reload`.
+	testing.expect(t, strings.count(err, "not valid JSON") == 1)
+}
+
+@(test)
+native_host_only_alias :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	out := checked_cli(t, cli, "alias", "add", "hostcmd", "echo", "from-host", "--host-only")
+	testing.expect(t, strings.contains(out, "zsh, bash and fish only"), out)
+	checked_cli(t, cli, "alias", "add", "both", "echo from-both")
+	core := read_fixture(t, fmt.tprintf("%s/.local/share/wayu/core.zsh", cli.home))
+	testing.expect(t, strings.contains(core, "alias hostcmd='echo from-host'"), core)
+
+	// The native shell does not define it.
+	out = checked_cli(t, cli, "-c", "both; hostcmd 2> /dev/null || echo skipped")
+	testing.expect_value(t, out, "from-both\nskipped\n")
+
+	list := checked_cli(t, cli, "alias", "list", "--json")
+	testing.expect(
+		t,
+		strings.contains(
+			list,
+			`{"alias": "hostcmd", "command": "echo from-host", "source": "wayu", "host_only": true}`,
+		),
+		list,
+	)
+	testing.expect(
+		t,
+		strings.contains(list, `{"alias": "both", "command": "echo from-both", "source": "wayu"}`),
+		list,
+	)
+
+	// `add` replaces the whole definition, scope included.
+	checked_cli(t, cli, "alias", "add", "hostcmd", "echo now-native")
+	testing.expect_value(t, checked_cli(t, cli, "-c", "hostcmd"), "now-native\n")
+
+	expect_exit(t, cli, 64, "alias", "list", "--host-only")
+	expect_exit(t, cli, 64, "alias", "remove", "both", "--host-only", "--yes")
+}

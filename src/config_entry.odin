@@ -17,10 +17,11 @@ ConfigEntryType :: enum {
 
 // ConfigEntry represents a single configuration entry
 ConfigEntry :: struct {
-	type:  ConfigEntryType,
-	name:  string, // PATH entry, alias name, or constant name
-	value: string, // Empty for PATH, command for alias, value for constant
-	line:  string, // Original line from config file
+	type:      ConfigEntryType,
+	name:      string, // PATH entry, alias name, or constant name
+	value:     string, // Empty for PATH, command for alias, value for constant
+	line:      string, // Original line from config file
+	host_only: bool, // alias only: not defined in the native shell
 }
 
 // ConfigEntrySpec defines how to work with a specific entry type (Strategy Pattern)

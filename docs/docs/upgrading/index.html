@@ -122,6 +122,21 @@ section after its version and publishes it as the GitHub release&#39;s
 releases, so they are listed here too.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
+<li><p>Open native shell sessions apply <code class="nw">wayu alias|path|const add</code> and <code class="nw">remove</code>,
+<code class="nw">alias-sources.conf</code> changes and new managed functions from their next command
+line; you no longer need to start a new session. The new <code class="nw">reload</code> builtin
+reloads on demand. It takes precedence over a <code class="nw">reload</code> program on <code class="nw">PATH</code>
+(run that one by its full path); an alias or managed function you named
+<code class="nw">reload</code> still takes precedence over the builtin. A malformed <code class="nw">entries.json</code> no longer affects an open session
+beyond a one-time error; new sessions still exit 78.</p>
+</li>
+<li><p><code>wayu alias add NAME COMMAND --host-only</code> adds an alias that zsh, bash and
+fish define but the native shell does not, for commands only a host shell
+understands (for example <code class="nw">source ~/.zshrc</code>). It is stored as
+<code class="nw">&quot;host_only&quot;: true</code> on the alias in <code class="nw">entries.json</code>, and <code class="nw">alias list --json</code>
+includes that field. Older wayu versions refuse an <code class="nw">entries.json</code> that has
+it.</p>
+</li>
 <li><p>Native Wayu now returns the child&#39;s actual exit status on Linux, including zero for success. Scripts that worked around status 128 after successful commands can remove that workaround.</p>
 </li>
 <li><p>New optional <code class="nw">[settings]</code> keys bound command substitution output, undo storage, and recent history. All four default to unlimited. History limits retain older native commands on disk for recall. See <a href="/docs/config/#settings">the configuration reference</a>.</p>

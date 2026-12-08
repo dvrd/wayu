@@ -54,6 +54,7 @@ Native_Session :: struct {
 	vi_register:                                               string,
 	source_depth:                                              int,
 	aliases:                                                   map[string][dynamic]ShellStatement,
+	config:                                                    Native_Config_State,
 	vi_mode:                                                   bool,
 	prompt:                                                    PromptConfigFull,
 	prompt_options:                                            InteractiveConfig,
@@ -477,6 +478,7 @@ NATIVE_BUILTINS :: [?]string {
 	"fg",
 	"bg",
 	"source",
+	"reload",
 	"type",
 	"where",
 	"command",
@@ -488,6 +490,11 @@ NATIVE_BUILTINS :: [?]string {
 native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 	if name in s.definitions || name != "" && name == s.jump_cmd {
 		return true
+	}
+
+	// `reload` came after managed functions could use the name: one keeps it.
+	if name == "reload" && name in s.functions {
+		return false
 	}
 
 	for builtin in NATIVE_BUILTINS {
@@ -582,6 +589,13 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 			return EXIT_USAGE
 		}
 		return native_source(s, args[1])
+	case "reload":
+		if len(args) != 1 {
+			fmt.eprintln("usage: reload")
+			return EXIT_USAGE
+		}
+
+		return 0 if native_reload(s) else EXIT_CONFIG
 	case "read":
 		return native_read(s, args)
 	case "umask":
@@ -1171,6 +1185,7 @@ run_native_shell :: proc(
 	stdin_line := 1
 	for first_prompt := true; !s.exiting && (interactive || !s.unhandled); first_prompt = false {
 		s.unhandled = false
+		native_reload_if_changed(&s)
 		native_jobs_reap(&s)
 		if interactive && !first_prompt {
 			fmt.eprintln()
@@ -1191,6 +1206,8 @@ run_native_shell :: proc(
 			if len(line) > 0 {
 				_ = native_history_sync(&history, line)
 				intrinsics.volatile_store(&native_interrupted, false)
+				// A change made while the prompt waited applies to this line.
+				native_reload_if_changed(&s)
 				native_eval_at(&s, line, {"", 1})
 			}
 			free_all(context.temp_allocator)
@@ -1225,6 +1242,7 @@ run_native_shell :: proc(
 			}
 			strings.write_byte(&b, ch)
 		}
+		native_reload_if_changed(&s)
 		native_eval_at(&s, strings.to_string(b), {"" if interactive else "stdin", start_line})
 		free_all(context.temp_allocator)
 		if eof {

@@ -61,6 +61,7 @@ GlobalFlags :: struct {
 	// stays a flag at the end of an add value (`const add K v --secret`).
 	secret:             bool,
 	run_only:           bool, // --run-only (implies --secret)
+	host_only:          bool, // --host-only: `alias add` only, like --secret
 	source_filter:      string,
 	// The --full / -f / --source token given ("" if none), checked once the
 	// command is known: only list views filter by source (OKAMI-353).
@@ -121,14 +122,17 @@ at_add_value_head :: proc(positional: []string) -> bool {
 }
 
 // Global long flags that are still flags when they end argv, even inside an
-// add value tail (rule 2 exception). `--secret` too, for `const` commands.
+// add value tail (rule 2 exception). `--secret` too, for `const` commands,
+// and `--host-only` for `alias` commands.
 @(private = "file")
-is_trailing_global_flag :: proc(arg: string, const_cmd := false) -> bool {
+is_trailing_global_flag :: proc(arg: string, const_cmd := false, alias_cmd := false) -> bool {
 	switch arg {
 	case "--dry-run", "--yes", "--json", "--no-color", "--no-colour":
 		return true
 	case "--secret", "--run-only":
 		return const_cmd
+	case "--host-only":
+		return alias_cmd
 	}
 	return false
 }
@@ -138,8 +142,9 @@ is_trailing_global_flag :: proc(arg: string, const_cmd := false) -> bool {
 @(private = "file")
 trailing_flags_start :: proc(args: []string) -> int {
 	const_cmd := is_const_command(args)
+	alias_cmd := first_command_word(args) == "alias"
 	j := len(args)
-	for j > 0 && is_trailing_global_flag(args[j - 1], const_cmd) {j -= 1}
+	for j > 0 && is_trailing_global_flag(args[j - 1], const_cmd, alias_cmd) {j -= 1}
 	return j
 }
 
@@ -256,6 +261,7 @@ parse_global_flags :: proc(
 	literal := false
 	tail_start := trailing_flags_start(args)
 	const_cmd := is_const_command(args)
+	alias_cmd := first_command_word(args) == "alias"
 	secrets_cmd := first_command_word(args) == "secrets" || first_command_word(args) == "secret"
 	i := 0
 	for i < len(args) {
@@ -309,6 +315,8 @@ parse_global_flags :: proc(
 		case arg == "--run-only" && const_cmd:
 			flags.secret = true
 			flags.run_only = true
+		case arg == "--host-only" && alias_cmd:
+			flags.host_only = true
 		case strings.has_prefix(arg, "--source="):
 			flags.source_filter = strings.trim_prefix(arg, "--source=")
 			flags.source_flag = "--source"
@@ -504,6 +512,14 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 			wayu.run_only_flag = flags.run_only
 		} else if len(parsed.unknown_flag) == 0 {
 			parsed.unknown_flag = "--run-only" if flags.run_only else "--secret"
+		}
+	}
+	wayu.host_only_flag = false
+	if flags.host_only {
+		if parsed.command == .ALIAS && parsed.action == .ADD {
+			wayu.host_only_flag = true
+		} else if len(parsed.unknown_flag) == 0 {
+			parsed.unknown_flag = "--host-only"
 		}
 	}
 	if len(parsed.args) > 0 && action_takes_no_args(parsed.command, parsed.action) {
