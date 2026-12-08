@@ -10,7 +10,8 @@
 //   test      — run unit tests
 //   check     — type-check only
 //   clean     — remove build artifacts
-//   install   — build + copy to $PREFIX/bin (default ~/.local/bin) + init for bash/zsh/fish;
+//   install   — build + copy to $PREFIX/bin (default /usr/local/bin, through sudo
+//               when not writable) + init for bash/zsh/fish;
 //               refuses while Homebrew manages wayu unless --force
 //   dev       — debug build + run with remaining args
 //   release   — test + commit + tag + atomic push of main and the tag
@@ -25,6 +26,7 @@ package main
 import bld "../bld"
 import "core:fmt"
 import "core:hash"
+import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -52,7 +54,7 @@ main :: proc() {
 			clean, _ := os.clean_path(dir, context.temp_allocator)
 			if clean == "/bin" || clean == "/usr/bin" {
 				bld.log_error(
-					"%s is a protected macOS system directory. Run ./build_it install for ~/.local/bin, or use /usr/local/bin for a system-wide install.",
+					"%s is a protected macOS system directory. Run ./build_it install for /usr/local/bin, or set PREFIX to another directory.",
 					clean,
 				)
 				os.exit(1)
@@ -589,19 +591,60 @@ do_clean :: proc() {
 	bld.log_info("Clean complete")
 }
 
-// Install directory: $PREFIX/bin when PREFIX is set, else ~/.local/bin.
-// Never /usr/local/bin by default: it is root-owned on many Macs (and
-// `sudo ./build_it install` would then run `wayu init` as root), and on
-// Apple Silicon Homebrew's /opt/homebrew/bin precedes it on PATH.
+DEFAULT_INSTALL_DIR :: "/usr/local/bin"
+
+// Install directory: $PREFIX/bin when PREFIX is set, else /usr/local/bin,
+// where a login shell can name it (/etc/shells) for every user. It is
+// root-owned on many Macs: install_binary then copies through sudo, and the
+// build and `wayu init` still run as the user (never `sudo ./build_it`).
 install_dir :: proc() -> (dir: string, ok: bool) {
 	if prefix, found := os.lookup_env("PREFIX", context.temp_allocator); found && len(prefix) > 0 {
 		return fmt.tprintf("%s/bin", strings.trim_right(prefix, "/")), true
 	}
+	return DEFAULT_INSTALL_DIR, true
+}
+
+// Before 10.0 the default was ~/.local/bin. A wayu left there would shadow
+// the new install on PATH (two copies: the shell runs one, upgrades replace
+// the other), so a default install removes it, saying so.
+remove_previous_default_install :: proc(install_path: string) {
 	home, found := os.lookup_env("HOME", context.temp_allocator)
 	if !found || len(home) == 0 {
-		return "", false
+		return
 	}
-	return fmt.tprintf("%s/.local/bin", home), true
+
+	old := fmt.tprintf("%s/.local/bin/%s", home, BINARY_NAME)
+	if old == install_path {
+		return
+	}
+
+	fi, err := os.lstat(old, context.temp_allocator)
+	if err != nil || fi.type != .Regular {
+		return
+	}
+
+	version := bld.cmd_create(context.temp_allocator)
+	bld.cmd_append(&version, old, "--version")
+	out, ok := bld.cmd_run_capture(&version, context.temp_allocator)
+	if !ok || !strings.has_prefix(string(out), "wayu v") {
+		return
+	}
+
+	if rm_err := os.remove(old); rm_err != nil {
+		bld.log_warn(
+			"Could not remove the previous install %s: %v; delete it so it does not shadow %s",
+			old,
+			rm_err,
+			install_path,
+		)
+		return
+	}
+
+	bld.log_info(
+		"Removed the previous install %s (the default is now %s)",
+		old,
+		DEFAULT_INSTALL_DIR,
+	)
 }
 
 // A wayu installed by Homebrew: <prefix>/bin/wayu is a symlink into
@@ -656,11 +699,7 @@ do_install :: proc() {
 		}
 	}
 
-	dir, dir_ok := install_dir()
-	if !dir_ok {
-		bld.log_error("Neither PREFIX nor HOME is set; cannot choose an install directory")
-		os.exit(1)
-	}
+	dir, _ := install_dir()
 	install_path := fmt.tprintf("%s/%s", dir, BINARY_NAME)
 
 	if brew := homebrew_wayu(); len(brew) > 0 && !force {
@@ -674,6 +713,9 @@ do_install :: proc() {
 	}
 
 	do_build(install_to = install_path)
+	if os.get_env("PREFIX", context.temp_allocator) == "" {
+		remove_previous_default_install(install_path)
+	}
 
 	login_shell := os.get_env("SHELL", context.temp_allocator)
 	if login_shell == "" {
@@ -710,10 +752,31 @@ do_install :: proc() {
 install_binary :: proc(install_path: string) {
 	dir := filepath.dir(install_path)
 	if !os.is_dir(dir) {
-		if err := os.make_directory_all(dir); err != nil {
+		if err := os.make_directory_all(dir); err != nil && !is_permission_error(err) {
 			bld.log_error("Cannot create %s: %v", dir, err)
 			os.exit(1)
 		}
+	}
+
+	// A root-owned directory (/usr/local/bin on many Macs): only the copy runs
+	// as root. install(1) unlinks the old file first, so a running or signed
+	// binary is replaced by a new inode, never rewritten in place.
+	if !os.is_dir(dir) ||
+	   posix.access(strings.clone_to_cstring(dir, context.temp_allocator), {.W_OK}) != .OK {
+		bld.log_info("Installing to %s with sudo (%s is not writable)...", install_path, dir)
+		mkdir := bld.cmd_create(context.temp_allocator)
+		bld.cmd_append(&mkdir, "sudo", "mkdir", "-p", dir)
+		copy := bld.cmd_create(context.temp_allocator)
+		bld.cmd_append(&copy, "sudo", "install", "-m", "755", bin_path(), install_path)
+		if (!os.is_dir(dir) && !bld.cmd_run(&mkdir)) || !bld.cmd_run(&copy) {
+			bld.log_error(
+				"Failed to install %s through sudo (set PREFIX to a directory you own instead)",
+				install_path,
+			)
+			os.exit(1)
+		}
+
+		return
 	}
 
 	bld.log_info("Installing to %s...", install_path)
@@ -738,6 +801,17 @@ install_binary :: proc(install_path: string) {
 		bld.log_error("Failed to install %s: %v", install_path, err)
 		os.exit(1)
 	}
+}
+
+is_permission_error :: proc(err: os.Error) -> bool {
+	#partial switch e in err {
+	case io.Error:
+		return e == .Permission_Denied
+	case os.Platform_Error:
+		errno := posix.Errno(e)
+		return errno == .EACCES || errno == .EPERM || errno == .EROFS
+	}
+	return false
 }
 
 do_dev :: proc() {

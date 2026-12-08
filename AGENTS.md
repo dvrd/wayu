@@ -41,7 +41,7 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 ./build_it              # Production build (default)
 ./build_it debug        # Development build (debug symbols + ODIN_DEBUG)
 ./build_it check        # Type-check only — fastest way to verify compilation
-./build_it install      # Install to ~/.local/bin ($PREFIX/bin); refuses if Homebrew manages wayu (--force)
+./build_it install      # Install to /usr/local/bin ($PREFIX/bin; copies through sudo when not writable); refuses if Homebrew manages wayu (--force)
 
 # Test
 ./build_it test         # Unit tests (runs tests/unit/; leaks/bad frees fail; output + failed names shown)

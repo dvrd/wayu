@@ -83,22 +83,27 @@ odin build build -out:build_it && ./build_it install
 ```
 
 `./build_it install` puts the binary in `$PREFIX/bin` (default
-`~/.local/bin`, which must be on your `PATH`), replacing it atomically, and
-warns when another `wayu` earlier on `PATH` shadows it. It runs `wayu init` automatically for Bash, Zsh, and Fish login shells.
+`/usr/local/bin`), replacing it atomically, and warns when another `wayu`
+earlier on `PATH` shadows it. When that directory is not writable (it is
+root-owned on many Macs) only the copy runs through `sudo`, which asks for
+your password; the build and `wayu init` run as you. A default install also
+removes a wayu left at the previous default, `~/.local/bin/wayu`, so the two
+cannot shadow each other. It runs `wayu init` automatically for Bash, Zsh, and Fish login shells.
 
 The build and install targets reuse the local executable when its build inputs
 and contents match the last successful build. The first run after upgrading
-the build driver creates this record. For a personal macOS install, run
-`./build_it install` as your normal user. `PREFIX=/` selects the protected
-`/bin` directory. For a system-wide install, build as your user, then run
-`sudo install -m 755 bin/wayu /usr/local/bin/wayu` and run
-`/usr/local/bin/wayu init` as your user.
+the build driver creates this record. Run `./build_it install` as your normal
+user, never with `sudo`. `PREFIX=~/.local` installs to `~/.local/bin` without
+`sudo`. `PREFIX=/` selects the protected `/bin` directory and is refused on
+macOS.
 
 **Use one install method.** While Homebrew manages wayu, `./build_it install`
 and the install script refuse to run (`--force` / `WAYU_FORCE=1`
 override): two copies on `PATH` mean the shell runs one version and you
 upgrade the other. To switch from Homebrew to a source build or the script,
-`brew uninstall wayu` first; to switch back, delete `~/.local/bin/wayu`.
+`brew uninstall wayu` first; to switch back, delete the wayu that
+`./build_it install` or the script installed (`/usr/local/bin/wayu` or
+`~/.local/bin/wayu`).
 
 ## Shell setup
 
@@ -614,7 +619,7 @@ odin build build -out:build_it
 ./build_it check          # type-check only
 ./build_it dev path list  # debug build + run
 ./build_it clean          # remove build artifacts
-./build_it install        # build + install to ~/.local/bin ($PREFIX/bin) + init for bash/zsh/fish
+./build_it install        # build + install to /usr/local/bin ($PREFIX/bin; sudo if needed) + init for bash/zsh/fish
 ./build_it release [vX.Y.Z] # manual release override (version optional; see Releasing)
 ./build_it help           # show all targets
 
