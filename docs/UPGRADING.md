@@ -11,8 +11,8 @@ releases, so they are listed here too.
 - `./build_it install` now installs to `/usr/local/bin` by default instead of
   `~/.local/bin`, so the path a login shell names stays the one you upgrade.
   When `/usr/local/bin` is not writable it copies the binary through `sudo`
-  (the build and `wayu init` still run as you). A default install removes a
-  wayu left at `~/.local/bin/wayu`. Set `PREFIX=~/.local` to keep the old
+  (the build and `wayu init` still run as you). A default install replaces a
+  wayu left at `~/.local/bin/wayu` with a link to `/usr/local/bin/wayu`. Set `PREFIX=~/.local` to keep the old
   location. The install script (`install.sh`) still defaults to
   `~/.local/bin`.
 

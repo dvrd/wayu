@@ -87,8 +87,9 @@ odin build build -out:build_it && ./build_it install
 earlier on `PATH` shadows it. When that directory is not writable (it is
 root-owned on many Macs) only the copy runs through `sudo`, which asks for
 your password; the build and `wayu init` run as you. A default install also
-removes a wayu left at the previous default, `~/.local/bin/wayu`, so the two
-cannot shadow each other. It runs `wayu init` automatically for Bash, Zsh, and Fish login shells.
+replaces a wayu left at the previous default, `~/.local/bin/wayu`, with a
+link to `/usr/local/bin/wayu`, so the two cannot drift apart and shells that
+are already open keep working. It runs `wayu init` automatically for Bash, Zsh, and Fish login shells.
 
 The build and install targets reuse the local executable when its build inputs
 and contents match the last successful build. The first run after upgrading

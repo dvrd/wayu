@@ -125,8 +125,8 @@ releases, so they are listed here too.</p>
 <li><p><code class="nw">./build_it install</code> now installs to <code class="nw">/usr/local/bin</code> by default instead of
 <code class="nw">~/.local/bin</code>, so the path a login shell names stays the one you upgrade.
 When <code class="nw">/usr/local/bin</code> is not writable it copies the binary through <code class="nw">sudo</code>
-(the build and <code class="nw">wayu init</code> still run as you). A default install removes a
-wayu left at <code class="nw">~/.local/bin/wayu</code>. Set <code class="nw">PREFIX=~/.local</code> to keep the old
+(the build and <code class="nw">wayu init</code> still run as you). A default install replaces a
+wayu left at <code class="nw">~/.local/bin/wayu</code> with a link to <code class="nw">/usr/local/bin/wayu</code>. Set <code class="nw">PREFIX=~/.local</code> to keep the old
 location. The install script (<code class="nw">install.sh</code>) still defaults to
 <code class="nw">~/.local/bin</code>.</p>
 </li>
