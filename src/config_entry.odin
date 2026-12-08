@@ -343,18 +343,44 @@ require_single_value :: proc(spec: ^ConfigEntrySpec, args: []string) {
 		return
 	}
 
-	print_error(
-		"'wayu %s add' takes the %s as one argument. Quote it:",
-		spec.cli_name,
-		strings.to_lower(spec.field_labels[1], context.temp_allocator),
-	)
-	fmt.eprintfln(
-		"  wayu %s add %s %s",
-		spec.cli_name,
-		args[0],
-		shell_quote(strings.join(args[1:], " ", context.temp_allocator), .ZSH),
-	)
-	fmt.eprintln("wayu's own flags, such as --dry-run, go after the closing quote.")
+	// The suggestion keeps the mode flags given, so copying it never turns a
+	// secret into a plain constant or a preview into a write.
+	flags := strings.builder_make(context.temp_allocator)
+	if wayu.run_only_flag {
+		strings.write_string(&flags, " --run-only")
+	} else if wayu.secret_flag {
+		strings.write_string(&flags, " --secret")
+	}
+
+	if wayu.host_only_flag {
+		strings.write_string(&flags, " --host-only")
+	}
+
+	if wayu.dry_run {
+		strings.write_string(&flags, " --dry-run")
+	}
+
+	label := strings.to_lower(spec.field_labels[1], context.temp_allocator)
+	if wayu.secret_flag {
+		// Never echo a secret: suggest the prompt (or stdin) instead.
+		print_error(
+			"'wayu %s add' takes the %s as one argument. Omit it to be prompted:",
+			spec.cli_name,
+			label,
+		)
+		fmt.eprintfln("  wayu %s add %s%s", spec.cli_name, args[0], strings.to_string(flags))
+	} else {
+		print_error("'wayu %s add' takes the %s as one argument. Quote it:", spec.cli_name, label)
+		fmt.eprintfln(
+			"  wayu %s add %s %s%s",
+			spec.cli_name,
+			args[0],
+			shell_quote(strings.join(args[1:], " ", context.temp_allocator), .ZSH),
+			strings.to_string(flags),
+		)
+	}
+
+	fmt.eprintln("Put wayu's flags before the name, or after the value in long form (--dry-run).")
 	wayu_exit(EXIT_USAGE)
 }
 

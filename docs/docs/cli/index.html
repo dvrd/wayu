@@ -220,9 +220,13 @@ the <code class="nw">--</code> itself is dropped: <code class="nw">wayu alias ad
 <li><code class="nw">alias add</code> and <code class="nw">constants add</code> (<code class="nw">const</code>, <code class="nw">env</code>) take the value as one
 argument: quote a value with spaces, <code>wayu alias add gpf &#39;git push -f&#39;</code>.
 Several value words exit <code class="nw">64</code> with the quoted form on stderr, since wayu
-cannot tell where the value ends and its own flags begin. Flags go before
-the name or after the value (<code>wayu alias add gpf &#39;git push -f&#39; --dry-run</code>
-previews); inside the quotes they are part of the value
+cannot tell where the value ends and its own flags begin (for a secret
+it shows the prompt form instead, without the value). Flags go before the
+name. After the value only these long flags are recognised: <code class="nw">--dry-run</code>,
+<code class="nw">--yes</code>, <code class="nw">--json</code>, <code class="nw">--no-color</code>, and <code class="nw">--secret</code> / <code class="nw">--run-only</code> (<code class="nw">const add</code>)
+or <code class="nw">--host-only</code> (<code class="nw">alias add</code>); <code>wayu alias add gpf &#39;git push -f&#39; --dry-run</code>
+previews. A short flag such as <code class="nw">-n</code> there counts as another value word.
+Inside the quotes flags are part of the value
 (<code>wayu alias add hd &#39;helm install --dry-run&#39;</code>). A dash word right where
 the value starts is the value: <code class="nw">wayu const add OFFSET -5</code>.
 </li>

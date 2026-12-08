@@ -69,9 +69,13 @@ every `export` mode, ...) exits `64` on an extra word after it.
 2. `alias add` and `constants add` (`const`, `env`) take the value as one
    argument: quote a value with spaces, `wayu alias add gpf 'git push -f'`.
    Several value words exit `64` with the quoted form on stderr, since wayu
-   cannot tell where the value ends and its own flags begin. Flags go before
-   the name or after the value (`wayu alias add gpf 'git push -f' --dry-run`
-   previews); inside the quotes they are part of the value
+   cannot tell where the value ends and its own flags begin (for a secret
+   it shows the prompt form instead, without the value). Flags go before the
+   name. After the value only these long flags are recognised: `--dry-run`,
+   `--yes`, `--json`, `--no-color`, and `--secret` / `--run-only` (`const add`)
+   or `--host-only` (`alias add`); `wayu alias add gpf 'git push -f' --dry-run`
+   previews. A short flag such as `-n` there counts as another value word.
+   Inside the quotes flags are part of the value
    (`wayu alias add hd 'helm install --dry-run'`). A dash word right where
    the value starts is the value: `wayu const add OFFSET -5`.
 3. Anywhere else a global flag may appear in any position.
