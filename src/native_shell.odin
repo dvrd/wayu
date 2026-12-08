@@ -54,6 +54,7 @@ Native_Session :: struct {
 	vi_register:                                               string,
 	source_depth:                                              int,
 	aliases:                                                   map[string][dynamic]ShellStatement,
+	config:                                                    Native_Config_State,
 	vi_mode:                                                   bool,
 	prompt:                                                    PromptConfigFull,
 	prompt_options:                                            InteractiveConfig,
@@ -477,6 +478,7 @@ NATIVE_BUILTINS :: [?]string {
 	"fg",
 	"bg",
 	"source",
+	"reload",
 	"type",
 	"where",
 	"command",
@@ -582,6 +584,13 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 			return EXIT_USAGE
 		}
 		return native_source(s, args[1])
+	case "reload":
+		if len(args) != 1 {
+			fmt.eprintln("usage: reload")
+			return EXIT_USAGE
+		}
+
+		return 0 if native_reload(s) else EXIT_CONFIG
 	case "read":
 		return native_read(s, args)
 	case "umask":
@@ -1171,6 +1180,7 @@ run_native_shell :: proc(
 	stdin_line := 1
 	for first_prompt := true; !s.exiting && (interactive || !s.unhandled); first_prompt = false {
 		s.unhandled = false
+		native_reload_if_changed(&s)
 		native_jobs_reap(&s)
 		if interactive && !first_prompt {
 			fmt.eprintln()

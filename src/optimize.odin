@@ -1435,7 +1435,7 @@ optimize_merge_store :: proc(store: ^EntryStore, plan: ^OptimizePlan) -> (change
 				} else {
 					append(
 						&store.aliases,
-						StoreAlias{strings.clone(c.name), strings.clone(c.value)},
+						StoreAlias{name = strings.clone(c.name), value = strings.clone(c.value)},
 					)
 					changed = true
 				}

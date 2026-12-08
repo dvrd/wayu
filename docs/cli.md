@@ -73,7 +73,7 @@ every `export` mode, ...) exits `64` on an extra word after it.
    (`wayu alias add -n gc 'git commit'`). A dash word right where the value
    starts is the value: `wayu const add OFFSET -5`.
    Exception: `--dry-run`, `--yes`, `--json` and `--no-color` (and, for
-   `constants add`, `--secret`) at the very end of the line are flags
+   `constants add`, `--secret`; for `alias add`, `--host-only`) at the very end of the line are flags
    (`wayu alias add gpf git push -f --dry-run` previews). To keep them in the value, put `--` before it:
    `wayu alias add hd -- helm install --dry-run`. A trailing `-n` or `-y`
    stays in the value with a warning on stderr.
@@ -131,10 +131,21 @@ names starting with `_wayu` (wayu's own helpers) are refused (exit `65`). The sa
 | Action | Arguments | |
 |---|---|---|
 | `add` | `<name> <command...>` | Add or replace an alias |
+| `add` | `<name> <command...> --host-only` | Add an alias that zsh, bash and fish define but the native shell does not |
 | `remove`, `rm` | `<name>` | |
 | `list`, `ls` | | `--json`, `--full`, `--source` |
 | `get` | `<name>` | Print the alias's command |
 | `help` | | |
+
+| Flag | |
+|---|---|
+| `--host-only` | `add`: keep the alias out of the native shell, for a command only a host shell understands (`wayu alias add reload source '~/.zshrc' --host-only`) |
+
+`add` replaces the whole definition: re-adding a host-only alias without
+`--host-only` makes it apply to the native shell again. `--host-only` on any
+other action exits `64`. When any alias is host-only, `list` adds a Scope
+column (`all` or `host only`). In the native shell a host-only alias's name
+runs whatever else it names there, such as a builtin or a program on `PATH`.
 
 ### `wayu constants` (`const`, `env`)
 
@@ -792,7 +803,17 @@ To run a Wayu script directly from another shell, give it execute permission
 and start it with `#!/usr/bin/env wayu`.
 
 The native shell loads Wayu’s PATH entries, plain constants, managed aliases,
-and directory aliases from `alias-sources.conf` at startup. Interactive sessions then read `config.wayu` from the Wayu config
+directory aliases from `alias-sources.conf` and managed functions at startup.
+Before each prompt, and before each line read from standard input, it checks
+whether `entries.json`, `alias-sources.conf`, a listed alias directory,
+`functions/` or the scripts `bin/` directory changed, and reloads them. An
+alias, PATH entry or constant added from any terminal applies to open native
+sessions from their next command line. Aliases added with `--host-only` are
+not loaded. A removed PATH entry leaves
+`PATH` unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
+`reload` builtin reloads immediately; aliases it loads apply from the next
+command line. If `entries.json` is malformed, the session reports it once and
+keeps its current configuration (`reload` then returns 78). Interactive sessions then read `config.wayu` from the Wayu config
 directory. Use `source <file>` to run native commands in the current session.
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
 Wayu stores visits in `<data>/directories.json` across sessions. Keywords
@@ -907,7 +928,7 @@ keys may be added, existing ones keep their meaning.
 | Command | Document |
 |---------|----------|
 | `path list` | `{"paths": [{"path", "source", "exists": bool}]}` |
-| `alias list` | `{"aliases": [{"alias", "command", "source"}]}` |
+| `alias list` | `{"aliases": [{"alias", "command", "source"}]}`, plus `"host_only": true` for an alias added with `--host-only` |
 | `const list` | `{"constants": [{"constant", "value", "source"}]}`; an encrypted constant is `{"constant", "secret": true, "source"}` (no `value`; source `wayu (secret)` or `wayu (secret, inactive)`), plus `"run_only": true` and source `wayu (run-only)` for a run-only one |
 | `plugin list` | `{"plugins": [{"name", "enabled": bool, "priority": int, "shell", "url", "commit", "installed_path", "conflicts": [{"kind", "name", "with"}]}], "count": int, "enabled": int}` |
 | `backup list` | `{"backups": [{"file", "count": int, "entries": [{"index": int, "timestamp", "size_bytes": int, "path", "pre_restore": bool}]}]}` |

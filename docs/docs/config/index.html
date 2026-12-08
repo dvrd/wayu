@@ -1547,7 +1547,7 @@ into <code class="nw">core.&lt;ext&gt;</code>. They are not read from <code clas
 </tr>
 <tr>
 <td><code class="nw">aliases[]</code></td>
-<td><code class="nw">{&quot;name&quot;, &quot;value&quot;}</code>: aliases. <code class="nw">name</code> follows the <a href="#aliases">alias name rule</a>; <code class="nw">value</code> must not be blank.</td>
+<td><code class="nw">{&quot;name&quot;, &quot;value&quot;}</code>: aliases. <code class="nw">name</code> follows the <a href="#aliases">alias name rule</a>; <code class="nw">value</code> must not be blank. Optionally <code class="nw">&quot;host_only&quot;: true</code> (written only when true): zsh, bash and fish define the alias, the native shell does not (<code class="nw">wayu alias add --host-only</code>).</td>
 </tr>
 <tr>
 <td><code class="nw">env[]</code></td>

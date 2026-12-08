@@ -50,7 +50,10 @@ test_entries_round_trip_keeps_order :: proc(t: ^testing.T) {
 			{"q-k", "echo \"hi\"\n\\x"},
 			{"g.st", "git log --format='%h'"},
 		}) {
-		append(&store.aliases, wayu.StoreAlias{strings.clone(kv[0]), strings.clone(kv[1])})
+		append(
+			&store.aliases,
+			wayu.StoreAlias{name = strings.clone(kv[0]), value = strings.clone(kv[1])},
+		)
 	}
 	append(&store.env, wayu.StoreEnv{strings.clone("EDITOR"), strings.clone("nvim"), false, false})
 	append(
@@ -199,6 +202,42 @@ test_entries_secret_flag_serialized_only_when_true :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+test_entries_host_only_serialized_only_when_true :: proc(t: ^testing.T) {
+	store := wayu.EntryStore {
+		version = wayu.ENTRIES_FORMAT_VERSION,
+	}
+	defer wayu.entries_store_destroy(&store)
+	append(
+		&store.aliases,
+		wayu.StoreAlias{strings.clone("gs"), strings.clone("git status"), false},
+	)
+	append(
+		&store.aliases,
+		wayu.StoreAlias{strings.clone("reload"), strings.clone("source ~/.zshrc"), true},
+	)
+	text := wayu.entries_serialize(&store)
+	defer delete(text)
+	testing.expect(t, strings.contains(text, `{"name": "gs", "value": "git status"}`), text)
+	testing.expect(
+		t,
+		strings.contains(
+			text,
+			`{"name": "reload", "value": "source ~/.zshrc", "host_only": true}`,
+		),
+		text,
+	)
+	testing.expect(t, !strings.contains(text, `"host_only": false`), text)
+
+	parsed, err, ok := wayu.entries_parse(text)
+	defer wayu.entries_store_destroy(&parsed)
+	testing.expectf(t, ok, "parse: %s", err)
+	if len(parsed.aliases) == 2 {
+		testing.expect(t, !parsed.aliases[0].host_only)
+		testing.expect(t, parsed.aliases[1].host_only)
+	}
+}
+
 // Many parses (good and bad) leave nothing behind: the test runner fails
 // on leaks.
 @(test)
@@ -220,7 +259,7 @@ test_entries_parse_is_leak_free :: proc(t: ^testing.T) {
 // OKAMI-321: the reader is strict. Each of these was accepted before.
 @(test)
 test_entries_parse_strict :: proc(t: ^testing.T) {
-	GOOD :: `{"version": 1, "paths": [{"key": "a", "dir": "/a"}], "aliases": [{"name": "..", "value": "cd .."}], "env": [{"name": "A", "value": ""}, {"name": "S", "secret": true, "run_only": true}]}`
+	GOOD :: `{"version": 1, "paths": [{"key": "a", "dir": "/a"}], "aliases": [{"name": "..", "value": "cd .."}, {"name": "r", "value": "source x", "host_only": true}], "env": [{"name": "A", "value": ""}, {"name": "S", "secret": true, "run_only": true}]}`
 	s, gerr, gok := wayu.entries_parse(GOOD)
 	testing.expectf(t, gok, "good store: %s", gerr)
 	wayu.entries_store_destroy(&s)
@@ -236,6 +275,7 @@ test_entries_parse_strict :: proc(t: ^testing.T) {
 		`{"version": 1, "extra": 1}`, // unknown top-level field
 		`{"version": 1, "aliases": [{"name": "ll", "value": "ls", "x": 1}]}`, // unknown entry field
 		`{"version": 1, "aliases": [{"name": "ll"}]}`, // alias without value
+		`{"version": 1, "aliases": [{"name": "ll", "value": "ls", "host_only": "yes"}]}`, // host_only not a bool
 		`{"version": 1, "aliases": [{"name": "ll", "value": " "}]}`, // empty alias value
 		`{"version": 1, "aliases": [{"name": "a b", "value": "ls"}]}`, // invalid alias name
 		`{"version": 1, "aliases": [{"name": "if", "value": "ls"}]}`, // reserved word

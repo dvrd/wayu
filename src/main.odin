@@ -26,6 +26,7 @@ AppContext :: struct {
 	reveal_secrets: bool, // --reveal: list views print secret-looking values unmasked
 	secret_flag:    bool, // --secret: `const add` stores the value encrypted (secrets_store.odin)
 	run_only_flag:  bool, // --run-only: that secret is only injected by `wayu secrets run`
+	host_only_flag: bool, // --host-only: `alias add` keeps the alias out of the native shell
 	source_filter:  string,
 	temp_arena:     ^virtual.Arena,
 }

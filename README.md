@@ -591,7 +591,7 @@ dir ~/.config/man-topics man {name}
 
 - Lines starting with `#` are comments
 - Only `dir` type is supported — one alias per subdirectory (or per file if no subdirectories exist)
-- The native shell loads these aliases at startup. Managed aliases take precedence when names overlap.
+- The native shell loads these aliases at startup and reloads them when the file or a listed directory changes. Managed aliases take precedence when names overlap.
 - Sources appear as labelled read-only tables after your managed aliases
 - Missing directories are silently skipped
 

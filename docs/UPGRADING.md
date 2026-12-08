@@ -8,6 +8,21 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- Open native shell sessions apply `wayu alias|path|const add` and `remove`,
+  `alias-sources.conf` changes and new managed functions from their next command
+  line; you no longer need to start a new session. The new `reload` builtin
+  reloads on demand. It takes precedence over a `reload` program on `PATH`
+  (run that one by its full path); an alias you named `reload` still
+  takes precedence over the builtin. A malformed `entries.json` no longer affects an open session
+  beyond a one-time error; new sessions still exit 78.
+
+- `wayu alias add NAME COMMAND --host-only` adds an alias that zsh, bash and
+  fish define but the native shell does not, for commands only a host shell
+  understands (for example `source ~/.zshrc`). It is stored as
+  `"host_only": true` on the alias in `entries.json`, and `alias list --json`
+  includes that field. Older wayu versions refuse an `entries.json` that has
+  it.
+
 - Native Wayu now returns the child's actual exit status on Linux, including zero for success. Scripts that worked around status 128 after successful commands can remove that workaround.
 - New optional `[settings]` keys bound command substitution output, undo storage, and recent history. All four default to unlimited. History limits retain older native commands on disk for recall. See [the configuration reference](config-reference.md#settings).
 
