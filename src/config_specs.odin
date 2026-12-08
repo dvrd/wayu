@@ -30,7 +30,7 @@ ALIAS_SPEC := ConfigEntrySpec {
 	has_dedup          = false,
 	fields_count       = 2,
 	field_labels       = []string{"Alias Name", "Command"},
-	field_placeholders = []string{"ll", "ls -lah"},
+	field_placeholders = []string{"ll", "'ls -lah'"},
 
 	// TOML-first ops wired for the generic handle_toml_entry_command dispatcher.
 	toml_add           = toml_alias_add,

@@ -66,17 +66,14 @@ every `export` mode, ...) exits `64` on an extra word after it.
 
 1. `--` ends flag parsing. Everything after it is a literal argument and
    the `--` itself is dropped: `wayu alias add g -- -n` stores `-n`.
-2. In `alias add` and `constants add` (`const`, `env`), once the name and the
-   first value word have been given, the rest of the line is the value,
-   dashes included: `wayu alias add gpf git push -f` stores `git push -f`.
-   Flags may still come before the first value word
-   (`wayu alias add -n gc 'git commit'`). A dash word right where the value
-   starts is the value: `wayu const add OFFSET -5`.
-   Exception: `--dry-run`, `--yes`, `--json` and `--no-color` (and, for
-   `constants add`, `--secret`; for `alias add`, `--host-only`) at the very end of the line are flags
-   (`wayu alias add gpf git push -f --dry-run` previews). To keep them in the value, put `--` before it:
-   `wayu alias add hd -- helm install --dry-run`. A trailing `-n` or `-y`
-   stays in the value with a warning on stderr.
+2. `alias add` and `constants add` (`const`, `env`) take the value as one
+   argument: quote a value with spaces, `wayu alias add gpf 'git push -f'`.
+   Several value words exit `64` with the quoted form on stderr, since wayu
+   cannot tell where the value ends and its own flags begin. Flags go before
+   the name or after the value (`wayu alias add gpf 'git push -f' --dry-run`
+   previews); inside the quotes they are part of the value
+   (`wayu alias add hd 'helm install --dry-run'`). A dash word right where
+   the value starts is the value: `wayu const add OFFSET -5`.
 3. Anywhere else a global flag may appear in any position.
 4. Any other `-x` / `--xyz` word must be a flag of that command (listed per
    command below), else wayu exits `64` (`Unknown option`) before doing
@@ -130,8 +127,8 @@ names starting with `_wayu` (wayu's own helpers) are refused (exit `65`). The sa
 
 | Action | Arguments | |
 |---|---|---|
-| `add` | `<name> <command...>` | Add or replace an alias |
-| `add` | `<name> <command...> --host-only` | Add an alias that zsh, bash and fish define but the native shell does not |
+| `add` | `<name> <command>` | Add or replace an alias |
+| `add` | `<name> <command> --host-only` | Add an alias that zsh, bash and fish define but the native shell does not |
 | `remove`, `rm` | `<name>` | |
 | `list`, `ls` | | `--json`, `--full`, `--source` |
 | `get` | `<name>` | Print the alias's command |
@@ -139,7 +136,7 @@ names starting with `_wayu` (wayu's own helpers) are refused (exit `65`). The sa
 
 | Flag | |
 |---|---|
-| `--host-only` | `add`: keep the alias out of the native shell, for a command only a host shell understands (`wayu alias add reload source '~/.zshrc' --host-only`) |
+| `--host-only` | `add`: keep the alias out of the native shell, for a command only a host shell understands (`wayu alias add reload 'source ~/.zshrc' --host-only`) |
 
 `add` replaces the whole definition: re-adding a host-only alias without
 `--host-only` makes it apply to the native shell again. `--host-only` on any
@@ -163,8 +160,8 @@ invalid UTF-8 exits `65`.
 
 | Action | Arguments | |
 |---|---|---|
-| `add` | `<NAME> <value...>` | Add or replace a variable |
-| `add` | `<NAME> [value...] --secret` | Store the value encrypted (see [`wayu secrets`](#wayu-secrets-secret)) |
+| `add` | `<NAME> <value>` | Add or replace a variable |
+| `add` | `<NAME> [value] --secret` | Store the value encrypted (see [`wayu secrets`](#wayu-secrets-secret)) |
 | `remove`, `rm` | `<NAME>` | Plain or encrypted |
 | `list`, `ls` | | `--json`, `--full`, `--source`, `--reveal` |
 | `get` | `<NAME>` | Print the real value (exact name only; decrypts a secret) |
@@ -982,7 +979,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu toml validate` | 0 |
 | `wayu toml` | 0 |
 | `wayu path list --json` | 0 |
-| `wayu alias add gpf git push -f --dry-run` | 0 |
+| `wayu alias add gpf 'git push -f' --dry-run` | 0 |
 | `wayu bogus` | 64 |
 | `wayu path list --dryrun` | 64 |
 | `wayu path add /tmp --json` | 64 |
@@ -1002,6 +999,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu doctor --fix` | 64 |
 | `wayu secrets run` | 64 |
 | `wayu const add NAME --run-only --json` | 64 |
+| `wayu alias add gpf git push -f` | 64 |
 | `wayu const get NO_SUCH_NAME` | 65 |
 | `wayu secrets run NO_SUCH_NAME -- true` | 65 |
 | `wayu path rm /no/such/dir` | 65 |

@@ -82,6 +82,10 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 				print_cli_usage_error(spec, "add")
 				wayu_exit(EXIT_USAGE)
 			}
+			if spec.fields_count == 2 {
+				require_single_value(spec, args)
+			}
+
 			entry := parse_args_to_entry(spec, args)
 			defer cleanup_entry(&entry)
 			if !is_entry_complete(entry) {
@@ -322,12 +326,36 @@ parse_args_to_entry :: proc(spec: ^ConfigEntrySpec, args: []string) -> ConfigEnt
 	case 2:
 		if len(args) >= 2 {
 			entry.name = strings.clone(args[0])
-			// Join remaining args as value (for commands with spaces)
+			// One value word (require_single_value); joined for other callers.
 			entry.value = strings.join(args[1:], " ")
 		}
 	}
 
 	return entry
+}
+
+// `alias add` / `const add` take the value as one argument. The shell has
+// already removed any quotes, so several words cannot be told apart from
+// wayu's own flags after them (`alias add x git push --dry-run` used to run
+// a preview): exit 64 and show the quoted form instead of guessing.
+require_single_value :: proc(spec: ^ConfigEntrySpec, args: []string) {
+	if len(args) <= 2 {
+		return
+	}
+
+	print_error(
+		"'wayu %s add' takes the %s as one argument. Quote it:",
+		spec.cli_name,
+		strings.to_lower(spec.field_labels[1], context.temp_allocator),
+	)
+	fmt.eprintfln(
+		"  wayu %s add %s %s",
+		spec.cli_name,
+		args[0],
+		shell_quote(strings.join(args[1:], " ", context.temp_allocator), .ZSH),
+	)
+	fmt.eprintln("wayu's own flags, such as --dry-run, go after the closing quote.")
+	wayu_exit(EXIT_USAGE)
 }
 
 // Helper: Check if entry is complete

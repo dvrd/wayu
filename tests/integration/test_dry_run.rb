@@ -95,7 +95,7 @@ class DryRunIntegrationTest
   def test_trailing_dry_run_on_value_add
     toml = @entries_file
     before = snap(toml)
-    out1, st1 = run_wayu("alias add trailx echo hi --dry-run")
+    out1, st1 = run_wayu("alias add trailx 'echo hi' --dry-run")
     out2, st2 = run_wayu("const add TRAILC v --dry-run")
     after = snap(toml)
     ok = st1.success? && st2.success? && out1.include?("DRY RUN") && out2.include?("DRY RUN") && before == after
@@ -103,10 +103,10 @@ class DryRunIntegrationTest
           "out1=#{out1[0, 200]} out2=#{out2[0, 200]} changed=#{before != after}")
   end
 
-  # `--` and the add value keep dash tokens literal (4.4.3 behavior).
+  # A quoted value and `--` keep dash tokens literal.
   def test_literal_values_after_double_dash
-    run_wayu("alias add litd -- helm install --dry-run")
-    run_wayu("alias add litg grep -n")
+    run_wayu("alias add litd 'helm install --dry-run'")
+    run_wayu("alias add litg 'grep -n'")
     _out, st = run_wayu("const add LITNEG -5")
     aliases = store_map('aliases')
     env = store_map('env')

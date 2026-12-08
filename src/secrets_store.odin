@@ -1567,6 +1567,7 @@ const_add_secret :: proc(args: []string) {
 		print_cli_usage_error(&CONSTANTS_SPEC, "add")
 		wayu_exit(EXIT_USAGE)
 	}
+	require_single_value(&CONSTANTS_SPEC, args)
 	name := args[0]
 	value: string
 	owned := false
