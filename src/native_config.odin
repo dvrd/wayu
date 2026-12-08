@@ -42,12 +42,15 @@ Native_Config_State :: struct {
 	retired:     [dynamic]map[string][dynamic]ShellStatement,
 }
 
-// Load the config at startup. A malformed entries.json is fatal here, as in
-// every other command.
+// Load the config at startup. Unlike the other commands, a malformed
+// entries.json is reported and the session starts anyway.
 native_configure :: proc(s: ^Native_Session) {
 	native_resource_limits(s)
+	// It is often the login shell, and the shell is where the file gets fixed.
 	if !native_reload(s) {
-		wayu_exit(EXIT_CONFIG)
+		fmt.eprintln(
+			"wayu: started without its PATH entries, aliases and constants; they load at the next prompt once the file is fixed.",
+		)
 	}
 }
 

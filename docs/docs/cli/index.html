@@ -1442,7 +1442,9 @@ not loaded. A removed PATH entry leaves
 <code class="nw">PATH</code> unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
 <code class="nw">reload</code> builtin reloads immediately; aliases it loads apply from the next
 command line. A managed function named <code class="nw">reload</code> takes precedence over it. If <code class="nw">entries.json</code> is malformed, the session reports it once and
-keeps its current configuration (<code class="nw">reload</code> then returns 78). Interactive sessions then read <code class="nw">config.wayu</code> from the Wayu config
+keeps its current configuration (<code class="nw">reload</code> then returns 78); a new session
+starts without the file&#39;s PATH entries, aliases and constants and loads them
+once the file is fixed. Interactive sessions then read <code class="nw">config.wayu</code> from the Wayu config
 directory. Use <code class="nw">source &lt;file&gt;</code> to run native commands in the current session.
 The built-in <code class="nw">z &lt;keywords&gt;</code> jumps to a directory visited with <code class="nw">cd</code> or <code class="nw">z</code>.
 Wayu stores visits in <code class="nw">&lt;data&gt;/directories.json</code> across sessions. Keywords
@@ -1923,7 +1925,8 @@ Ctrl-C, <code class="nw">143</code> for <code class="nw">SIGTERM</code>, <code c
 <p>Also tested: <code class="nw">path</code>, <code class="nw">alias</code> and <code class="nw">const</code> exit <code class="nw">78</code> before <code class="nw">wayu init</code>;
 <code class="nw">wayu doctor</code> exits <code class="nw">78</code> and <code class="nw">wayu toml validate</code> <code class="nw">65</code> when wayu.toml does
 not parse; every command that reads entries.json exits <code class="nw">78</code> when it does not
-parse.</p>
+parse, except a native shell session (interactive, <code class="nw">-c</code> or a script), which
+reports it and starts without the file&#39;s entries.</p>
 <h3 id="when-a-runtime-file-cannot-be-refreshed">When a runtime file cannot be refreshed<a class="anchor" href="#when-a-runtime-file-cannot-be-refreshed" aria-label="Link to this section">#</a></h3>
 <p>A command that changes stored configuration saves it first, then refreshes
 the generated files of every set-up shell. The required files are

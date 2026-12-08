@@ -635,3 +635,48 @@ native_host_only_alias :: proc(t: ^testing.T) {
 	expect_exit(t, cli, 64, "alias", "list", "--host-only")
 	expect_exit(t, cli, 64, "alias", "remove", "both", "--host-only", "--yes")
 }
+
+@(test)
+native_starts_with_malformed_entries :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "alias", "add", "first", "echo first")
+	// Backs up the file holding `first`.
+	checked_cli(t, cli, "alias", "add", "second", "echo second")
+	entries := fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home)
+	write_fixture(t, entries, "{bad")
+
+	// The session opens, without the store's aliases.
+	out, err, status := cli_streams(t, cli, "-c", "first 2> /dev/null || echo started")
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, out, "started\n")
+	testing.expect(t, strings.contains(err, "not valid JSON"), err)
+	testing.expect(t, strings.contains(err, "started without its PATH entries"), err)
+
+	// Restoring the file from inside the session loads it at the next line.
+	script := strings.join(
+		{
+			`first 2> /dev/null || echo missing`,
+			`"$W" backup restore entries --yes > /dev/null`,
+			`first`,
+			"",
+		},
+		"\n",
+		context.temp_allocator,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out, err, status = cli_streams(
+		t,
+		sh,
+		"-c",
+		`printf '%s' "$2" | W="$1" "$1"`,
+		"malformed-test",
+		cli.binary,
+		script,
+	)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, out, "missing\nfirst\n")
+}

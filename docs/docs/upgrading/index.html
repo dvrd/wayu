@@ -145,7 +145,13 @@ line; you no longer need to start a new session. The new <code class="nw">reload
 reloads on demand. It takes precedence over a <code class="nw">reload</code> program on <code class="nw">PATH</code>
 (run that one by its full path); an alias or managed function you named
 <code class="nw">reload</code> still takes precedence over the builtin. A malformed <code class="nw">entries.json</code> no longer affects an open session
-beyond a one-time error; new sessions still exit 78.</p>
+beyond a one-time error.</p>
+</li>
+<li><p>A new native shell session (<code class="nw">wayu</code>, <code class="nw">wayu -c</code>, a script, or a login shell
+set to <code class="nw">wayu</code>) starts even when <code class="nw">entries.json</code> is malformed. It prints the
+error, starts without the file&#39;s PATH entries, aliases and constants, and
+loads them at the next prompt once the file is fixed. It used to exit 78,
+which left a login shell set to <code class="nw">wayu</code> unable to open.</p>
 </li>
 <li><p><code>wayu alias add NAME COMMAND --host-only</code> adds an alias that zsh, bash and
 fish define but the native shell does not, for commands only a host shell

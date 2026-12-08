@@ -814,7 +814,9 @@ not loaded. A removed PATH entry leaves
 `PATH` unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
 `reload` builtin reloads immediately; aliases it loads apply from the next
 command line. A managed function named `reload` takes precedence over it. If `entries.json` is malformed, the session reports it once and
-keeps its current configuration (`reload` then returns 78). Interactive sessions then read `config.wayu` from the Wayu config
+keeps its current configuration (`reload` then returns 78); a new session
+starts without the file's PATH entries, aliases and constants and loads them
+once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config
 directory. Use `source <file>` to run native commands in the current session.
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
 Wayu stores visits in `<data>/directories.json` across sessions. Keywords
@@ -1043,7 +1045,8 @@ Run against a freshly initialized config (`wayu init`) by
 Also tested: `path`, `alias` and `const` exit `78` before `wayu init`;
 `wayu doctor` exits `78` and `wayu toml validate` `65` when wayu.toml does
 not parse; every command that reads entries.json exits `78` when it does not
-parse.
+parse, except a native shell session (interactive, `-c` or a script), which
+reports it and starts without the file's entries.
 
 ### When a runtime file cannot be refreshed
 
