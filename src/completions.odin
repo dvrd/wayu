@@ -127,6 +127,9 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 			{"get", .GET, "Get alias value"},
 			{"help", .HELP, "Show help"},
 		},
+		flags = {
+			{"--host-only", "Load only in zsh, bash and fish, not the native shell (alias add)"},
+		},
 	},
 	{
 		command = .CONSTANTS,

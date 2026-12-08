@@ -25,13 +25,19 @@ read_alias_entries :: proc() -> []ConfigEntry {
 }
 
 toml_alias_add :: proc(entry: ConfigEntry) -> (bool, string) {
+	return alias_add(entry)
+}
+
+// `publish = false`: see entries_entry_upsert.
+alias_add :: proc(entry: ConfigEntry, publish := true) -> (bool, string) {
 	validation := validate_alias(entry.name, entry.value)
 	if !validation.valid {
 		err := strings.clone(validation.error_message)
 		delete(validation.error_message)
 		return false, err
 	}
-	return entries_entry_upsert(.ALIAS, entry.name, entry.value, "Alias")
+
+	return entries_entry_upsert(.ALIAS, entry.name, entry.value, "Alias", publish)
 }
 
 toml_alias_remove :: proc(name: string) -> (bool, string) {
@@ -124,13 +130,23 @@ list_toml_aliases :: proc() {
 	show_inactive := wayu.source_filter == "all" || wayu.source_filter == "inactive"
 
 	has_multiple_sources := show_external || (show_wayu && show_inactive)
-	headers: []string
-	if has_multiple_sources {
-		headers = []string{"Alias", "Command", "Source"}
-	} else {
-		headers = []string{"Alias", "Command"}
+	// The Scope column appears once an alias is kept out of the native shell.
+	any_host_only := false
+	for entry in entries {
+		any_host_only = any_host_only || entry.host_only
 	}
-	table := new_table(headers)
+
+	headers := make([dynamic]string, context.temp_allocator)
+	append(&headers, "Alias", "Command")
+	if has_multiple_sources {
+		append(&headers, "Source")
+	}
+
+	if any_host_only {
+		append(&headers, "Scope")
+	}
+
+	table := new_table(headers[:])
 	defer table_destroy(&table)
 
 	table_style(&table, style_foreground(new_style(), "white"))
@@ -158,17 +174,17 @@ list_toml_aliases :: proc() {
 				continue
 			}
 
+			row := make([dynamic]string, context.temp_allocator)
+			append(&row, entry.name, entry.value)
 			if has_multiple_sources {
-				source := "wayu"
-				if !is_active {
-					source = "wayu (inactive)"
-				}
-				row := []string{entry.name, entry.value, source}
-				table_add_row(&table, row)
-			} else {
-				row := []string{entry.name, entry.value}
-				table_add_row(&table, row)
+				append(&row, "wayu" if is_active else "wayu (inactive)")
 			}
+
+			if any_host_only {
+				append(&row, "host only" if entry.host_only else "all")
+			}
+
+			table_add_row(&table, row[:])
 		}
 	}
 
@@ -176,8 +192,13 @@ list_toml_aliases :: proc() {
 	if show_external {
 		for alias_name in external_aliases {
 			if value, has := aliases_env[alias_name]; has {
-				row := []string{alias_name, value, "external"}
-				table_add_row(&table, row)
+				row := make([dynamic]string, context.temp_allocator)
+				append(&row, alias_name, value, "external")
+				if any_host_only {
+					append(&row, "")
+				}
+
+				table_add_row(&table, row[:])
 			}
 		}
 	}
@@ -261,11 +282,12 @@ print_aliases_json :: proc(entries: []ConfigEntry, external_aliases: []string) {
 			val_j := json_escape(entry.value); defer delete(val_j)
 			src_j := json_escape(source); defer delete(src_j)
 			fmt.printf(
-				"    %c\"alias\": \"%s\", \"command\": \"%s\", \"source\": \"%s\"%c",
+				"    %c\"alias\": \"%s\", \"command\": \"%s\", \"source\": \"%s\"%s%c",
 				'{',
 				name_j,
 				val_j,
 				src_j,
+				", \"host_only\": true" if entry.host_only else "",
 				'}',
 			)
 			first_entry = false

@@ -17,10 +17,11 @@ ConfigEntryType :: enum {
 
 // ConfigEntry represents a single configuration entry
 ConfigEntry :: struct {
-	type:  ConfigEntryType,
-	name:  string, // PATH entry, alias name, or constant name
-	value: string, // Empty for PATH, command for alias, value for constant
-	line:  string, // Original line from config file
+	type:      ConfigEntryType,
+	name:      string, // PATH entry, alias name, or constant name
+	value:     string, // Empty for PATH, command for alias, value for constant
+	line:      string, // Original line from config file
+	host_only: bool, // alias only: not defined in the native shell
 }
 
 // ConfigEntrySpec defines how to work with a specific entry type (Strategy Pattern)
@@ -81,6 +82,10 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 				print_cli_usage_error(spec, "add")
 				wayu_exit(EXIT_USAGE)
 			}
+			if spec.fields_count == 2 {
+				require_single_value(spec, args)
+			}
+
 			entry := parse_args_to_entry(spec, args)
 			defer cleanup_entry(&entry)
 			if !is_entry_complete(entry) {
@@ -89,10 +94,14 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 			}
 			if spec.hook_pre_add != nil && entry_add_is_valid(spec, entry) do spec.hook_pre_add(entry.name, entry.value)
 			ok, err := spec.toml_add(entry)
+			if entry_change_saved(ok, err) && spec.hook_post_add != nil {
+				spec.hook_post_add(entry.name, entry.value)
+			}
+
 			if !ok {
 				exit_with_entry_error(err)
 			}
-			if spec.hook_post_add != nil do spec.hook_post_add(entry.name, entry.value)
+
 			return
 		case .REMOVE:
 			if len(args) == 0 {
@@ -102,10 +111,14 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 			value, found := entry_store_value(spec, args[0])
 			if spec.hook_pre_remove != nil && found do spec.hook_pre_remove(args[0], value)
 			ok, err := spec.toml_remove(args[0])
+			if entry_change_saved(ok, err) && spec.hook_post_remove != nil {
+				spec.hook_post_remove(args[0], value)
+			}
+
 			if !ok {
 				exit_with_entry_error(err)
 			}
-			if spec.hook_post_remove != nil do spec.hook_post_remove(args[0], value)
+
 			return
 		case .LIST:
 			spec.toml_list()
@@ -184,6 +197,14 @@ entry_store_value :: proc(spec: ^ConfigEntrySpec, name: string) -> (value: strin
 		value = "" if store.env[i].secret else store.env[i].value
 	}
 	return strings.clone(value, context.temp_allocator), true
+}
+
+// True when an add/remove changed the store: it succeeded, or it was saved
+// and only a runtime file could not be refreshed afterwards. A post-hook
+// follows the write in both cases. It runs once: `wayu build` repairs the
+// runtime files and never runs entry hooks.
+entry_change_saved :: proc(ok: bool, err: string) -> bool {
+	return ok || err == PUBLISH_SAVED_ERROR
 }
 
 // Print an add/remove failure and exit with the code matching its kind:
@@ -305,12 +326,62 @@ parse_args_to_entry :: proc(spec: ^ConfigEntrySpec, args: []string) -> ConfigEnt
 	case 2:
 		if len(args) >= 2 {
 			entry.name = strings.clone(args[0])
-			// Join remaining args as value (for commands with spaces)
+			// One value word (require_single_value); joined for other callers.
 			entry.value = strings.join(args[1:], " ")
 		}
 	}
 
 	return entry
+}
+
+// `alias add` / `const add` take the value as one argument. The shell has
+// already removed any quotes, so several words cannot be told apart from
+// wayu's own flags after them (`alias add x git push --dry-run` used to run
+// a preview): exit 64 and show the quoted form instead of guessing.
+require_single_value :: proc(spec: ^ConfigEntrySpec, args: []string) {
+	if len(args) <= 2 {
+		return
+	}
+
+	// The suggestion keeps the mode flags given, so copying it never turns a
+	// secret into a plain constant or a preview into a write.
+	flags := strings.builder_make(context.temp_allocator)
+	if wayu.run_only_flag {
+		strings.write_string(&flags, " --run-only")
+	} else if wayu.secret_flag {
+		strings.write_string(&flags, " --secret")
+	}
+
+	if wayu.host_only_flag {
+		strings.write_string(&flags, " --host-only")
+	}
+
+	if wayu.dry_run {
+		strings.write_string(&flags, " --dry-run")
+	}
+
+	label := strings.to_lower(spec.field_labels[1], context.temp_allocator)
+	if wayu.secret_flag {
+		// Never echo a secret: suggest the prompt (or stdin) instead.
+		print_error(
+			"'wayu %s add' takes the %s as one argument. Omit it to be prompted:",
+			spec.cli_name,
+			label,
+		)
+		fmt.eprintfln("  wayu %s add %s%s", spec.cli_name, args[0], strings.to_string(flags))
+	} else {
+		print_error("'wayu %s add' takes the %s as one argument. Quote it:", spec.cli_name, label)
+		fmt.eprintfln(
+			"  wayu %s add %s %s%s",
+			spec.cli_name,
+			args[0],
+			shell_quote(strings.join(args[1:], " ", context.temp_allocator), .ZSH),
+			strings.to_string(flags),
+		)
+	}
+
+	fmt.eprintln("Put wayu's flags before the name, or after the value in long form (--dry-run).")
+	wayu_exit(EXIT_USAGE)
 }
 
 // Helper: Check if entry is complete

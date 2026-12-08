@@ -57,9 +57,12 @@ StorePath :: struct {
 	dir: string,
 }
 
+// `host_only` keeps an alias out of the native shell: only the zsh, bash
+// and fish cores define it. Serialized only when true.
 StoreAlias :: struct {
-	name:  string,
-	value: string,
+	name:      string,
+	value:     string,
+	host_only: bool,
 }
 
 // `secret` marks a constant whose value is kept encrypted outside this file
@@ -249,7 +252,7 @@ entries_parse :: proc(content: string) -> (store: EntryStore, err: string, ok: b
 	store.aliases = make([dynamic]StoreAlias, 0, len(raw.aliases))
 	store.env = make([dynamic]StoreEnv, 0, len(raw.env))
 	for p in raw.paths {append(&store.paths, StorePath{strings.clone(p.key), strings.clone(p.dir)})}
-	for a in raw.aliases {append(&store.aliases, StoreAlias{strings.clone(a.name), strings.clone(a.value)})}
+	for a in raw.aliases {append(&store.aliases, StoreAlias{strings.clone(a.name), strings.clone(a.value), a.host_only})}
 	for e in raw.env {append(&store.env, StoreEnv{strings.clone(e.name), strings.clone(e.value), e.secret, e.secret && e.run_only})}
 	store.fpath = make([dynamic]string, 0, len(raw.fpath))
 	store.generators = make([dynamic]StoreGenerator, 0, len(raw.generators))
@@ -322,12 +325,13 @@ entries_from_json :: proc(
 	if len(err) > 0 do return err
 	for item, i in items {
 		at := fmt.tprintf("aliases[%d]", i)
-		o, oerr := entries_json_object(item, at, {"name", "value"}, 2)
+		o, oerr := entries_json_object(item, at, {"name", "value", "host_only"}, 2)
 		if len(oerr) > 0 do return oerr
 		a: StoreAlias
 		ferr: string
 		entries_json_str(o, "name", at, &a.name, &ferr)
 		entries_json_str(o, "value", at, &a.value, &ferr)
+		entries_json_flag(o, "host_only", at, &a.host_only, &ferr)
 		if len(ferr) > 0 do return ferr
 		append(&raw.aliases, a)
 	}
@@ -722,6 +726,9 @@ entries_serialize :: proc(s: ^EntryStore) -> string {
 		for a, i in s.aliases {
 			strings.write_string(&b, "    {\"name\": "); q(&b, a.name)
 			strings.write_string(&b, ", \"value\": "); q(&b, a.value)
+			if a.host_only {
+				strings.write_string(&b, ", \"host_only\": true")
+			}
 			strings.write_string(&b, "}," if i + 1 < len(s.aliases) else "}")
 			strings.write_byte(&b, '\n')
 		}
@@ -890,6 +897,7 @@ entries_as_config_entries :: proc(s: ^EntryStore, kind: EntryKind) -> []ConfigEn
 					type = .ALIAS,
 					name = strings.clone(a.name),
 					value = strings.clone(a.value),
+					host_only = a.host_only,
 				},
 			)
 		}
@@ -980,11 +988,16 @@ entries_kv_upsert :: proc(
 	}
 	switch kind {
 	case .ALIAS:
+		// `alias add` replaces the whole definition, scope included.
 		if existed {
 			delete(store.aliases[idx].value)
 			store.aliases[idx].value = strings.clone(value)
+			store.aliases[idx].host_only = wayu.host_only_flag
 		} else {
-			append(&store.aliases, StoreAlias{strings.clone(name), strings.clone(value)})
+			append(
+				&store.aliases,
+				StoreAlias{strings.clone(name), strings.clone(value), wayu.host_only_flag},
+			)
 		}
 	case .ENV:
 		if existed {
@@ -1042,10 +1055,21 @@ entries_kv_delete :: proc(kind: EntryKind, names: []string) -> StoreEditResult {
 }
 
 // Upsert one alias/constant under the config lock, then regenerate and
-// report. Shared by toml_alias_add + toml_constant_add. `noun` is the
+// report. Shared by alias_add + constant_add. `noun` is the
 // display word ("Alias"/"Constant"). Errors are heap-owned (see
 // exit_with_entry_error for the prefixes that pick the exit code).
-entries_entry_upsert :: proc(kind: EntryKind, name, value, noun: string) -> (bool, string) {
+//
+// `publish = false` saves the entry and leaves the runtime files alone: a
+// batch (template apply) refreshes them once after its last entry, so one
+// blocked runtime file is reported once and no saved entry is called skipped.
+entries_entry_upsert :: proc(
+	kind: EntryKind,
+	name, value, noun: string,
+	publish := true,
+) -> (
+	bool,
+	string,
+) {
 	if !config_lock_acquire() {
 		return false, strings.clone("I/O error: could not lock wayu config")
 	}
@@ -1063,8 +1087,17 @@ entries_entry_upsert :: proc(kind: EntryKind, name, value, noun: string) -> (boo
 		return true, ""
 	}
 
-	regenerate_init_core_silently()
-	print_success("%s %s: %s", noun, "updated" if existed else "added", name)
+	if publish && !regenerate_init_core_silently() {
+		return false, strings.clone(PUBLISH_SAVED_ERROR)
+	}
+
+	print_success(
+		"%s %s: %s%s",
+		noun,
+		"updated" if existed else "added",
+		name,
+		" (zsh, bash and fish only)" if kind == .ALIAS && wayu.host_only_flag else "",
+	)
 	return true, ""
 }
 
@@ -1088,7 +1121,10 @@ entries_entry_remove :: proc(kind: EntryKind, name, noun: string) -> (bool, stri
 		return true, ""
 	}
 
-	regenerate_init_core_silently()
+	if !regenerate_init_core_silently() {
+		return false, strings.clone(PUBLISH_SAVED_ERROR)
+	}
+
 	print_success("%s removed: %s", noun, name)
 	return true, ""
 }

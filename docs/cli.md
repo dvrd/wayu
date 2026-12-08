@@ -66,17 +66,18 @@ every `export` mode, ...) exits `64` on an extra word after it.
 
 1. `--` ends flag parsing. Everything after it is a literal argument and
    the `--` itself is dropped: `wayu alias add g -- -n` stores `-n`.
-2. In `alias add` and `constants add` (`const`, `env`), once the name and the
-   first value word have been given, the rest of the line is the value,
-   dashes included: `wayu alias add gpf git push -f` stores `git push -f`.
-   Flags may still come before the first value word
-   (`wayu alias add -n gc 'git commit'`). A dash word right where the value
-   starts is the value: `wayu const add OFFSET -5`.
-   Exception: `--dry-run`, `--yes`, `--json` and `--no-color` (and, for
-   `constants add`, `--secret`) at the very end of the line are flags
-   (`wayu alias add gpf git push -f --dry-run` previews). To keep them in the value, put `--` before it:
-   `wayu alias add hd -- helm install --dry-run`. A trailing `-n` or `-y`
-   stays in the value with a warning on stderr.
+2. `alias add` and `constants add` (`const`, `env`) take the value as one
+   argument: quote a value with spaces, `wayu alias add gpf 'git push -f'`.
+   Several value words exit `64` with the quoted form on stderr, since wayu
+   cannot tell where the value ends and its own flags begin (for a secret
+   it shows the prompt form instead, without the value). Flags go before the
+   name. After the value only these long flags are recognised: `--dry-run`,
+   `--yes`, `--json`, `--no-color`, and `--secret` / `--run-only` (`const add`)
+   or `--host-only` (`alias add`); `wayu alias add gpf 'git push -f' --dry-run`
+   previews. A short flag such as `-n` there counts as another value word.
+   Inside the quotes flags are part of the value
+   (`wayu alias add hd 'helm install --dry-run'`). A dash word right where
+   the value starts is the value: `wayu const add OFFSET -5`.
 3. Anywhere else a global flag may appear in any position.
 4. Any other `-x` / `--xyz` word must be a flag of that command (listed per
    command below), else wayu exits `64` (`Unknown option`) before doing
@@ -130,11 +131,22 @@ names starting with `_wayu` (wayu's own helpers) are refused (exit `65`). The sa
 
 | Action | Arguments | |
 |---|---|---|
-| `add` | `<name> <command...>` | Add or replace an alias |
+| `add` | `<name> <command>` | Add or replace an alias |
+| `add` | `<name> <command> --host-only` | Add an alias that zsh, bash and fish define but the native shell does not |
 | `remove`, `rm` | `<name>` | |
 | `list`, `ls` | | `--json`, `--full`, `--source` |
 | `get` | `<name>` | Print the alias's command |
 | `help` | | |
+
+| Flag | |
+|---|---|
+| `--host-only` | `add`: keep the alias out of the native shell, for a command only a host shell understands (`wayu alias add reload 'source ~/.zshrc' --host-only`) |
+
+`add` replaces the whole definition: re-adding a host-only alias without
+`--host-only` makes it apply to the native shell again. `--host-only` on any
+other action exits `64`. When any alias is host-only, `list` adds a Scope
+column (`all` or `host only`). In the native shell a host-only alias's name
+runs whatever else it names there, such as a builtin or a program on `PATH`.
 
 ### `wayu constants` (`const`, `env`)
 
@@ -152,8 +164,8 @@ invalid UTF-8 exits `65`.
 
 | Action | Arguments | |
 |---|---|---|
-| `add` | `<NAME> <value...>` | Add or replace a variable |
-| `add` | `<NAME> [value...] --secret` | Store the value encrypted (see [`wayu secrets`](#wayu-secrets-secret)) |
+| `add` | `<NAME> <value>` | Add or replace a variable |
+| `add` | `<NAME> [value] --secret` | Store the value encrypted (see [`wayu secrets`](#wayu-secrets-secret)) |
 | `remove`, `rm` | `<NAME>` | Plain or encrypted |
 | `list`, `ls` | | `--json`, `--full`, `--source`, `--reveal` |
 | `get` | `<NAME>` | Print the real value (exact name only; decrypts a secret) |
@@ -708,7 +720,74 @@ Run `wayu` to start the native shell, or pipe commands to its standard input.
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and
 conditional execution (`&&`, `||`). Use `cd`, `export`, and `unset` to change
 session state. Use `jobs`, `fg`, and `bg` to manage jobs started with `&` or
-suspended in the foreground.
+suspended in the foreground. Use `wait` without arguments to wait for all
+running background jobs in the current shell. It returns zero after they finish,
+regardless of their exit codes, and returns nonzero if a job remains stopped.
+Use `wait %1` for job 1 or `wait "$!"` for the most recent background job.
+`$!` holds the PID of the final process in the pipeline. Either form waits for
+the whole pipeline and returns its pipeline status. With multiple
+operands, `wait` returns the status of the last operand. Wayu retains the 256
+most recently completed job statuses. Jobs found complete at the same time
+are recorded in the order they started, so when more than 256 finish before
+the next `wait` or prompt, the earliest ones are dropped and `$!` keeps its
+status. A targeted wait consumes its status, and bare `wait` clears completed
+statuses. An unknown, dropped or already consumed job returns 127.
+
+`read [-r] NAME` reads one line from standard input into a shell variable and
+preserves surrounding spaces. Use `read -r name <file` to preserve backslashes.
+Plain `read` handles backslash escapes and backslash-newline continuation. At
+end of file it assigns any remaining text and returns status 1.
+
+`umask` prints the current file creation mask in octal. `umask 077` sets it
+for subsequent file creations and child processes.
+
+Arithmetic expansion evaluates signed 64-bit decimal integers. For example,
+`n=4; echo "$((n * (2 + 3)))"` prints `20`. Expressions support parentheses,
+unary signs, and `+`, `-`, `*`, `/`, and `%`. Division truncates toward zero.
+Use `name` or `$name` for a numeric variable. Empty or unset variables count
+as zero. Invalid operands, division by zero, and overflow produce an error
+and prevent the affected command from running.
+
+**Failures and cleanup.** A nonzero exit status stops a native script, commands
+read from standard input, or the current submission at the prompt. The
+interactive shell stays open. Wayu writes the command name, location, and
+numeric status to the shell’s standard error. An external program’s own
+messages follow its redirections. Use `wayu ./task.wy 2>&1` to combine both
+streams. Exit codes can have program-specific meanings.
+
+Use `if` to test a result or `||` to recover. A loop condition and the left
+side of `&&` also test a status. A function with an unhandled failure stops
+at that point and returns its status to its caller. A failed command
+substitution stops the enclosing command before it runs.
+
+```sh
+download primary.url || download mirror.url
+if grep -q TODO notes.txt; then echo "Found a TODO"; fi
+```
+
+A pipeline returns its rightmost failing stage’s status. If the only failure is
+an upstream process receiving SIGPIPE because its reader finished, the pipeline
+succeeds. For example, `build | tee build.log` exposes a failed build, and
+`yes | head -n 1` succeeds. Launching a background pipeline returns immediately.
+Use `wait "$!"` to collect its status.
+
+Use `defer` followed by a single foreground command to register cleanup.
+Wayu captures its arguments and redirection paths immediately, then runs the
+registered commands in reverse order when the function, sourced file,
+command substitution, or script exits. At the interactive prompt, top-level
+cleanup runs on shell exit. For a sequence of cleanup commands, define a
+function and defer the function call.
+
+```sh
+tmp=$(mktemp)
+defer rm -f "$tmp"
+build > "$tmp"
+publish "$tmp"
+```
+
+An unhandled failure, `return`, or `exit` runs pending cleanup. The original
+failure status takes priority. If the scope otherwise succeeded, the first
+cleanup failure supplies the status, and the remaining cleanups still run.
 
 Wayu scripts use the `.wy` extension. From any shell, pass the file to
 `wayu`. The script receives its path in `$0` and its arguments in `"$@"`.
@@ -725,7 +804,19 @@ To run a Wayu script directly from another shell, give it execute permission
 and start it with `#!/usr/bin/env wayu`.
 
 The native shell loads Wayu’s PATH entries, plain constants, managed aliases,
-and directory aliases from `alias-sources.conf` at startup. Interactive sessions then read `config.wayu` from the Wayu config
+directory aliases from `alias-sources.conf` and managed functions at startup.
+Before each prompt, and before each line read from standard input, it checks
+whether `entries.json`, `alias-sources.conf`, a listed alias directory,
+`functions/` or the scripts `bin/` directory changed, and reloads them. An
+alias, PATH entry or constant added from any terminal applies to open native
+sessions from their next command line. Aliases added with `--host-only` are
+not loaded. A removed PATH entry leaves
+`PATH` unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
+`reload` builtin reloads immediately; aliases it loads apply from the next
+command line. A managed function named `reload` takes precedence over it. If `entries.json` is malformed, the session reports it once and
+keeps its current configuration (`reload` then returns 78); a new session
+starts without the file's PATH entries, aliases and constants and loads them
+once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config
 directory. Use `source <file>` to run native commands in the current session.
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
 Wayu stores visits in `<data>/directories.json` across sessions. Keywords
@@ -751,6 +842,7 @@ A standalone assignment such as `editor=vim` sets a shell variable. Use
 `export editor` to pass it to children or `EDITOR=vim git commit` for one command.
 `${editor:-vi}` supplies a default when the variable is unset or empty.
 `branch=$(git branch --show-current)` captures stdout and trims trailing newlines. Double-quote a substitution to keep its output in one argument.
+Set `[settings] capture_bytes` in `wayu.toml` to cap each substitution, including nested ones. An overflow discards the expansion and returns 65. Use `||` to recover. A streaming pipeline can pass any amount of data.
 Use `type name`, `where name`, or `command -v name` to look up a command.
 
 Login sessions read `login.wayu` from the Wayu config directory before interactive
@@ -839,7 +931,7 @@ keys may be added, existing ones keep their meaning.
 | Command | Document |
 |---------|----------|
 | `path list` | `{"paths": [{"path", "source", "exists": bool}]}` |
-| `alias list` | `{"aliases": [{"alias", "command", "source"}]}` |
+| `alias list` | `{"aliases": [{"alias", "command", "source"}]}`, plus `"host_only": true` for an alias added with `--host-only` |
 | `const list` | `{"constants": [{"constant", "value", "source"}]}`; an encrypted constant is `{"constant", "secret": true, "source"}` (no `value`; source `wayu (secret)` or `wayu (secret, inactive)`), plus `"run_only": true` and source `wayu (run-only)` for a run-only one |
 | `plugin list` | `{"plugins": [{"name", "enabled": bool, "priority": int, "shell", "url", "commit", "installed_path", "conflicts": [{"kind", "name", "with"}]}], "count": int, "enabled": int}` |
 | `backup list` | `{"backups": [{"file", "count": int, "entries": [{"index": int, "timestamp", "size_bytes": int, "path", "pre_restore": bool}]}]}` |
@@ -870,7 +962,7 @@ BSD `sysexits.h` values (`EXIT_*` in `src/interfaces.odin`):
 | 69 | `EXIT_UNAVAILABLE` | A required tool is not installed (`script new`: the language's interpreter or compiler) |
 | 71 | `EXIT_OSERR` | Could not set up the terminal |
 | 73 | `EXIT_CANTCREAT` | Cannot create an output file or directory |
-| 74 | `EXIT_IOERR` | Read/write failure, failed git operation |
+| 74 | `EXIT_IOERR` | Read/write failure, including a saved change whose required host runtime could not be refreshed, or failed git operation |
 | 77 | `EXIT_NOPERM` | Permission denied |
 | 78 | `EXIT_CONFIG` | Configuration problem: not initialized, invalid `hooks.conf`, `entries.json` or `plugins.json` (`build`), relative `WAYU_CONFIG_DIR` / `WAYU_DATA_DIR`, `doctor` found an error, `export check` found no current turbo file |
 | 126 | `EXIT_EXEC_NOT_RUNNABLE` | Native shell or `secrets run`: the command was found but cannot be executed |
@@ -893,7 +985,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu toml validate` | 0 |
 | `wayu toml` | 0 |
 | `wayu path list --json` | 0 |
-| `wayu alias add gpf git push -f --dry-run` | 0 |
+| `wayu alias add gpf 'git push -f' --dry-run` | 0 |
 | `wayu bogus` | 64 |
 | `wayu path list --dryrun` | 64 |
 | `wayu path add /tmp --json` | 64 |
@@ -913,6 +1005,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu doctor --fix` | 64 |
 | `wayu secrets run` | 64 |
 | `wayu const add NAME --run-only --json` | 64 |
+| `wayu alias add gpf git push -f` | 64 |
 | `wayu const get NO_SUCH_NAME` | 65 |
 | `wayu secrets run NO_SUCH_NAME -- true` | 65 |
 | `wayu path rm /no/such/dir` | 65 |
@@ -952,7 +1045,45 @@ Run against a freshly initialized config (`wayu init`) by
 Also tested: `path`, `alias` and `const` exit `78` before `wayu init`;
 `wayu doctor` exits `78` and `wayu toml validate` `65` when wayu.toml does
 not parse; every command that reads entries.json exits `78` when it does not
-parse.
+parse, except a native shell session (interactive, `-c` or a script), which
+reports it and starts without the file's entries.
+
+### When a runtime file cannot be refreshed
+
+A command that changes stored configuration saves it first, then refreshes
+the generated files of every set-up shell. The required files are
+`core.<ext>`, `path_sync.<ext>`, a wayu-managed `init.<ext>`, an existing
+`turbo.<ext>`, zsh's `plugins/config.zsh` and, for `build` and `init`,
+`plugins.<ext>`. When one of them cannot be written:
+
+- The saved change is kept. The other set-up shells are still refreshed.
+- stderr names the shell and the file
+  (`wayu: could not refresh bash runtime file <path>`), then says the
+  changes were saved and to run `wayu build`. A zsh bytecode file that cannot
+  be removed is named on its own line.
+- The command prints no closing success line and exits `74`.
+
+This applies to `path`, `alias`, `const`, `template apply`, `optimize`,
+`config edit`, `completions fpath`, `script`, `backup restore` and
+`plugin restore`; `build`, `init` and `reload regenerate` exit `74` the same
+way. Correct the path, then run `wayu build`: it publishes the saved state,
+and running it again changes nothing. `build` refreshes `init.<ext>` and
+`turbo.<ext>` only where they exist: if the path you removed was one of
+them, recreate it with `wayu init --shell <shell>` or
+`wayu export --shell <shell>`. An invalid plugins.json still exits `78`, with
+any file failure of the same run on stderr.
+
+A failed write of `entries.json` is a different outcome: it also exits `74`,
+but saves nothing, leaves the runtime as it was and does not say "saved".
+`doctor --fix` lists an unfinished fix under "Manual fixes needed" and keeps
+its own exit status. `wayu watch` prints the diagnostic and keeps watching.
+`--dry-run` writes nothing, and a user-edited `init.<ext>` is never
+rewritten. A command that runs hooks (see
+[hooks.conf](config-reference.md#hooksconf)) still runs its post-hook for the
+saved change, and the repairing `wayu build` runs no entry hook.
+
+Tested by `tests/integration/exit_codes.odin` and
+`tests/integration/test_publication.rb`.
 
 ## Environment variables
 

@@ -1,0 +1,60 @@
+name: Rebuild published Linux archive
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published vX.Y.Z tag to verify
+        required: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The tag's own compiler pin: every pin file the tag has, and none it
+      # lacks. Tags before the commit pin carry a release name and its checksums;
+      # later tags carry an Odin master commit and its LLVM major.
+      - name: Validate tag and select the release compiler
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for file in odin-release odin-release.sha256 odin-llvm; do
+            if git cat-file -e "refs/tags/$TAG:.github/$file" 2>/dev/null; then
+              git show "refs/tags/$TAG:.github/$file" > ".github/$file"
+            else
+              rm -f ".github/$file"
+            fi
+          done
+          cat .github/odin-release
+      # Built from the pinned source, as the release was: no cached compiler.
+      - uses: ./.github/actions/setup-odin
+        with:
+          cache: 'false'
+      - name: Preserve verifier and check out the published source
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          cp tests/release/rebuild_linux.sh "$RUNNER_TEMP/rebuild_linux.sh"
+          git checkout --force --detach "refs/tags/$TAG"
+      - name: Compare independent build with published bytes
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          "$RUNNER_TEMP/rebuild_linux.sh" --self-test
+          WAYU_REBUILD_CHECKOUT="$GITHUB_WORKSPACE" WAYU_REBUILD_EVIDENCE="$RUNNER_TEMP/rebuild-evidence" \
+            "$RUNNER_TEMP/rebuild_linux.sh" "$TAG" | tee "$RUNNER_TEMP/rebuild.txt"
+      - name: Preserve comparison evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-amd64-rebuild
+          path: |
+            ${{ runner.temp }}/rebuild.txt
+            ${{ runner.temp }}/rebuild-evidence/

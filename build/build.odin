@@ -10,7 +10,8 @@
 //   test      — run unit tests
 //   check     — type-check only
 //   clean     — remove build artifacts
-//   install   — build + copy to $PREFIX/bin (default ~/.local/bin) + wayu init;
+//   install   — build + copy to $PREFIX/bin (default /usr/local/bin, through sudo
+//               when not writable) + init for bash/zsh/fish;
 //               refuses while Homebrew manages wayu unless --force
 //   dev       — debug build + run with remaining args
 //   release   — test + commit + tag + atomic push of main and the tag
@@ -23,8 +24,10 @@
 package main
 
 import bld "../bld"
+import "core:c"
 import "core:fmt"
 import "core:hash"
+import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
@@ -52,7 +55,7 @@ main :: proc() {
 			clean, _ := os.clean_path(dir, context.temp_allocator)
 			if clean == "/bin" || clean == "/usr/bin" {
 				bld.log_error(
-					"%s is a protected macOS system directory. Run ./build_it install for ~/.local/bin, or use /usr/local/bin for a system-wide install.",
+					"%s is a protected macOS system directory. Run ./build_it install for /usr/local/bin, or set PREFIX to another directory.",
 					clean,
 				)
 				os.exit(1)
@@ -104,22 +107,21 @@ main :: proc() {
 	}
 }
 
-// The Odin release wayu is built and released with (CI + release builds).
+// The Odin compiler wayu is built and released with (CI + release builds):
+// `<version>:<commit>` of odin-lang/Odin master, for example
+// dev-2026-11:b5370a9bb8939e1618ee87e46edb88004d71fd2b.
 ODIN_PIN_FILE :: ".github/odin-release"
 
 compiler_version: string
 
-// Warn (never fail) when the local `odin` isn't the pinned release series.
-// Release tags look like dev-2026-11a while `odin version` prints
-// dev-2026-11:<hash>, so the comparison is on the dev-YYYY-MM series.
+// Warn (never fail) when the local `odin` isn't the pinned compiler.
 warn_if_odin_unpinned :: proc() {
 	data, err := os.read_entire_file_from_path(ODIN_PIN_FILE, context.temp_allocator)
 	if err != nil {
 		return
 	}
 	pin := strings.trim_space(string(data))
-	series := strings.trim_right(pin, "abcdefghijklmnopqrstuvwxyz")
-	if series == "" {
+	if pin == "" {
 		return
 	}
 
@@ -131,11 +133,27 @@ warn_if_odin_unpinned :: proc() {
 	}
 	have := strings.trim_space(string(out))
 	compiler_version = strings.clone(have)
-	if strings.contains(have, series) {
+	if odin_matches_pin(have, pin) {
 		return
 	}
 	bld.log_warn("Odin is '%s' but wayu pins %s (see %s).", have, pin, ODIN_PIN_FILE)
-	bld.log_warn("Install it from https://github.com/odin-lang/Odin/releases/tag/%s", pin)
+	bld.log_warn(
+		"Build that commit of https://github.com/odin-lang/Odin (README.md, \"From source\").",
+	)
+}
+
+// `have` is what `odin version` prints: it ends in `<version>:<commit>` with
+// the commit abbreviated (7 characters or more, depending on the checkout).
+// `pin` is `<version>:<full commit>`.
+odin_matches_pin :: proc(have, pin: string) -> bool {
+	fields := strings.fields(have, context.temp_allocator)
+	if len(fields) == 0 {
+		return false
+	}
+
+	version, _, short := strings.partition(fields[len(fields) - 1], ":")
+	pin_version, _, pin_commit := strings.partition(pin, ":")
+	return version == pin_version && len(short) >= 7 && strings.has_prefix(pin_commit, short)
 }
 
 // bump.yml's "Install git-cliff" step pins CLIFF_VERSION; a local release
@@ -574,19 +592,77 @@ do_clean :: proc() {
 	bld.log_info("Clean complete")
 }
 
-// Install directory: $PREFIX/bin when PREFIX is set, else ~/.local/bin.
-// Never /usr/local/bin by default: it is root-owned on many Macs (and
-// `sudo ./build_it install` would then run `wayu init` as root), and on
-// Apple Silicon Homebrew's /opt/homebrew/bin precedes it on PATH.
+DEFAULT_INSTALL_DIR :: "/usr/local/bin"
+
+// Install directory: $PREFIX/bin when PREFIX is set, else /usr/local/bin,
+// where a login shell can name it (/etc/shells) for every user. It is
+// root-owned on many Macs: install_binary then copies through sudo, and the
+// build and `wayu init` still run as the user (never `sudo ./build_it`).
 install_dir :: proc() -> (dir: string, ok: bool) {
 	if prefix, found := os.lookup_env("PREFIX", context.temp_allocator); found && len(prefix) > 0 {
 		return fmt.tprintf("%s/bin", strings.trim_right(prefix, "/")), true
 	}
+	return DEFAULT_INSTALL_DIR, true
+}
+
+// Before 10.0 the default was ~/.local/bin. A wayu left there would shadow
+// the new install on PATH (two copies: the shell runs one, upgrades replace
+// the other), so a default install replaces it with a symlink to the new
+// one, saying so. A link rather than a removal: shells started before the
+// upgrade call that path directly (_WAYU_BIN) and must keep working.
+remove_previous_default_install :: proc(install_path: string) {
 	home, found := os.lookup_env("HOME", context.temp_allocator)
 	if !found || len(home) == 0 {
-		return "", false
+		return
 	}
-	return fmt.tprintf("%s/.local/bin", home), true
+
+	old := fmt.tprintf("%s/.local/bin/%s", home, BINARY_NAME)
+	if old == install_path {
+		return
+	}
+
+	fi, err := os.lstat(old, context.temp_allocator)
+	if err != nil || fi.type != .Regular {
+		return
+	}
+
+	version := bld.cmd_create(context.temp_allocator)
+	bld.cmd_append(&version, old, "--version")
+	out, ok := bld.cmd_run_capture(&version, context.temp_allocator)
+	if !ok || !strings.has_prefix(string(out), "wayu v") {
+		return
+	}
+
+	// Link next to it, then rename over it: the old path never goes missing.
+	tmp_link := fmt.tprintf("%s.link-%d", old, os.get_pid())
+	if err := os.symlink(install_path, tmp_link); err != nil {
+		bld.log_warn(
+			"Could not link the previous install %s to %s: %v; delete it so it does not shadow %s",
+			old,
+			install_path,
+			err,
+			install_path,
+		)
+		return
+	}
+
+	if err := os.rename(tmp_link, old); err != nil {
+		os.remove(tmp_link)
+		bld.log_warn(
+			"Could not replace the previous install %s: %v; delete it so it does not shadow %s",
+			old,
+			err,
+			install_path,
+		)
+		return
+	}
+
+	bld.log_info(
+		"Replaced the previous install %s with a link to %s (the default is now %s)",
+		old,
+		install_path,
+		DEFAULT_INSTALL_DIR,
+	)
 }
 
 // A wayu installed by Homebrew: <prefix>/bin/wayu is a symlink into
@@ -625,7 +701,7 @@ wayu_on_path :: proc() -> string {
 
 // install [--force]: build, copy to install_dir() via temp file + rename
 // (never rewrite a signed binary in place: macOS kills it on next exec),
-// then `wayu init`. Refuses while Homebrew manages a wayu unless --force.
+// then initialize a supported host shell. Refuses while Homebrew manages a wayu unless --force.
 do_install :: proc() {
 	force := false
 	for i := 2; i < len(os.args); i += 1 {
@@ -641,11 +717,7 @@ do_install :: proc() {
 		}
 	}
 
-	dir, dir_ok := install_dir()
-	if !dir_ok {
-		bld.log_error("Neither PREFIX nor HOME is set; cannot choose an install directory")
-		os.exit(1)
-	}
+	dir, _ := install_dir()
 	install_path := fmt.tprintf("%s/%s", dir, BINARY_NAME)
 
 	if brew := homebrew_wayu(); len(brew) > 0 && !force {
@@ -659,21 +731,33 @@ do_install :: proc() {
 	}
 
 	do_build(install_to = install_path)
+	if os.get_env("PREFIX", context.temp_allocator) == "" {
+		remove_previous_default_install(install_path)
+	}
 
-	// Run the already-built binary instead of recompiling from source.
-	bld.log_info("Running %s init...", BINARY_NAME)
-	init_cmd := bld.cmd_create(context.temp_allocator)
-	bld.cmd_append(&init_cmd, install_path, "init")
-	if !bld.cmd_run(&init_cmd) {
-		bld.log_error("Init failed")
-		os.exit(1)
+	login_shell := os.get_env("SHELL", context.temp_allocator)
+	if login_shell == "" {
+		login_shell = os.get_env("0", context.temp_allocator)
+	}
+
+	name := login_shell[strings.last_index_byte(login_shell, '/') + 1:]
+	if strings.equal_fold(name, "bash") ||
+	   strings.equal_fold(name, "zsh") ||
+	   strings.equal_fold(name, "fish") {
+		bld.log_info("Running %s init...", BINARY_NAME)
+		init_cmd := bld.cmd_create(context.temp_allocator)
+		bld.cmd_append(&init_cmd, install_path, "init")
+		if !bld.cmd_run(&init_cmd) {
+			bld.log_error("Installed %s, but shell initialization failed", install_path)
+			os.exit(1)
+		}
 	}
 
 	bld.log_info("Installed %s", install_path)
 	// Say so when a shell would not run what was just installed.
 	if found := wayu_on_path(); found == "" {
 		bld.log_warn("%s is not on your PATH; add it to use the installed wayu", dir)
-	} else if found != install_path {
+	} else if found != install_path && resolved_path(found) != resolved_path(install_path) {
 		bld.log_warn(
 			"`wayu` on your PATH is %s, which shadows %s; put %s earlier in PATH",
 			found,
@@ -683,13 +767,78 @@ do_install :: proc() {
 	}
 }
 
+// Run `sudo args...` and wait for it. Not bld.cmd_run: on macOS
+// os.process_wait first reads the child's rusage, which a setuid child
+// (sudo) refuses with EPERM, so a successful copy would look failed.
+run_sudo :: proc(args: ..string) -> bool {
+	bld.log_info("CMD: sudo %s", strings.join(args, " ", context.temp_allocator))
+	argv := make([dynamic]cstring, context.temp_allocator)
+	append(&argv, "sudo")
+	for arg in args {
+		append(&argv, strings.clone_to_cstring(arg, context.temp_allocator))
+	}
+
+	append(&argv, nil)
+	pid := posix.fork()
+	if pid == 0 {
+		posix.execvp("sudo", raw_data(argv))
+		posix._exit(127)
+	}
+
+	if pid < 0 {
+		return false
+	}
+
+	status: c.int
+	for posix.waitpid(pid, &status, {}) < 0 {
+		if posix.errno() != .EINTR {
+			return false
+		}
+	}
+
+	return posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
+}
+
+// `path` with symlinks resolved (itself when it cannot be resolved).
+resolved_path :: proc(path: string) -> string {
+	buf: [posix.PATH_MAX]byte
+	if posix.realpath(strings.clone_to_cstring(path, context.temp_allocator), raw_data(buf[:])) ==
+	   nil {
+		return path
+	}
+
+	return strings.clone_from_cstring(cstring(raw_data(buf[:])), context.temp_allocator)
+}
+
 install_binary :: proc(install_path: string) {
 	dir := filepath.dir(install_path)
 	if !os.is_dir(dir) {
-		if err := os.make_directory_all(dir); err != nil {
+		if err := os.make_directory_all(dir); err != nil && !is_permission_error(err) {
 			bld.log_error("Cannot create %s: %v", dir, err)
 			os.exit(1)
 		}
+	}
+
+	// A root-owned directory (/usr/local/bin on many Macs): only the copy runs
+	// as root. As below, copy to a temp file in the same directory and rename
+	// it over the old binary, so the path is never missing (it may be the
+	// login shell) and a running or signed binary gets a new inode.
+	if !os.is_dir(dir) ||
+	   posix.access(strings.clone_to_cstring(dir, context.temp_allocator), {.W_OK}) != .OK {
+		bld.log_info("Installing to %s with sudo (%s is not writable)...", install_path, dir)
+		tmp := fmt.tprintf("%s/.%s.install-%d", dir, BINARY_NAME, os.get_pid())
+		if (!os.is_dir(dir) && !run_sudo("mkdir", "-p", dir)) ||
+		   !run_sudo("install", "-m", "755", bin_path(), tmp) ||
+		   !run_sudo("mv", "-f", tmp, install_path) {
+			_ = run_sudo("rm", "-f", tmp)
+			bld.log_error(
+				"Failed to install %s through sudo (set PREFIX to a directory you own instead)",
+				install_path,
+			)
+			os.exit(1)
+		}
+
+		return
 	}
 
 	bld.log_info("Installing to %s...", install_path)
@@ -714,6 +863,17 @@ install_binary :: proc(install_path: string) {
 		bld.log_error("Failed to install %s: %v", install_path, err)
 		os.exit(1)
 	}
+}
+
+is_permission_error :: proc(err: os.Error) -> bool {
+	#partial switch e in err {
+	case io.Error:
+		return e == .Permission_Denied
+	case os.Platform_Error:
+		errno := posix.Errno(e)
+		return errno == .EACCES || errno == .EPERM || errno == .EROFS
+	}
+	return false
 }
 
 do_dev :: proc() {
@@ -1128,7 +1288,7 @@ do_help :: proc() {
 	fmt.println("  check     Type-check only")
 	fmt.println("  clean     Remove build artifacts")
 	fmt.println(
-		"  install   Build + install to $PREFIX/bin (default ~/.local/bin) + wayu init [--force]",
+		"  install   Build + install to $PREFIX/bin (default ~/.local/bin) + init for bash/zsh/fish [--force]",
 	)
 	fmt.println("  dev       Debug build + run (extra args passed through)")
 	fmt.println("  release   Run tests, commit + tag, push to main (bump.yml publishes after CI)")

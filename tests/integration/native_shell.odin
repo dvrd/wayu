@@ -31,7 +31,7 @@ native_shell :: proc(t: ^testing.T) {
 		t,
 		cli,
 		"-c",
-		`cd "$HOME"; cd missing 2> error; printf restored >&2; cat error`,
+		`cd "$HOME"; cd missing 2> error || true; printf restored >&2; cat error`,
 	)
 	testing.expect_value(t, rc, 0)
 	testing.expect(t, strings.contains(stdout, "cd: cannot enter missing"))
@@ -306,8 +306,7 @@ if printenv name; then echo leaked; elif test "$name" = outer; then echo local; 
 export name
 printenv name
 show() { for item in "$@"; do echo "$item"; done; return 7; }
-show 'two words' three
-echo "$?"
+show 'two words' three || echo "$?"
 n=yes
 until test "$n" = no; do n=no; done
 while test "$n" = no; do n=done; done
@@ -367,7 +366,7 @@ exit 19`
 		t,
 		cli,
 		"-c",
-		`cd "$HOME"; "./a script.wy" 'x y' > result; exit "$?"`,
+		`cd "$HOME"; "./a script.wy" 'x y' > result || exit "$?"`,
 	)
 	testing.expect_value(t, status, 19)
 	testing.expect_value(t, err, "")
@@ -398,4 +397,286 @@ exit 19`
 	write_fixture(t, override, "#!/bin/sh\nprintf 'shebang won'\n")
 	testing.expect_value(t, os.chmod(override, {.Read_User, .Execute_User}), nil)
 	testing.expect_value(t, checked_cli(t, cli, "-c", "override.zsh"), "shebang won")
+}
+
+@(test)
+native_shell_reliability :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`cd "$HOME"; printf 'a\\b\nlast' >input; read -r x <input; printf '<%s>\n' "$x"; printf tail >partial; read y <partial || echo "$? $y"`,
+	)
+	testing.expect_value(t, out, "<a\\b>\n1 tail\n")
+	out = checked_cli(
+		t,
+		cli,
+		"-c",
+		`cd "$HOME"; umask 077; umask 888 2>/dev/null || echo "$?"; umask; sh -c 'umask'; touch private; ls -l private`,
+	)
+	testing.expect(t, strings.has_prefix(out, "64\n0077\n"))
+	testing.expect(t, strings.contains(out, "-rw-------"))
+	out = checked_cli(
+		t,
+		cli,
+		"-c",
+		`cd "$HOME"; sh -c 'sleep 0.15; echo ready >done' & wait; cat done`,
+	)
+	testing.expect_value(t, out, "ready\n")
+	invalid_out, err, status := cli_streams(t, cli, "-c", `printf 'ran%s' "$((2/0))"`)
+	testing.expect(t, status != 0)
+	testing.expect_value(t, invalid_out, "")
+	testing.expect(t, strings.contains(err, "arithmetic expansion"))
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", `echo '$((2+3))' "$(echo ok)"`),
+		"$((2+3)) ok\n",
+	)
+}
+
+
+@(test)
+native_shell_arithmetic_and_wait :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`n=8; value=$((n * (2+3) - $n / 2)); echo "$value" "${missing:-$((5%3))}" "$(echo "$((2+3))")"`,
+	)
+	testing.expect_value(t, out, "36 2 5\n")
+
+	out = checked_cli(
+		t,
+		cli,
+		"-c",
+		`sh -c 'exit 12' & a=$!; sh -c 'sleep 0.1; exit 7' | sh -c 'cat; exit 19' & b=$!; wait "$b" || echo "$?"; jobs >/dev/null; wait "$a" || echo "$?"; wait %1 2>/dev/null || echo "$?"`,
+	)
+	testing.expect_value(t, out, "19\n12\n127\n")
+	out = checked_cli(
+		t,
+		cli,
+		"-c",
+		`sh -c 'exit 7' & sh -c 'exit 13' & wait %1 %2 || echo "$?"; wait nope 2>/dev/null || echo "$?"`,
+	)
+	testing.expect_value(t, out, "13\n64\n")
+}
+
+// More background jobs finish than Wayu keeps statuses for, before anything
+// collects them. The newest job's status is still there for `wait "$!"`.
+@(test)
+native_wait_keeps_newest_status :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`for i in $(seq 1 300); do sh -c "exit $((i % 50 + 1))" & done; last=$!; sleep 1; wait "$last" || echo "newest $?"; wait %300 2>/dev/null || echo "consumed $?"`,
+	)
+	testing.expect_value(t, out, "newest 1\nconsumed 127\n")
+}
+
+@(test)
+native_shell_unhandled_status :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	for script in ([]string {
+			"sh -c 'exit 17'; echo skipped",
+			"f() { sh -c 'exit 17'; echo skipped; }; f; echo skipped",
+			"for i in a b; do sh -c 'exit 17'; echo skipped; done; echo skipped",
+			"while true; do sh -c 'exit 17'; echo skipped; done; echo skipped",
+			`echo "$(sh -c 'exit 17')"; echo skipped`,
+			`for i in $(sh -c 'exit 17'); do echo skipped; done; echo skipped`,
+			"false || sh -c 'exit 17'; echo skipped",
+		}) {
+		out, err, status := cli_streams(t, cli, "-c", script)
+		testing.expect_value(t, status, 17)
+		testing.expect_value(t, out, "")
+		testing.expectf(t, strings.contains(err, "17"), "%s: %s", script, err)
+	}
+
+	for script in ([]string {
+			"sh -c 'exit 17' || echo recovered",
+			"false && echo skipped; true || echo skipped; echo recovered",
+			"if false; then echo skipped; else echo recovered; fi",
+			"while false; do echo skipped; done; until true; do echo skipped; done; echo recovered",
+			"f() { false; echo skipped; }; if f; then echo skipped; else echo recovered; fi",
+			"for i in a b; do false; echo skipped; done || echo recovered",
+			`echo "$(false)" || echo recovered`,
+			`echo "$((1/0))" || echo recovered`,
+			`cat < "$HOME/no-such-file" || echo recovered`,
+		}) {
+		out, err, status := cli_streams(t, cli, "-c", script)
+		testing.expectf(
+			t,
+			status == 0 && out == "recovered\n" && err == "",
+			"%s: %d | %q | %q",
+			script,
+			status,
+			out,
+			err,
+		)
+	}
+}
+
+@(test)
+native_reload :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	tools := fmt.tprintf("%s/tools", cli.home)
+	testing.expect_value(t, os.make_directory_all(tools), nil)
+	write_fixture(t, fmt.tprintf("%s/reload_tool", tools), "#!/bin/sh\necho tool\n")
+	testing.expect_value(
+		t,
+		os.chmod(fmt.tprintf("%s/reload_tool", tools), {.Read_User, .Write_User, .Execute_User}),
+		nil,
+	)
+	entries := fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home)
+
+	// Each line is read and run before the next, so a change a wayu command
+	// makes applies from the following line.
+	script := strings.join(
+		{
+			`"$W" alias add hi 'echo hello' > /dev/null`,
+			`hi`,
+			`"$W" const add NATIVE_RELOAD seed > /dev/null`,
+			`echo "$NATIVE_RELOAD"`,
+			`"$W" path add "$HOME/tools" > /dev/null`,
+			`reload_tool`,
+			`"$W" alias remove hi --yes > /dev/null`,
+			`hi 2> /dev/null || echo alias-gone`,
+			`"$W" const remove NATIVE_RELOAD --yes > /dev/null`,
+			`echo "${NATIVE_RELOAD:-unset}"`,
+			`"$W" path remove "$HOME/tools" --yes > /dev/null`,
+			`command -v reload_tool || echo path-gone`,
+			`"$W" alias add kept 'echo kept' > /dev/null`,
+			`cp "$E" "$HOME/entries.good"; printf '{bad' > "$E"`,
+			`reload 2> /dev/null || echo "reload=$?"`,
+			`kept`,
+			`cp "$HOME/entries.good" "$E"; reload; echo "reload=$?"`,
+			`NATIVE_LOCAL=local`,
+			`"$W" const add NATIVE_LOCAL managed > /dev/null`,
+			`echo "$NATIVE_LOCAL"`,
+			`printf 'reload() { echo function-reload; }\n' > "$F/reload.bash"`,
+			`reload`,
+			"",
+		},
+		"\n",
+		context.temp_allocator,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out, err, status := cli_streams(
+		t,
+		sh,
+		"-c",
+		`mkdir -p "$4" && printf '%s' "$3" | W="$1" E="$2" F="$4" "$1"`,
+		"reload-test",
+		cli.binary,
+		entries,
+		script,
+		fmt.tprintf("%s/.local/share/wayu/functions", cli.home),
+	)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(
+		t,
+		out,
+		"hello\nseed\ntool\nalias-gone\nunset\npath-gone\nreload=78\nkept\nreload=0\nmanaged\nfunction-reload\n",
+	)
+	// The malformed file is reported once: by the prompt check, not again by `reload`.
+	testing.expect(t, strings.count(err, "not valid JSON") == 1)
+}
+
+@(test)
+native_host_only_alias :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	out := checked_cli(t, cli, "alias", "add", "hostcmd", "echo from-host", "--host-only")
+	testing.expect(t, strings.contains(out, "zsh, bash and fish only"), out)
+	checked_cli(t, cli, "alias", "add", "both", "echo from-both")
+	core := read_fixture(t, fmt.tprintf("%s/.local/share/wayu/core.zsh", cli.home))
+	testing.expect(t, strings.contains(core, "alias hostcmd='echo from-host'"), core)
+
+	// The native shell does not define it.
+	out = checked_cli(t, cli, "-c", "both; hostcmd 2> /dev/null || echo skipped")
+	testing.expect_value(t, out, "from-both\nskipped\n")
+
+	list := checked_cli(t, cli, "alias", "list", "--json")
+	testing.expect(
+		t,
+		strings.contains(
+			list,
+			`{"alias": "hostcmd", "command": "echo from-host", "source": "wayu", "host_only": true}`,
+		),
+		list,
+	)
+	testing.expect(
+		t,
+		strings.contains(list, `{"alias": "both", "command": "echo from-both", "source": "wayu"}`),
+		list,
+	)
+
+	// `add` replaces the whole definition, scope included.
+	checked_cli(t, cli, "alias", "add", "hostcmd", "echo now-native")
+	testing.expect_value(t, checked_cli(t, cli, "-c", "hostcmd"), "now-native\n")
+
+	expect_exit(t, cli, 64, "alias", "list", "--host-only")
+	expect_exit(t, cli, 64, "alias", "remove", "both", "--host-only", "--yes")
+}
+
+@(test)
+native_starts_with_malformed_entries :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "alias", "add", "first", "echo first")
+	// Backs up the file holding `first`.
+	checked_cli(t, cli, "alias", "add", "second", "echo second")
+	entries := fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home)
+	write_fixture(t, entries, "{bad")
+
+	// The session opens, without the store's aliases.
+	out, err, status := cli_streams(t, cli, "-c", "first 2> /dev/null || echo started")
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, out, "started\n")
+	testing.expect(t, strings.contains(err, "not valid JSON"), err)
+	testing.expect(t, strings.contains(err, "started without its PATH entries"), err)
+
+	// Restoring the file from inside the session loads it at the next line.
+	script := strings.join(
+		{
+			`first 2> /dev/null || echo missing`,
+			`"$W" backup restore entries --yes > /dev/null`,
+			`first`,
+			"",
+		},
+		"\n",
+		context.temp_allocator,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out, err, status = cli_streams(
+		t,
+		sh,
+		"-c",
+		`printf '%s' "$2" | W="$1" "$1"`,
+		"malformed-test",
+		cli.binary,
+		script,
+	)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, out, "missing\nfirst\n")
 }

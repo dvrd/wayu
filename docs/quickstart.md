@@ -13,14 +13,12 @@ arm64):
 ```bash
 brew tap dvrd/wayu
 brew install wayu
-wayu init
 ```
 
 Or the install script, on the same platforms without Homebrew:
 
 ```bash
 curl -fsSL https://wayu.dvrd.io/install.sh | sh
-wayu init
 ```
 
 It downloads the release archive for your OS and CPU, checks its SHA-256
@@ -32,20 +30,27 @@ install next to a Homebrew-managed wayu (`WAYU_FORCE=1` overrides), and says
 when the directory is not on your `PATH`. To upgrade, run it again. Read it
 first if you like: [install.sh](https://wayu.dvrd.io/install.sh).
 
-Other platforms (older macOS, musl Linux, the BSDs) build from source. It
-needs the
-[Odin compiler](https://odin-lang.org/docs/install/) at the release named in
-[`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release):
+Other platforms (older macOS, musl Linux, the BSDs) build from source with
+an Odin compiler. Releases are built and tested with the one pinned in
+[`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release),
+a commit of [`odin-lang/Odin`](https://github.com/odin-lang/Odin) master built with clang and
+the LLVM major in `.github/odin-llvm`:
 
 ```bash
 git clone https://github.com/dvrd/wayu && cd wayu
-odin build build -out:build_it && ./build_it install   # installs to ~/.local/bin, runs wayu init
+git clone https://github.com/odin-lang/Odin ../Odin
+git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
+(cd ../Odin && ./build_odin.sh release) && export PATH="$PWD/../Odin:$PATH"
+odin build build -out:build_it && ./build_it install   # installs to /usr/local/bin (asks for sudo if needed)
 ```
 
 Use one install method: while Homebrew manages wayu, `./build_it install`
 and the install script refuse to run.
 
 ## Set up your shell
+
+Run `wayu` to start the native shell. For host-shell integration, choose
+`wayu init --shell bash`, `wayu init --shell zsh`, or `wayu init --shell fish`.
 
 `wayu init` creates `~/.config/wayu/` (`wayu.toml` and the other files you
 edit) and `~/.local/share/wayu/` (your entries and the generated files), and

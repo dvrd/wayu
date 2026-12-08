@@ -1,8 +1,15 @@
 name: Failure campaign and candidate trial
 
 on:
+  schedule:
+    - cron: '23 5 * * 1'
   workflow_call:
   workflow_dispatch:
+    inputs:
+      seeds:
+        description: Space-separated seeds for publication recovery
+        default: '17 29 43 97'
+        type: string
 
 permissions:
   contents: read
@@ -17,11 +24,12 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15]
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        ref: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
     - uses: ./.github/actions/setup-odin
-    - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+    - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
       with:
         ruby-version: '3.3'
     - name: Install shells (Linux)
@@ -37,14 +45,25 @@ jobs:
         odin build build -out:build_it
         ./build_it build
         mkdir -p evidence
+    - name: Replay interrupted publication
+      shell: bash
+      env:
+        WAYU_BIN: bin/wayu
+        SEEDS: ${{ inputs.seeds || (github.event_name == 'schedule' && '17 29 43 97') || '17' }}
+      run: |
+        read -ra seeds <<< "$SEEDS"
+        for seed in "${seeds[@]}"; do
+          [[ "$seed" =~ ^[0-9]+$ ]]
+          ruby tests/integration/test_publication_recovery.rb --all-phases --seed "$seed" 2>&1 | tee "evidence/replay-$seed.txt"
+        done
     - name: Filesystem and process failures (macOS)
-      if: runner.os == 'macOS'
+      if: runner.os == 'macOS' && github.event_name != 'schedule'
       shell: bash
       env:
         WAYU_BIN: bin/wayu
       run: ruby tests/scenarios/failure_campaign.scenario.test.rb | tee evidence/failure-campaign.txt
     - name: Real full filesystem and process failures (Linux)
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && github.event_name != 'schedule'
       shell: bash
       env:
         WAYU_BIN: bin/wayu
@@ -72,6 +91,7 @@ jobs:
         sudo chown "$(id -u):$(id -g)" "$mount_root"
         WAYU_FULL_DISK_ROOT="$mount_root" ruby tests/scenarios/failure_campaign.scenario.test.rb --require-enospc | tee evidence/failure-campaign.txt
     - name: Repeated fresh-shell candidate trial
+      if: github.event_name != 'schedule'
       shell: bash
       env:
         WAYU_BIN: bin/wayu
@@ -79,14 +99,16 @@ jobs:
         WAYU_TRIAL_REPORT: evidence/candidate-trial.json
       run: ruby tests/release/candidate_trial.rb | tee evidence/candidate-trial.txt
     - name: Fresh source install and shell trial
+      if: github.event_name != 'schedule'
       shell: bash
       run: tests/release/fresh_shells.sh | tee evidence/fresh-install.txt
     - name: Bash version trial
+      if: github.event_name != 'schedule'
       shell: bash
       run: sh tests/release/bash_trial.sh "$PWD/bin/wayu" | tee evidence/bash-trial.txt
     - name: Keep campaign evidence
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: candidate-campaign-${{ matrix.os }}
         path: evidence/

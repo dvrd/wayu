@@ -32,7 +32,6 @@
 ```bash
 brew tap dvrd/wayu
 brew install wayu
-wayu init
 ```
 
 Prebuilt for macOS 15 Sequoia or later (Apple silicon and Intel) and Linux
@@ -54,7 +53,6 @@ On the same platforms, without Homebrew:
 
 ```bash
 curl -fsSL https://wayu.dvrd.io/install.sh | sh
-wayu init
 ```
 
 [`docs/install.sh`](docs/install.sh) (POSIX sh) downloads the release
@@ -66,36 +64,52 @@ Homebrew-managed wayu unless `WAYU_FORCE=1`. Run it again to upgrade.
 
 ### From source
 
-Requires the [Odin compiler](https://odin-lang.org/docs/install/) at the
-release named in [`.github/odin-release`](.github/odin-release) — the one CI
-and releases are built with (download it from
-[Odin releases](https://github.com/odin-lang/Odin/releases)); `./build_it`
-warns when your `odin` is a different release.
+Requires the Odin compiler built from source. CI and releases build the
+[`odin-lang/Odin`](https://github.com/odin-lang/Odin) master commit pinned in
+[`.github/odin-release`](.github/odin-release), with the LLVM major in
+[`.github/odin-llvm`](.github/odin-llvm). That commit is the tested one: the
+upstream `dev-2026-11a` release is older and does not compile wayu.
+`./build_it` warns when your `odin` is another commit. To build it:
 
 ```bash
-# Bootstrap the build system, then build, install and run `wayu init`
+# Needs clang and the LLVM major in .github/odin-llvm
+git clone https://github.com/odin-lang/Odin ../Odin
+git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
+(cd ../Odin && ./build_odin.sh release)
+export PATH="$PWD/../Odin:$PATH"
+
+# Bootstrap the build system, then build and install Wayu
 odin build build -out:build_it && ./build_it install
 ```
 
 `./build_it install` puts the binary in `$PREFIX/bin` (default
-`~/.local/bin`, which must be on your `PATH`), replacing it atomically, and
-warns when another `wayu` earlier on `PATH` shadows it.
+`/usr/local/bin`), replacing it atomically, and warns when another `wayu`
+earlier on `PATH` shadows it. When that directory is not writable (it is
+root-owned on many Macs) only the copy runs through `sudo`, which asks for
+your password; the build and `wayu init` run as you. A default install also
+replaces a wayu left at the previous default, `~/.local/bin/wayu`, with a
+link to `/usr/local/bin/wayu`, so the two cannot drift apart and shells that
+are already open keep working. It runs `wayu init` automatically for Bash, Zsh, and Fish login shells.
 
 The build and install targets reuse the local executable when its build inputs
 and contents match the last successful build. The first run after upgrading
-the build driver creates this record. For a personal macOS install, run
-`./build_it install` as your normal user. `PREFIX=/` selects the protected
-`/bin` directory. For a system-wide install, build as your user, then run
-`sudo install -m 755 bin/wayu /usr/local/bin/wayu` and run
-`/usr/local/bin/wayu init` as your user.
+the build driver creates this record. Run `./build_it install` as your normal
+user, never with `sudo`. `PREFIX=~/.local` installs to `~/.local/bin` without
+`sudo`. `PREFIX=/` selects the protected `/bin` directory and is refused on
+macOS.
 
 **Use one install method.** While Homebrew manages wayu, `./build_it install`
 and the install script refuse to run (`--force` / `WAYU_FORCE=1`
 override): two copies on `PATH` mean the shell runs one version and you
 upgrade the other. To switch from Homebrew to a source build or the script,
-`brew uninstall wayu` first; to switch back, delete `~/.local/bin/wayu`.
+`brew uninstall wayu` first; to switch back, delete the wayu that
+`./build_it install` or the script installed (`/usr/local/bin/wayu` or
+`~/.local/bin/wayu`).
 
 ## Shell setup
+
+Run `wayu` to start the native shell. For host-shell integration, choose
+`wayu init --shell bash`, `wayu init --shell zsh`, or `wayu init --shell fish`.
 
 `wayu init` creates `~/.config/wayu/` (a `wayu.toml` scaffold and the other
 files you edit) and the data dir `~/.local/share/wayu/` (your PATH entries,
@@ -583,7 +597,7 @@ dir ~/.config/man-topics man {name}
 
 - Lines starting with `#` are comments
 - Only `dir` type is supported — one alias per subdirectory (or per file if no subdirectories exist)
-- The native shell loads these aliases at startup. Managed aliases take precedence when names overlap.
+- The native shell loads these aliases at startup and reloads them when the file or a listed directory changes. Managed aliases take precedence when names overlap, except in the native shell for one added with `--host-only`, which it does not load.
 - Sources appear as labelled read-only tables after your managed aliases
 - Missing directories are silently skipped
 
@@ -606,7 +620,7 @@ odin build build -out:build_it
 ./build_it check          # type-check only
 ./build_it dev path list  # debug build + run
 ./build_it clean          # remove build artifacts
-./build_it install        # build + install to ~/.local/bin ($PREFIX/bin) + wayu init
+./build_it install        # build + install to /usr/local/bin ($PREFIX/bin; sudo if needed) + init for bash/zsh/fish
 ./build_it release [vX.Y.Z] # manual release override (version optional; see Releasing)
 ./build_it help           # show all targets
 
@@ -650,7 +664,8 @@ Releases are **automatic**. Every push to `main` runs
 
 The workflow never deletes or moves an existing tag or release: if the target
 version's tag already exists elsewhere it fails and prints the manual fix.
-CI uses the Odin release pinned in `.github/odin-release`.
+CI builds the Odin compiler pinned in `.github/odin-release`; a release
+builds it from that source without the CI cache.
 
 Behavior changes users must know about are marked breaking (`fix(scope)!:` or a
 `BREAKING CHANGE:` footer): they force a major bump and are listed under

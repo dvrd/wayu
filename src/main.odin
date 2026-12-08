@@ -26,6 +26,7 @@ AppContext :: struct {
 	reveal_secrets: bool, // --reveal: list views print secret-looking values unmasked
 	secret_flag:    bool, // --secret: `const add` stores the value encrypted (secrets_store.odin)
 	run_only_flag:  bool, // --run-only: that secret is only injected by `wayu secrets run`
+	host_only_flag: bool, // --host-only: `alias add` keeps the alias out of the native shell
 	source_filter:  string,
 	temp_arena:     ^virtual.Arena,
 }
@@ -270,12 +271,12 @@ main :: proc() {
 
 		source, err := os.read_entire_file_from_path(path, context.allocator)
 		if err != nil {
-			fmt.eprintfln("wayu: cannot read %s: %v", path, err)
+			fmt.eprintfln("wayu: cannot read %s: %s", path, os.error_string(err))
 			wayu_exit(EXIT_NOINPUT)
 		}
 		defer delete(source)
 
-		run_native_shell(string(source), login, shell_args)
+		run_native_shell(string(source), login, shell_args, path)
 		return
 	}
 
@@ -312,10 +313,11 @@ main :: proc() {
 	if f := parsed.ambiguous_tail_flag; len(f) > 0 {
 		long := "--dry-run" if f == "-n" else "--yes"
 		fmt.eprintfln(
-			"%s⚠ trailing '%s' was kept as part of the value; use '%s' for the flag (put '--' before the value to silence this)%s",
+			"%s⚠ '%s' after the value is not a flag there; use '%s', or put '%s' before the name%s",
 			get_warning(),
 			f,
 			long,
+			f,
 			RESET,
 		)
 	}
@@ -514,13 +516,15 @@ handle_init_command :: proc() {
 	fmt.println()
 
 	// Initialize shell-specific config files
-	init_shell_configs(shell, ext)
+	if !init_shell_configs(shell, ext) {
+		wayu_exit(EXIT_IOERR)
+	}
 
 	fmt.println()
 
 	// Generate optimized init files with dynamic [env] exports
 	print_info("Generating optimized shell init files...")
-	generate_optimized_init_all()
+	publish_host_runtime()
 	fmt.println()
 
 	// Update shell RC file
@@ -566,7 +570,8 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
 }
 
-init_shell_configs :: proc(shell: ShellType, ext: string) {
+init_shell_configs :: proc(shell: ShellType, ext: string) -> bool {
+	ok := true
 	created_files := 0
 
 	config_files := []struct {
@@ -590,8 +595,12 @@ init_shell_configs :: proc(shell: ShellType, ext: string) {
 				print_success("Created config file: %s", config_file)
 				created_files += 1
 			} else {
+				ok = false
 				print_error_simple("Failed to create config file: %s", config_file)
 			}
+		} else if !os.is_file(config_file) {
+			print_error_simple("Expected a regular file at %s", config_file)
+			ok = false
 		} else {
 			print_info("Config file already exists: %s", config_file)
 		}
@@ -607,8 +616,12 @@ init_shell_configs :: proc(shell: ShellType, ext: string) {
 			print_success("Created config file: %s", alias_sources_file)
 			created_files += 1
 		} else {
+			ok = false
 			print_error_simple("Failed to create config file: %s", alias_sources_file)
 		}
+	} else if !os.is_file(alias_sources_file) {
+		print_error_simple("Expected a regular file at %s", alias_sources_file)
+		ok = false
 	} else {
 		print_info("Config file already exists: %s", alias_sources_file)
 	}
@@ -626,8 +639,12 @@ init_shell_configs :: proc(shell: ShellType, ext: string) {
 			print_success("Created config file: %s", toml_file)
 			created_files += 1
 		} else {
+			ok = false
 			print_error_simple("Failed to create config file: %s", toml_file)
 		}
+	} else if !os.is_file(toml_file) {
+		print_error_simple("Expected a regular file at %s", toml_file)
+		ok = false
 	} else {
 		print_info("Config file already exists: %s", toml_file)
 	}
@@ -636,9 +653,11 @@ init_shell_configs :: proc(shell: ShellType, ext: string) {
 	// after five "Created" lines, OKAMI-357).
 	if created_files > 0 {
 		print_success("Created %d config file(s)", created_files)
-	} else {
+	} else if ok {
 		print_info("All config files already exist")
 	}
+
+	return ok
 }
 
 update_shell_rc :: proc(shell: ShellType, ext: string) {
@@ -890,15 +909,15 @@ print_help :: proc() {
 	fmt.printf("  wayu --dry-run path add /new/path\n")
 	fmt.printf("  wayu -n alias add gc 'git commit'\n")
 	fmt.println()
-	fmt.printf("  # Flags are global and may appear anywhere, except: after '--', and\n")
-	fmt.printf("  # in 'alias add' / 'const add' once the name and first value word were\n")
-	fmt.printf("  # given — the rest of the line is the value, flags included (but a\n")
-	fmt.printf("  # trailing --dry-run/--yes/--json/--no-color is still a flag).\n")
-	fmt.printf("  # Unknown options are an error (exit 64).\n")
-	fmt.printf("  wayu alias add gpf git push -f    # value: 'git push -f'\n")
-	fmt.printf("  wayu alias add gpf git push -f --dry-run  # preview\n")
-	fmt.printf("  wayu alias add g -- -n            # value: '-n'\n")
-	fmt.printf("  wayu alias add hd -- helm install --dry-run  # value keeps --dry-run\n")
+	fmt.printf("  # Flags are global and may appear anywhere, except after '--'.\n")
+	fmt.printf("  # 'alias add' / 'const add' take the value as ONE argument: quote a\n")
+	fmt.printf("  # value with spaces (several words exit 64). After the value only long\n")
+	fmt.printf("  # flags (--dry-run, --host-only, ...) count; put -n/-y before the name.\n")
+	fmt.printf("  # Unknown options exit 64.\n")
+	fmt.printf("  wayu alias add gpf 'git push -f'             # value: 'git push -f'\n")
+	fmt.printf("  wayu alias add gpf 'git push -f' --dry-run   # preview\n")
+	fmt.printf("  wayu alias add g -- -n                       # value: '-n'\n")
+	fmt.printf("  wayu alias add hd 'helm install --dry-run'   # value keeps --dry-run\n")
 	fmt.println()
 	fmt.printf("  # Destructive operations require --yes flag:\n")
 	fmt.printf("  wayu path clean --yes            # Remove missing directories\n")
@@ -1002,6 +1021,10 @@ handle_build_command :: proc(action: Action) {
 		}
 	}
 
+	publish_host_runtime()
+}
+
+publish_host_runtime :: proc() {
 	// plugins.json is checked once: an invalid file (error printed) keeps
 	// every plugins.<ext> as it is, the rest is still regenerated (PATH
 	// sync keeps working), and build exits 78 (OKAMI-309).
@@ -1015,7 +1038,7 @@ handle_build_command :: proc(action: Action) {
 	plugins_cfg, plugins_ok := read_plugin_config_json()
 	cleanup_plugin_config_json(&plugins_cfg)
 
-	generate_optimized_init_all(plugins = plugins_ok)
+	published := generate_optimized_init_all(plugins = plugins_ok)
 	config_lock_release()
 	fmt.println()
 	if !plugins_ok {
@@ -1024,6 +1047,11 @@ handle_build_command :: proc(action: Action) {
 			wayu.data,
 		)
 		wayu_exit(EXIT_CONFIG)
+	}
+
+	if !published {
+		print_error_simple("Correct the runtime path above and run wayu build.")
+		wayu_exit(EXIT_IOERR)
 	}
 }
 // Golden file directory

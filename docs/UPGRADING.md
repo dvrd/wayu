@@ -8,6 +8,74 @@ releases, so they are listed here too.
 
 ## 9.0.0
 
+- `./build_it install` now installs to `/usr/local/bin` by default instead of
+  `~/.local/bin`, so the path a login shell names stays the one you upgrade.
+  When `/usr/local/bin` is not writable it copies the binary through `sudo`
+  (the build and `wayu init` still run as you). A default install replaces a
+  wayu left at `~/.local/bin/wayu` with a link to `/usr/local/bin/wayu`. Set `PREFIX=~/.local` to keep the old
+  location. The install script (`install.sh`) still defaults to
+  `~/.local/bin`.
+
+- **Breaking:** `wayu alias add` and `wayu const add` take the value as one
+  argument. Quote a value with spaces: `wayu alias add gpf 'git push -f'`.
+  Several value words (`wayu alias add gpf git push -f`) now exit 64 and
+  print the quoted form, instead of joining the words. Joining guessed where
+  the value ended: `wayu alias add x git push --dry-run` ran a preview rather
+  than storing `git push --dry-run`. Put wayu's own flags (`--dry-run`,
+  `--host-only`, `--secret`) after the closing quote. Update scripts that pass
+  an unquoted multi-word value. Stored aliases and constants are unchanged.
+
+- Open native shell sessions apply `wayu alias|path|const add` and `remove`,
+  `alias-sources.conf` changes and new managed functions from their next command
+  line; you no longer need to start a new session. The new `reload` builtin
+  reloads on demand. It takes precedence over a `reload` program on `PATH`
+  (run that one by its full path); an alias or managed function you named
+  `reload` still takes precedence over the builtin. A malformed `entries.json` no longer affects an open session
+  beyond a one-time error.
+
+- A new native shell session (`wayu`, `wayu -c`, a script, or a login shell
+  set to `wayu`) starts even when `entries.json` is malformed. It prints the
+  error, starts without the file's PATH entries, aliases and constants, and
+  loads them at the next prompt once the file is fixed. It used to exit 78,
+  which left a login shell set to `wayu` unable to open.
+
+- `wayu alias add NAME COMMAND --host-only` adds an alias that zsh, bash and
+  fish define but the native shell does not, for commands only a host shell
+  understands (for example `source ~/.zshrc`). It is stored as
+  `"host_only": true` on the alias in `entries.json`, and `alias list --json`
+  includes that field. Older wayu versions refuse an `entries.json` that has
+  it.
+
+- Native Wayu now returns the child's actual exit status on Linux, including zero for success. Scripts that worked around status 128 after successful commands can remove that workaround.
+- New optional `[settings]` keys bound command substitution output, undo storage, and recent history. All four default to unlimited. History limits retain older native commands on disk for recall. See [the configuration reference](config-reference.md#settings).
+
+- Host runtime generation now reports exit 74 if a required file cannot be refreshed by
+  `wayu build`, `wayu init`, or a configuration mutation. A saved change remains in the store.
+  Correct the path named on stderr, then run `wayu build`. Other selected shells are still refreshed.
+  `wayu template apply` saves the entries it adds, then refreshes the runtime files once.
+  `wayu path|alias|const add` and `remove` still run their post-hook for the saved change.
+  `wayu plugin restore` names a loader file it could not write and still writes the other shells'
+  files. See [the CLI reference](cli.md#when-a-runtime-file-cannot-be-refreshed).
+
+- `wayu watch` also regenerates when a watched file's modification time moves backward, for
+  example after a restore that keeps the file's old time.
+
+- CI and releases are now built with the Odin compiler pinned in `.github/odin-release`: a commit
+  of [`odin-lang/Odin`](https://github.com/odin-lang/Odin) master, built from source with LLVM 22.
+  The upstream `dev-2026-11a` release is older and does not compile wayu. The README's
+  "From source" section has the commands. Installing a release is unchanged.
+
+- Source installation runs host-shell setup only for Bash, Zsh, and Fish. With Wayu, another login shell, or no login shell set, the installed native shell is ready to run directly.
+
+- **Breaking:** Native scripts now stop at an unhandled nonzero status. A failed
+  pipeline stage or command substitution can stop a script that previously
+  continued. Use `if` or `||` for expected failures, including commands
+  followed by an unconditional `echo "$?"` in older scripts. Wayu reports
+  unhandled failures on stderr and preserves their numeric exit status. Use
+  `defer COMMAND` to run cleanup when the scope exits.
+
+- The native shell handles `read`, `umask`, and `wait` as builtins. Use `wait "$!"` or `wait %1` to collect a background job’s exit status. Arithmetic expansion (`$((...))`) supports integer calculations and numeric variables.
+
 - Set `WAYU_DEBUG=1` to enable diagnostic logging in a debug build. Diagnostics go to stderr so redirected command output can be consumed by scripts.
 
 - Native scripts use `.wy`. Run them with `wayu <file.wy> [args...]`. For direct execution with `./file.wy`, add `#!/usr/bin/env wayu` and grant execute permission.

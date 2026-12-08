@@ -34,14 +34,14 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 ## Build & Development Commands
 
 > Build system is `./build_it` (an Odin binary at repo root, source in `build/build.odin`). There is no Taskfile.
-> Odin version is pinned in `.github/odin-release` (used by CI/releases); `./build_it` warns on a mismatch. Bump it there when upgrading, together with `.github/odin-release.sha256` (the release assets' `sha256sum` lines; CI refuses a download that doesn't match).
+> The Odin compiler is pinned in `.github/odin-release` as `<version>:<commit>` of `odin-lang/Odin` master (not an upstream release), with the LLVM major to build it with in `.github/odin-llvm`. CI and releases build that commit from source; `./build_it` warns when the local `odin` is another commit.
 
 ```bash
 # Build
 ./build_it              # Production build (default)
 ./build_it debug        # Development build (debug symbols + ODIN_DEBUG)
 ./build_it check        # Type-check only — fastest way to verify compilation
-./build_it install      # Install to ~/.local/bin ($PREFIX/bin); refuses if Homebrew manages wayu (--force)
+./build_it install      # Install to /usr/local/bin ($PREFIX/bin; copies through sudo when not writable); refuses if Homebrew manages wayu (--force)
 
 # Test
 ./build_it test         # Unit tests (runs tests/unit/; leaks/bad frees fail; output + failed names shown)

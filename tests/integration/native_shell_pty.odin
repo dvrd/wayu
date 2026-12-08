@@ -120,6 +120,12 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	send(t, master, "source ~/foreground.wayu\r")
 	expect_text(t, master, strings.repeat(".", 64, context.temp_allocator))
 	expect_text(t, master, "wayu> ")
+	send(t, master, "false; echo unreachable\r")
+	expect_text(t, master, "exited with status 1.")
+	expect_text(t, master, "wayu> ")
+	send(t, master, "echo $?\r")
+	expect_text(t, master, "1\r\n")
+	expect_text(t, master, "wayu> ")
 	send(t, master, "sleep 30\r")
 	expect_text(t, master, "\x1b[?2004l")
 	time.sleep(100 * time.Millisecond)
@@ -143,6 +149,26 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	send(t, master, "echo $?\r")
 	expect_text(t, master, "130\r\n")
 	expect_text(t, master, "wayu> ")
+	send(t, master, "f() { defer echo cleanup-complete; read value; }; f\r")
+	expect_text(t, master, "\x1b[?2004l")
+	time.sleep(100 * time.Millisecond)
+	send(t, master, "\x03")
+	expect_text(t, master, "cleanup-complete\r\n")
+	expect_text(t, master, "wayu> ")
+	send(t, master, "echo $?\r")
+	expect_text(t, master, "130\r\n")
+	expect_text(t, master, "wayu> ")
+	for command in ([]string{"read value", "sleep 2 & wait"}) {
+		send(t, master, fmt.tprintf("%s\r", command))
+		expect_text(t, master, "\x1b[?2004l")
+		time.sleep(100 * time.Millisecond)
+		send(t, master, "\x03")
+		expect_text(t, master, "wayu> ")
+		send(t, master, "echo $?\r")
+		expect_text(t, master, "130\r\n")
+		expect_text(t, master, "wayu> ")
+	}
+
 	testing.expect_value(t, posix.kill(pid, .SIGTERM), .OK)
 	expect_text(t, master, "\x1b[?2004l")
 	modes: posix.termios
@@ -594,4 +620,182 @@ warp_search_pipe :: proc(t: ^testing.T) {
 	out, _, status := cli_streams(t, cli, "warp", "search", "no-such-directory")
 	testing.expect_value(t, out, "")
 	testing.expect_value(t, status, 1)
+}
+
+@(test)
+native_editor_undo_paste :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo ok\x1b[200~界undo\x1b[201~\x1f\r")
+	expect_text(t, fd, "\x1b[?2004lok\r\n")
+}
+
+@(test)
+native_history_paging :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cfg := fmt.tprintf("%s/.config/wayu", cli.home)
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	os.make_directory_all(cfg)
+	os.make_directory_all(data)
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", cfg),
+		"[settings]\nhistory_bytes=12\nhistory_entries=1\n",
+	)
+	write_fixture(
+		t,
+		fmt.tprintf("%s/history.jsonl", data),
+		"\"echo earlier than window\"\n\"echo later\"\n",
+	)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "\x1b[A\x1b[A\r")
+	expect_text(t, fd, "\x1b[?2004learlier than window\r\n")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "\x12earlier\r again\r")
+	expect_text(t, fd, "\x1b[?2004learlier than window again\r\n")
+}
+
+// Two open sessions share history.jsonl: each recalls what the other ran, the
+// file holds every record once per submission, and a rotated file is picked
+// up without restarting either session.
+@(test)
+native_history_sessions :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	a, a_pid := start_native_pty(t, cli)
+	defer {
+		posix.close(a)
+		posix.kill(a_pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(a_pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	b, b_pid := start_native_pty(t, cli)
+	defer {
+		posix.close(b)
+		posix.kill(b_pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(b_pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, a, "wayu> ")
+	expect_text(t, b, "wayu> ")
+	send(t, a, "echo from-a\r")
+	expect_text(t, a, "\x1b[?2004lfrom-a\r\n")
+	expect_text(t, a, "wayu> ")
+	send(t, b, "echo from-b\r")
+	expect_text(t, b, "\x1b[?2004lfrom-b\r\n")
+	expect_text(t, b, "wayu> ")
+
+	send(t, a, "\x1b[A\r")
+	expect_text(t, a, "\x1b[?2004lfrom-b\r\n")
+	expect_text(t, a, "wayu> ")
+	send(t, b, "\x12from-a\r\r")
+	expect_text(t, b, "\x1b[?2004lfrom-a\r\n")
+	expect_text(t, b, "wayu> ")
+
+	history := fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)
+	testing.expect_value(
+		t,
+		read_fixture(t, history),
+		"\"echo from-a\"\n\"echo from-b\"\n\"echo from-b\"\n\"echo from-a\"\n",
+	)
+
+	// Both sessions append at the same time: each record stays one whole line.
+	burst :: 10
+	for i in 0 ..< burst {
+		send(t, a, fmt.tprintf("echo a-%d\r", i))
+		send(t, b, fmt.tprintf("echo b-%d\r", i))
+	}
+
+	expect_text(t, a, fmt.tprintf("\x1b[?2004la-%d\r\n", burst - 1))
+	expect_text(t, a, "wayu> ")
+	expect_text(t, b, fmt.tprintf("\x1b[?2004lb-%d\r\n", burst - 1))
+	expect_text(t, b, "wayu> ")
+	records := make(map[string]int, context.temp_allocator)
+	lines := strings.split_lines(
+		strings.trim_right(read_fixture(t, history), "\n"),
+		context.temp_allocator,
+	)
+	for line in lines {records[line] += 1}
+
+	testing.expect_value(t, len(lines), 4 + 2 * burst)
+	for i in 0 ..< burst {
+		testing.expect_value(t, records[fmt.tprintf("\"echo a-%d\"", i)], 1)
+		testing.expect_value(t, records[fmt.tprintf("\"echo b-%d\"", i)], 1)
+	}
+
+	rotated := fmt.tprintf("%s/.local/share/wayu/history.rotated", cli.home)
+	write_fixture(t, rotated, "\"echo rotated\"\n")
+	testing.expect_value(t, os.rename(rotated, history), nil)
+	send(t, a, "\x1b[A\r")
+	expect_text(t, a, "\x1b[?2004lrotated\r\n")
+	expect_text(t, a, "wayu> ")
+	send(t, b, "echo after-rotation\r")
+	expect_text(t, b, "\x1b[?2004lafter-rotation\r\n")
+	expect_text(t, b, "wayu> ")
+	testing.expect_value(
+		t,
+		read_fixture(t, history),
+		"\"echo rotated\"\n\"echo rotated\"\n\"echo after-rotation\"\n",
+	)
+}
+
+// The launching shell's history only feeds suggestions: Up and Ctrl+R never
+// recall it, and its file is neither rewritten nor copied into Wayu's history.
+@(test)
+native_foreign_history_is_suggestion_only :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	launching := fmt.tprintf("%s/.zsh_history", cli.home)
+	recorded :: ": 1700000000:0;echo from-launching-shell\n"
+	write_fixture(t, launching, recorded)
+	set_cli_env(&cli, "HISTFILE", launching)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo from-")
+	expect_text(t, fd, "\x1b[2mlaunching-shell")
+	// Ctrl+U clears the line. Up has no native command to recall.
+	send(t, fd, "\x15\x1b[Aecho recalled-nothing\r")
+	expect_text(t, fd, "\x1b[?2004lrecalled-nothing\r\n")
+	expect_text(t, fd, "wayu> ")
+	// Ctrl+R finds no native match; Enter leaves the line empty.
+	send(t, fd, "\x12launching\recho search-empty\r")
+	expect_text(t, fd, "\x1b[?2004lsearch-empty\r\n")
+	expect_text(t, fd, "wayu> ")
+	testing.expect_value(t, read_fixture(t, launching), recorded)
+	testing.expect_value(
+		t,
+		read_fixture(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
+		"\"echo recalled-nothing\"\n\"echo search-empty\"\n",
+	)
 }

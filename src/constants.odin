@@ -113,6 +113,11 @@ parse_hex_codepoint :: proc(value: string, start, width: int) -> (rune, bool) {
 }
 
 toml_constant_add :: proc(entry: ConfigEntry) -> (bool, string) {
+	return constant_add(entry)
+}
+
+// `publish = false`: see entries_entry_upsert.
+constant_add :: proc(entry: ConfigEntry, publish := true) -> (bool, string) {
 	// A secret never silently becomes plaintext again.
 	is_secret, serr := secrets_store_has_name(entry.name)
 	if len(serr) > 0 {
@@ -135,7 +140,8 @@ toml_constant_add :: proc(entry: ConfigEntry) -> (bool, string) {
 		print_warning("%s", validation.warning)
 		delete(validation.warning)
 	}
-	return entries_entry_upsert(.ENV, entry.name, entry.value, "Constant")
+
+	return entries_entry_upsert(.ENV, entry.name, entry.value, "Constant", publish)
 }
 
 // Errors come back heap-owned.
@@ -159,7 +165,10 @@ toml_constant_remove :: proc(name: string) -> (bool, string) {
 	if _, ok, err := const_remove_secret(name); !ok {
 		return false, strings.clone(err)
 	}
-	regenerate_init_core_silently()
+	if !regenerate_init_core_silently() {
+		return false, strings.clone(PUBLISH_SAVED_ERROR)
+	}
+
 	print_success("Secret removed: %s", name)
 	return true, ""
 }

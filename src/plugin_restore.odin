@@ -131,12 +131,26 @@ plugin_restore :: proc() -> (int, string) {
 	verified, valid := read_plugin_config_json()
 	cleanup_plugin_config_json(&verified)
 	if !valid do return EXIT_CONFIG, "Cannot verify restored plugins.json; its backup was kept"
+	// The checkouts and plugins.json are saved. Write every loader and the
+	// runtime of each set-up shell: a file that cannot be written is named
+	// with its shell and the others are still written.
+	published := true
 	for shell in ([]ShellType{.ZSH, .BASH, .FISH}) {
-		if !generate_plugins_file(shell) {
-			return EXIT_IOERR, "Plugins restored, but loader generation failed; run: wayu build"
+		files: Shell_Publication
+		_ = generate_plugins_file(shell, &files)
+		if !publication_report(shell, files) {
+			published = false
 		}
 	}
-	regenerate_init_core_silently()
+
+	if !regenerate_init_core_silently() {
+		published = false
+	}
+
+	if !published {
+		return EXIT_IOERR, PUBLISH_SAVED_ERROR
+	}
+
 	print_success("Plugin restore complete; open a new shell")
 	return EXIT_SUCCESS, ""
 }
