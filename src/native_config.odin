@@ -103,6 +103,10 @@ native_free_retired :: proc(s: ^Native_Session) {
 // to the session, replacing what the previous load applied. On a malformed
 // entries.json it reports the error and keeps the current config.
 native_reload :: proc(s: ^Native_Session) -> bool {
+	// Taken before reading anything, so a write that lands mid-load triggers
+	// another. When the source directory list changes, the next check sees a
+	// different stamp and reloads once more.
+	s.config.stamp = native_config_stamp(s)
 	sources := read_alias_sources()
 	defer cleanup_alias_sources(sources)
 
@@ -115,8 +119,6 @@ native_reload :: proc(s: ^Native_Session) -> bool {
 		append(&s.config.source_dirs, strings.clone(source.path))
 	}
 
-	// Taken before reading, so a write that lands mid-load triggers another.
-	s.config.stamp = native_config_stamp(s)
 	store, err, ok := entries_read()
 	if !ok {
 		fmt.eprintfln("wayu: %s", err)
@@ -159,6 +161,9 @@ native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
 			if err := os.set_env(entry.name, entry.value); err != nil {
 				fmt.eprintfln("wayu: export %s: %v", entry.name, err)
 			}
+
+			// As `export`: the exported value replaces a session variable.
+			native_forget(&s.locals, entry.name)
 		}
 
 		if old, seen := next[entry.name]; seen {

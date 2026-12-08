@@ -492,6 +492,11 @@ native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 		return true
 	}
 
+	// `reload` came after managed functions could use the name: one keeps it.
+	if name == "reload" && name in s.functions {
+		return false
+	}
+
 	for builtin in NATIVE_BUILTINS {
 		if name == builtin {
 			return true
@@ -1201,6 +1206,8 @@ run_native_shell :: proc(
 			if len(line) > 0 {
 				_ = native_history_sync(&history, line)
 				intrinsics.volatile_store(&native_interrupted, false)
+				// A change made while the prompt waited applies to this line.
+				native_reload_if_changed(&s)
 				native_eval_at(&s, line, {"", 1})
 			}
 			free_all(context.temp_allocator)
@@ -1235,6 +1242,7 @@ run_native_shell :: proc(
 			}
 			strings.write_byte(&b, ch)
 		}
+		native_reload_if_changed(&s)
 		native_eval_at(&s, strings.to_string(b), {"" if interactive else "stdin", start_line})
 		free_all(context.temp_allocator)
 		if eof {

@@ -812,7 +812,7 @@ sessions from their next command line. Aliases added with `--host-only` are
 not loaded. A removed PATH entry leaves
 `PATH` unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
 `reload` builtin reloads immediately; aliases it loads apply from the next
-command line. If `entries.json` is malformed, the session reports it once and
+command line. A managed function named `reload` takes precedence over it. If `entries.json` is malformed, the session reports it once and
 keeps its current configuration (`reload` then returns 78). Interactive sessions then read `config.wayu` from the Wayu config
 directory. Use `source <file>` to run native commands in the current session.
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.

@@ -12,8 +12,8 @@ releases, so they are listed here too.
   `alias-sources.conf` changes and new managed functions from their next command
   line; you no longer need to start a new session. The new `reload` builtin
   reloads on demand. It takes precedence over a `reload` program on `PATH`
-  (run that one by its full path); an alias you named `reload` still
-  takes precedence over the builtin. A malformed `entries.json` no longer affects an open session
+  (run that one by its full path); an alias or managed function you named
+  `reload` still takes precedence over the builtin. A malformed `entries.json` no longer affects an open session
   beyond a one-time error; new sessions still exit 78.
 
 - `wayu alias add NAME COMMAND --host-only` adds an alias that zsh, bash and

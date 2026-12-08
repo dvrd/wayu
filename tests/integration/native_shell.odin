@@ -564,6 +564,11 @@ native_reload :: proc(t: ^testing.T) {
 			`reload 2> /dev/null || echo "reload=$?"`,
 			`kept`,
 			`cp "$HOME/entries.good" "$E"; reload; echo "reload=$?"`,
+			`NATIVE_LOCAL=local`,
+			`"$W" const add NATIVE_LOCAL managed > /dev/null`,
+			`echo "$NATIVE_LOCAL"`,
+			`printf 'reload() { echo function-reload; }\n' > "$F/reload.bash"`,
+			`reload`,
 			"",
 		},
 		"\n",
@@ -575,17 +580,18 @@ native_reload :: proc(t: ^testing.T) {
 		t,
 		sh,
 		"-c",
-		`printf '%s' "$3" | W="$1" E="$2" "$1"`,
+		`mkdir -p "$4" && printf '%s' "$3" | W="$1" E="$2" F="$4" "$1"`,
 		"reload-test",
 		cli.binary,
 		entries,
 		script,
+		fmt.tprintf("%s/.local/share/wayu/functions", cli.home),
 	)
 	testing.expect_value(t, status, 0)
 	testing.expect_value(
 		t,
 		out,
-		"hello\nseed\ntool\nalias-gone\nunset\npath-gone\nreload=78\nkept\nreload=0\n",
+		"hello\nseed\ntool\nalias-gone\nunset\npath-gone\nreload=78\nkept\nreload=0\nmanaged\nfunction-reload\n",
 	)
 	// The malformed file is reported once: by the prompt check, not again by `reload`.
 	testing.expect(t, strings.count(err, "not valid JSON") == 1)

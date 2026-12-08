@@ -1440,7 +1440,7 @@ sessions from their next command line. Aliases added with <code class="nw">--hos
 not loaded. A removed PATH entry leaves
 <code class="nw">PATH</code> unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
 <code class="nw">reload</code> builtin reloads immediately; aliases it loads apply from the next
-command line. If <code class="nw">entries.json</code> is malformed, the session reports it once and
+command line. A managed function named <code class="nw">reload</code> takes precedence over it. If <code class="nw">entries.json</code> is malformed, the session reports it once and
 keeps its current configuration (<code class="nw">reload</code> then returns 78). Interactive sessions then read <code class="nw">config.wayu</code> from the Wayu config
 directory. Use <code class="nw">source &lt;file&gt;</code> to run native commands in the current session.
 The built-in <code class="nw">z &lt;keywords&gt;</code> jumps to a directory visited with <code class="nw">cd</code> or <code class="nw">z</code>.

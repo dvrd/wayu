@@ -149,6 +149,23 @@ cli_output :: proc(t: ^testing.T) {
 			expect_keys(t, cmd, obj["summary"].(json.Object), "ok warnings errors info fixable")
 		}
 	}
+	// `host_only` is optional: `true` on a host-only alias, absent otherwise.
+	checked_cli(t, cli, "alias", "add", "hostonly", "echo host", "--host-only")
+	host_seen := false
+	for val in cli_json(t, cli, "alias list --json")["aliases"].(json.Array) {
+		row := val.(json.Object)
+		flag, has := row["host_only"]
+		if row["alias"].(string) == "hostonly" {
+			host_seen = true
+			expect_keys(t, "alias list --json", row, "alias command source host_only")
+			testing.expectf(t, has && flag.(json.Boolean) == true, "hostonly row: %v", row)
+		} else {
+			expect_keys(t, "alias list --json", row, "alias command source")
+			testing.expectf(t, !has, "%v: host_only on an ordinary alias", row["alias"])
+		}
+	}
+
+	testing.expect(t, host_seen, "alias list --json: no hostonly row")
 	_ = cli_json(t, cli, "path list --json --full")
 	_ = cli_json(t, cli, "search zzzz --json")
 	path, _ := os.lookup_env("PATH", context.temp_allocator)
