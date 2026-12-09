@@ -6,7 +6,7 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
-## Unreleased
+## 11.0.0
 
 - On macOS, a native login shell (`wayu -l`, or `wayu` as your login shell)
   adds the directories in `/etc/paths` and `/etc/paths.d` to `PATH`, as zsh

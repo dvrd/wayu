@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [11.0.0] - 2026-12-09
+
+### ⚠ Upgrade notes
+
+- **native**: On macOS, `wayu -l` and wayu as the login shell put the
+directories from /etc/paths and /etc/paths.d ahead of the inherited PATH.
+
+### Fixed
+
+- **native**: A macOS login session adds /etc/paths and /etc/paths.d to PATH
 ## [10.0.0] - 2026-12-08
 
 ### ⚠ Upgrade notes
@@ -1510,6 +1520,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[11.0.0]: https://github.com/dvrd/wayu/releases/tag/v11.0.0
 [10.0.0]: https://github.com/dvrd/wayu/releases/tag/v10.0.0
 [9.0.0]: https://github.com/dvrd/wayu/releases/tag/v9.0.0
 [8.0.0]: https://github.com/dvrd/wayu/releases/tag/v8.0.0
