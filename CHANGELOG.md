@@ -6,6 +6,80 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [10.0.0] - 2026-12-08
+
+### ⚠ Upgrade notes
+
+- **shell**: Native scripts stop on unhandled nonzero statuses from commands, pipelines, and substitutions. Use if or || for expected failures. Pipelines return their rightmost failing stage's status.
+- **install**: Source installation initializes Bash, Zsh, and Fish login shells automatically. Other login shells and environments without SHELL now install the native binary without generating host configuration.
+- **runtime**: Commands that save configuration and then fail to refresh a required host-shell file now return 74. Repair the path named on stderr and run wayu build to publish the saved state.
+- **shell**: Linux now preserves a successful child exit as zero. Configured capture limits stop the consuming command with status 65. Capture, undo, and history limits default to unlimited.
+- **runtime**: Wayu template apply exits 74 when a required host-shell file cannot be refreshed. Its entries are saved; correct the path named on stderr and run wayu build. A zsh bytecode file that cannot be removed is named on its own stderr line.
+- **watch**: Wayu watch also regenerates when a watched file's modification time moves backward, for example after a restore that keeps the file's old time.
+- **plugin**: Wayu plugin restore reports a loader file it cannot write as "could not refresh <shell> runtime file <path>" followed by the shared "changes saved" message, and still writes the other shells' files. The exit status is still 74.
+- **plugin**: A plugins.json enum field holding true or false is now reported as an invalid value with the list of choices, like other invalid values. The exit status is still 78.
+- **native**: The native shell's new `reload` builtin takes precedence
+over a `reload` program on PATH (run that one by its full path); an alias
+named `reload` still takes precedence over the builtin. Open native
+sessions now pick up `wayu alias|path|const add` and `remove` at their
+next command line. An entries.json with "host_only" is refused by older
+wayu versions.
+- **cli**: `wayu alias add` and `wayu const add` exit 64 when the
+value is given as several words. Quote it as one argument
+(`wayu alias add gpf 'git push -f'`) and put wayu's flags after the
+closing quote. Stored aliases and constants are unchanged.
+- **native**: `wayu`, `wayu -c` and wayu scripts no longer exit 78 when
+entries.json is malformed; they print the error and run without its PATH
+entries, aliases and constants.
+
+### Added
+
+- **native**: Reload config in open sessions; add alias --host-only
+
+### Fixed
+
+- **shell**: Stop on unhandled failures and unwind deferred cleanup
+- **install**: Skip host initialization for standalone shells
+- **runtime**: Report failed publication and verify interrupted edits
+- **shell**: Bound native shell storage and preserve child exit status
+- **init**: Release unused Bash profile path and stabilize scenario teardown
+- **runtime**: Keep hooks and templates consistent when a refresh fails
+- **shell**: Evict the oldest completed job statuses first
+- **watch**: Detect a watched file whose time moved backward
+- **plugin**: Name a blocked loader in plugin restore and write the rest
+- **plugin**: Read plugins.json enum values with the newer JSON library
+- **native**: Address review of native reload and --host-only
+- **cli**: Alias add and const add take the value as one argument
+- **cli**: Never echo a secret in the one-argument error; keep mode flags
+- **build**: Link the old ~/.local/bin/wayu and stage the sudo copy
+- **native**: Start the native shell when entries.json is malformed
+## [9.0.0] - 2026-11-27
+
+### ⚠ Upgrade notes
+
+- **suggest**: With native autosuggestions enabled, Ctrl+N and Ctrl+P cycle prefix matches and Atuin lookups run synchronously when its zsh widget is loaded.
+- **shell**: Wayu shell is now a CLI command. It opens the native editor and executor, or evaluates a command string with wayu shell run.
+- **shell**: The native shell now reads prompt and suggestion settings, loads directory aliases, and provides directory jumps. The default minimal-prompt toggle is Ctrl+G.
+- **shell**: Run wayu to start the shell and wayu -c to evaluate a command. The shell subcommand and --tui dashboard option have been removed.
+- **shell**: The native shell now interprets variables, command substitutions, functions, loops, and conditionals. Login shells read login.wayu from the Wayu config directory.
+- **shell**: A .wy file operand now runs as a native script and receives the remaining arguments. Use an executable file with #!/usr/bin/env wayu for direct invocation.
+- **shell**: Debug builds send diagnostic messages to stderr so stdout contains command results.
+- **debug**: Set WAYU_DEBUG=1 when using a debug build to enable diagnostic messages on stderr.
+
+### Added
+
+- **shell**: Add an opt-in native Odin shell beta
+- **shell**: Integrate the native prompt, editing, and directory history
+- **shell**: Launch Wayu directly and add Warp directory navigation
+- **shell**: Add native shell scripting and login startup
+- **shell**: Run native .wy script files
+
+### Fixed
+
+- **suggest**: Cycle through shell and Atuin history in zsh
+- Pass native shell lint and use runnable CLI examples
+- **shell**: Keep debug diagnostics off stdout and normalize test environments
+- **debug**: Enable diagnostic output explicitly
 ## [8.0.0] - 2026-11-12
 
 ### ⚠ Upgrade notes
@@ -1436,6 +1510,8 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[10.0.0]: https://github.com/dvrd/wayu/releases/tag/v10.0.0
+[9.0.0]: https://github.com/dvrd/wayu/releases/tag/v9.0.0
 [8.0.0]: https://github.com/dvrd/wayu/releases/tag/v8.0.0
 [7.0.0]: https://github.com/dvrd/wayu/releases/tag/v7.0.0
 [6.0.0]: https://github.com/dvrd/wayu/releases/tag/v6.0.0
