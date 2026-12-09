@@ -122,6 +122,13 @@ section after its version and publishes it as the GitHub release&#39;s
 releases, so they are listed here too.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
+<li><p>The developer component modes are gone: <code class="nw">wayu -c=&lt;component&gt;</code>,
+<code class="nw">--snapshot</code> and <code class="nw">--test</code> rendered the old dashboard&#39;s widgets for golden
+file tests and have no use since the dashboard was removed. <code class="nw">-c=...</code> is now
+an unknown command and <code class="nw">--snapshot</code> / <code class="nw">--test</code> unknown options (exit <code class="nw">64</code>),
+and the global help no longer lists them. <code class="nw">wayu -c COMMAND</code> (the native
+shell) is unchanged.</p>
+</li>
 <li><p>Help screens (<code class="nw">wayu --help</code>, <code class="nw">wayu &lt;command&gt; --help</code>) have a new layout:
 a <code class="nw">Usage:</code> line, a short description, then titled boxed panels (Actions,
 Options, Examples, ...). Names are in wayu&#39;s primary color, short forms

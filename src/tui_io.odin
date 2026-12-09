@@ -256,14 +256,6 @@ tui_set_screen_active :: proc(active: bool) {
 	intrinsics.volatile_store(&tui_screen_active, active)
 }
 
-// True while the TUI owns the terminal (raw mode or alternate screen).
-tui_terminal_active :: proc "contextless" () -> bool {
-	return(
-		intrinsics.volatile_load(&tui_termios_saved) ||
-		intrinsics.volatile_load(&tui_screen_active) \
-	)
-}
-
 // Async-signal-safe restore: only tcsetattr, write, dup2, lseek, read and
 // close. Safe to call from a signal handler, an assertion-failure proc, an
 // atexit handler, or normal cleanup. Replays captured stderr afterwards.
@@ -548,6 +540,29 @@ screen_destroy :: proc(screen: ^Screen) {
 	screen_free_buffers(screen)
 }
 
+// The screen buffer as plain text (no ANSI codes), for tests.
+screen_to_string :: proc(screen: ^Screen) -> string {
+	builder: strings.Builder
+	strings.builder_init(&builder)
+	defer strings.builder_destroy(&builder)
+
+	for y in 0 ..< screen.height {
+		for x in 0 ..< screen.width {
+			cell := screen.buffer[y][x]
+			if cell.char == CELL_CONTINUATION do continue
+			strings.write_rune(&builder, cell.char)
+			if cell.comb != 0 do strings.write_rune(&builder, cell.comb)
+		}
+		// Add newline after each row except the last
+		if y < screen.height - 1 {
+			fmt.sbprintf(&builder, "\n")
+		}
+	}
+
+	// Clone the string before builder is destroyed
+	return strings.clone(strings.to_string(builder))
+}
+
 // Resize screen, preserving content
 screen_resize :: proc(screen: ^Screen, new_width, new_height: int) {
 	// Allocate new buffers
@@ -672,29 +687,6 @@ screen_clear :: proc(screen: ^Screen) {
 	}
 }
 
-// Convert screen buffer to plain text string (no ANSI codes)
-// Used for component testing and golden file generation
-screen_to_string :: proc(screen: ^Screen) -> string {
-	builder: strings.Builder
-	strings.builder_init(&builder)
-	defer strings.builder_destroy(&builder)
-
-	for y in 0 ..< screen.height {
-		for x in 0 ..< screen.width {
-			cell := screen.buffer[y][x]
-			if cell.char == CELL_CONTINUATION do continue
-			strings.write_rune(&builder, cell.char)
-			if cell.comb != 0 do strings.write_rune(&builder, cell.comb)
-		}
-		// Add newline after each row except the last
-		if y < screen.height - 1 {
-			fmt.sbprintf(&builder, "\n")
-		}
-	}
-
-	// Clone the string before builder is destroyed
-	return strings.clone(strings.to_string(builder))
-}
 // Event types
 Event :: union {
 	KeyEvent,
@@ -1237,15 +1229,6 @@ parse_escape_sequence :: proc(
 	return KeyEvent{key = .Escape}, 1, .Ok
 }
 
-// Parse the first key event from input_buf[:n], treating the buffer as
-// complete (no further bytes will arrive). Kept for callers/tests that hand
-// in one key's worth of bytes.
-parse_key_event :: proc(input_buf: []byte, length: int) -> (KeyEvent, bool) {
-	n := clamp(length, 0, len(input_buf))
-	if n == 0 do return {}, false
-	key, _, status := parse_input_event(input_buf[:n], true)
-	return key, status == .Ok
-}
 // ============================================================================
 // Color profile adaptation
 // ============================================================================
@@ -1438,107 +1421,6 @@ palette_ansi16 :: proc(code: string, theme := tui_theme) -> (idx: int, ok: bool)
 	return 0, false
 }
 
-// Pick the theme: WAYU_THEME=light|dark wins; then COLORFGBG ("fg;bg", set
-// by rxvt, Konsole, iTerm2 …); then ask the terminal for its background
-// (OSC 11, only when colors are on). Defaults to dark.
-tui_detect_theme :: proc() -> TuiTheme {
-	buf: [32]u8
-	if s, err := os.lookup_env_buf(buf[:], "WAYU_THEME"); err == nil {
-		switch strings.to_lower(strings.trim_space(s), context.temp_allocator) {
-		case "light":
-			return .Light
-		case "dark":
-			return .Dark
-		}
-	}
-	if s, err := os.lookup_env_buf(buf[:], "COLORFGBG"); err == nil {
-		if theme, ok := theme_from_colorfgbg(s); ok do return theme
-	}
-	if tui_color_mode != .ASCII {
-		if r, g, b, ok := query_terminal_background(); ok {
-			return theme_from_rgb(r, g, b)
-		}
-	}
-	return .Dark
-}
-
-// COLORFGBG "15;0" / "0;default;15": the last field is the background's
-// ANSI index; 7 and 9-15 are light.
-theme_from_colorfgbg :: proc(value: string) -> (TuiTheme, bool) {
-	field := value
-	if i := strings.last_index_byte(value, ';'); i >= 0 do field = value[i + 1:]
-	bg, ok := strconv.parse_int(field)
-	if !ok || bg < 0 || bg > 15 do return .Dark, false
-	return (.Light if bg == 7 || bg >= 9 else .Dark), true
-}
-
-// Relative luminance above one half = light background (components 0..1).
-theme_from_rgb :: proc(r, g, b: f64) -> TuiTheme {
-	return .Light if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 else .Dark
-}
-
-// Parse an OSC 11 reply ("ESC ] 11 ; rgb:RRRR/GGGG/BBBB" + BEL or ESC \)
-// found anywhere in `s`. Components may have 1-4 hex digits.
-parse_osc11_reply :: proc(s: string) -> (r, g, b: f64, ok: bool) {
-	start := strings.index(s, "\x1b]11;rgb:")
-	if start < 0 do return
-	rest := s[start + len("\x1b]11;rgb:"):]
-	end := strings.index_any(rest, "\x07\x1b")
-	if end < 0 do return
-	parts: [3]f64
-	body := rest[:end]
-	for i in 0 ..< 3 {
-		slash := strings.index_byte(body, '/')
-		part := body if slash < 0 || i == 2 else body[:slash]
-		if len(part) == 0 || len(part) > 4 do return
-		v, v_ok := strconv.parse_int(part, 16)
-		if !v_ok do return
-		max_v := f64(int(1) << uint(4 * len(part))) - 1
-		parts[i] = f64(v) / max_v
-		if i < 2 {
-			if slash < 0 do return
-			body = body[slash + 1:]
-		}
-	}
-	return parts[0], parts[1], parts[2], true
-}
-
-// Ask the terminal for its background color (OSC 11) followed by a cursor
-// position request: every terminal answers the latter, and in order, so a
-// DSR reply without an OSC reply before it means "not supported" — no need
-// to wait out the timeout. Replies stay in input_pending; the decoder
-// skips them (OSC is swallowed, CSI … R is ignored), and keys typed
-// meanwhile are kept.
-@(private = "file")
-query_terminal_background :: proc() -> (r, g, b: f64, ok: bool) {
-	QUERY :: "\x1b]11;?\x1b\\\x1b[6n"
-	write_all_fd(posix.FD(STDOUT_FILENO), QUERY)
-	BUDGET_US :: 300_000
-	SLICE_US :: 20_000
-	for waited := 0; waited < BUDGET_US; waited += SLICE_US {
-		if stdin_ready(SLICE_US) && !fill_input() do break
-		pending := string(input_pending[:input_pending_len])
-		if r, g, b, ok = parse_osc11_reply(pending); ok do return
-		if has_cursor_position_reply(pending) do return
-		if input_pending_len >= INPUT_BUFFER_SIZE do return
-	}
-	return
-}
-
-// True when `s` holds a complete "ESC [ row ; col R" reply.
-@(private = "file")
-has_cursor_position_reply :: proc(s: string) -> bool {
-	rest := s
-	for {
-		i := strings.index(rest, "\x1b[")
-		if i < 0 do return false
-		rest = rest[i + 2:]
-		j := 0
-		for j < len(rest) && ((rest[j] >= '0' && rest[j] <= '9') || rest[j] == ';') do j += 1
-		if j > 0 && j < len(rest) && rest[j] == 'R' do return true
-	}
-}
-
 // ============================================================================
 // Primary Colors
 // ============================================================================
@@ -1579,212 +1461,3 @@ TUI_DIM :: "\x1b[38;2;100;100;100m" // #646464
 
 // Divider line - Very dim gray for horizontal separators between menu items
 TUI_DIVIDER :: "\x1b[38;2;51;51;51m" // #333333
-
-ComponentType :: enum {
-	BOX,
-	LIST_ITEM,
-	HEADER,
-	FOOTER,
-	SCROLL_INDICATOR,
-	EMPTY_STATE,
-}
-
-// Arguments for component rendering
-ComponentArgs :: struct {
-	// Common args
-	width:     int,
-	height:    int,
-
-	// Text content
-	text:      string,
-	title:     string,
-	message:   string,
-
-	// State
-	selected:  bool,
-
-	// Numeric data
-	count:     int,
-	start:     int, // For scroll indicator
-	end:       int,
-	total:     int,
-
-	// Visual elements
-	emoji:     string,
-	shortcuts: string, // Comma-separated "key=action" pairs
-}
-
-// Parse component type from string
-parse_component_type :: proc(name: string) -> (ComponentType, bool) {
-	switch name {
-	case "box":
-		return .BOX, true
-	case "list-item", "list_item":
-		return .LIST_ITEM, true
-	case "header":
-		return .HEADER, true
-	case "footer":
-		return .FOOTER, true
-	case "scroll", "scroll-indicator", "scroll_indicator":
-		return .SCROLL_INDICATOR, true
-	case "empty", "empty-state", "empty_state":
-		return .EMPTY_STATE, true
-	case:
-		return .BOX, false // Default, but signal error
-	}
-}
-
-// Parse component arguments from CLI
-parse_component_args :: proc(args: []string) -> ComponentArgs {
-	result := ComponentArgs {
-		width    = 80, // Default terminal width
-		height   = 24, // Default terminal height
-		selected = false,
-	}
-
-	for arg in args {
-		if !strings.contains(arg, "=") do continue
-
-		parts := strings.split(arg, "=")
-		defer delete(parts)
-
-		if len(parts) != 2 do continue
-
-		key := strings.trim_space(parts[0])
-		value := strings.trim_space(parts[1])
-
-		switch key {
-		case "width":
-			result.width, _ = strconv.parse_int(value)
-		case "height":
-			result.height, _ = strconv.parse_int(value)
-		case "text":
-			result.text = strings.clone(value)
-		case "title":
-			result.title = strings.clone(value)
-		case "message":
-			result.message = strings.clone(value)
-		case "selected":
-			result.selected = (value == "true" || value == "1")
-		case "count":
-			result.count, _ = strconv.parse_int(value)
-		case "start":
-			result.start, _ = strconv.parse_int(value)
-		case "end":
-			result.end, _ = strconv.parse_int(value)
-		case "total":
-			result.total, _ = strconv.parse_int(value)
-		case "emoji":
-			result.emoji = strings.clone(value)
-		case "shortcuts":
-			result.shortcuts = strings.clone(value)
-		}
-	}
-
-	return result
-}
-
-// Bounds for the dev component flags' width=/height= (`-c=<component>`):
-// the screen buffer is width*height cells, so an unbounded value would
-// allocate without limit.
-COMPONENT_MAX_DIM :: 1000
-
-// "" when width and height are within 1..COMPONENT_MAX_DIM, else the error
-// message (a value that isn't a number parses as 0, out of range too).
-component_dims_error :: proc(args: ComponentArgs) -> string {
-	if args.width < 1 || args.width > COMPONENT_MAX_DIM {
-		return fmt.tprintf(
-			"width must be between 1 and %d (got %d)",
-			COMPONENT_MAX_DIM,
-			args.width,
-		)
-	}
-	if args.height < 1 || args.height > COMPONENT_MAX_DIM {
-		return fmt.tprintf(
-			"height must be between 1 and %d (got %d)",
-			COMPONENT_MAX_DIM,
-			args.height,
-		)
-	}
-	return ""
-}
-
-// Free component args memory
-component_args_destroy :: proc(args: ^ComponentArgs) {
-	if args.text != "" do delete(args.text)
-	if args.title != "" do delete(args.title)
-	if args.message != "" do delete(args.message)
-	if args.emoji != "" do delete(args.emoji)
-	if args.shortcuts != "" do delete(args.shortcuts)
-}
-
-// Render component to plain text string (headless)
-render_component :: proc(type: ComponentType, args: ComponentArgs) -> string {
-	// Create headless screen buffer
-	screen := screen_create(args.width, args.height)
-	defer screen_destroy(&screen)
-
-	// Clear to spaces
-	screen_clear(&screen)
-
-	// Render based on component type
-	switch type {
-	case .BOX:
-		// Render box filling entire screen
-		tui_render_box(&screen, 0, 0, args.width, args.height)
-
-	case .LIST_ITEM:
-		// Render list item with selection indicator
-		prefix: string
-		if args.selected {
-			prefix = "> "
-		} else {
-			prefix = "  "
-		}
-		text := fmt.tprintf("%s%s", prefix, args.text)
-		// Note: tprintf() uses temp buffer, do NOT delete
-		render_text(&screen, 0, 0, text)
-
-	case .HEADER:
-		// Render header with emoji and title
-		header_line: string
-		if args.emoji != "" {
-			header_line = fmt.tprintf("%s %s", args.emoji, args.title)
-		} else {
-			header_line = args.title
-		}
-		// Note: tprintf() uses temp buffer, do NOT delete
-		render_text(&screen, 2, 0, header_line)
-
-		// Render count if provided
-		if args.count > 0 {
-			count_line := fmt.tprintf("%d entries", args.count)
-			// Note: tprintf() uses temp buffer, do NOT delete
-			render_text(&screen, 2, 1, count_line)
-		}
-
-	case .FOOTER:
-		// Render footer at bottom
-		render_text(&screen, 2, args.height - 1, args.shortcuts)
-
-	case .SCROLL_INDICATOR:
-		// Render scroll position
-		scroll_text := fmt.tprintf("Showing %d-%d of %d", args.start, args.end, args.total)
-		// Note: tprintf() uses temp buffer, do NOT delete
-		render_text(&screen, 2, 0, scroll_text)
-
-	case .EMPTY_STATE:
-		// Center message vertically and horizontally
-		message := args.message
-		if message == "" {
-			message = "No items found"
-		}
-		y := args.height / 2
-		x := (args.width - len(message)) / 2
-		render_text(&screen, x, y, message)
-	}
-
-	// Convert to plain text
-	output := screen_to_string(&screen)
-	return output
-}

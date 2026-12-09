@@ -270,64 +270,6 @@ test_render_text_truncation :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_render_box :: proc(t: ^testing.T) {
-	// Test rendering box with Unicode borders
-	screen := wayu.screen_create(80, 24)
-	defer wayu.screen_destroy(&screen)
-
-	// Render a 10x5 box at position (5, 5)
-	wayu.tui_render_box(&screen, 5, 5, 10, 5)
-
-	// Verify corners
-	testing.expect(t, screen.buffer[5][5].char == '┌', "Top-left corner should be '┌'")
-	testing.expect(t, screen.buffer[5][14].char == '┐', "Top-right corner should be '┐'")
-	testing.expect(t, screen.buffer[9][5].char == '└', "Bottom-left corner should be '└'")
-	testing.expect(t, screen.buffer[9][14].char == '┘', "Bottom-right corner should be '┘'")
-
-	// Verify top border
-	testing.expect(t, screen.buffer[5][6].char == '─', "Top border should be '─'")
-	testing.expect(t, screen.buffer[5][13].char == '─', "Top border should be '─'")
-
-	// Verify bottom border
-	testing.expect(t, screen.buffer[9][6].char == '─', "Bottom border should be '─'")
-	testing.expect(t, screen.buffer[9][13].char == '─', "Bottom border should be '─'")
-
-	// Verify left side
-	testing.expect(t, screen.buffer[6][5].char == '│', "Left side should be '│'")
-	testing.expect(t, screen.buffer[8][5].char == '│', "Left side should be '│'")
-
-	// Verify right side
-	testing.expect(t, screen.buffer[6][14].char == '│', "Right side should be '│'")
-	testing.expect(t, screen.buffer[8][14].char == '│', "Right side should be '│'")
-
-	// Verify interior is not modified (still spaces)
-	testing.expect(t, screen.buffer[6][6].char == ' ', "Interior should remain spaces")
-}
-
-@(test)
-test_render_box_too_small :: proc(t: ^testing.T) {
-	// Test that boxes smaller than 2x2 are safely ignored
-	screen := wayu.screen_create(80, 24)
-	defer wayu.screen_destroy(&screen)
-
-	// Try to render invalid boxes
-	wayu.tui_render_box(&screen, 5, 5, 1, 5) // Width too small
-	wayu.tui_render_box(&screen, 5, 5, 5, 1) // Height too small
-	wayu.tui_render_box(&screen, 5, 5, 0, 0) // Zero dimensions
-
-	// Verify screen is still all spaces (nothing was rendered)
-	for y in 0 ..< screen.height {
-		for x in 0 ..< screen.width {
-			testing.expect(
-				t,
-				screen.buffer[y][x].char == ' ',
-				"Invalid boxes should not modify screen",
-			)
-		}
-	}
-}
-
-@(test)
 test_cell_equality :: proc(t: ^testing.T) {
 	// Test that Cell struct equality works correctly for differential rendering
 	cell1 := wayu.Cell {

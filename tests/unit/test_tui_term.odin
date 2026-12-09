@@ -175,25 +175,6 @@ test_render_combining_and_selectors :: proc(t: ^testing.T) {
 // ---------------------------------------------------------------------------
 
 @(test)
-test_theme_detection_parsers :: proc(t: ^testing.T) {
-	th, ok := wayu.theme_from_colorfgbg("15;0")
-	testing.expect(t, ok && th == .Dark, "15;0 = dark")
-	th, ok = wayu.theme_from_colorfgbg("0;15")
-	testing.expect(t, ok && th == .Light, "0;15 = light")
-	th, ok = wayu.theme_from_colorfgbg("0;default;7")
-	testing.expect(t, ok && th == .Light, "0;default;7 = light")
-	_, ok = wayu.theme_from_colorfgbg("garbage")
-	testing.expect(t, !ok, "unparseable COLORFGBG ignored")
-
-	r, g, b, rgb_ok := wayu.parse_osc11_reply("x\x1b]11;rgb:ffff/ffff/ffff\x1b\\")
-	testing.expect(t, rgb_ok && wayu.theme_from_rgb(r, g, b) == .Light, "white = light")
-	r, g, b, rgb_ok = wayu.parse_osc11_reply("\x1b]11;rgb:1e/1e/2e\x07")
-	testing.expect(t, rgb_ok && wayu.theme_from_rgb(r, g, b) == .Dark, "#1e1e2e = dark")
-	_, _, _, rgb_ok = wayu.parse_osc11_reply("\x1b]11;rgb:ffff/ffff\x07")
-	testing.expect(t, !rgb_ok, "two components rejected")
-}
-
-@(test)
 test_palette_mapping :: proc(t: ^testing.T) {
 	// Normal text uses the terminal's default foreground in every theme.
 	testing.expect_value(t, wayu.theme_color_for(wayu.TUI_MUTED, .Dark, .TRUECOLOR), "")

@@ -50,10 +50,6 @@ behavior changes between releases in [UPGRADING.md](UPGRADING.md).
 whenever they would change something, and always by `doctor --fix` (unless
 `--dry-run`); without it they print what would happen and exit `64`.
 
-Developer flags (golden-file tests, see AGENTS.md): `-c=<component>` (only
-before any command word), `--test`, `--snapshot` (only with `-c=`; else exit
-`64`). Their `width=N` / `height=N` must be 1-1000 (else exit `64`).
-
 Human-readable output never prints a control character from your data raw:
 in `path`/`alias`/`const list`, `plugin list`/`get`/`search`, `script list`,
 `search` and `doctor`, a tab is shown as `\t`, a newline as `\n`, other

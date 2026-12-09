@@ -137,7 +137,7 @@ jobs:
         path: bin/unit-tests.stdout.log
         if-no-files-found: ignore
 
-    - name: Run integration tests (incl. golden)
+    - name: Run integration tests
       shell: bash
       # The candidate was built and verified above. Reuse that exact binary
       # instead of recompiling it in every suite (the ASan job does the same).

@@ -336,17 +336,6 @@ main :: proc() {
 		)
 	}
 
-	// Component test mode (PRP-13)
-	if parsed.component_test {
-		run_component_testing(
-			parsed.component_name,
-			parsed.args,
-			parsed.component_snapshot,
-			parsed.component_verify,
-		)
-		return
-	}
-
 	switch parsed.command {
 	case .PATH:
 		handle_path_command(parsed.action, parsed.args, parsed.path_portable)
@@ -902,9 +891,6 @@ print_help :: proc() {
 			{"--", "", "End of flags: everything after is a literal argument"},
 			{"--version", "-v", "Print the version"},
 			{"--help", "-h", "Show help (global or per command)"},
-			{"-c=COMPONENT", "", "Test terminal component rendering (dev mode)"},
-			{"--snapshot", "", "Save component output as golden file"},
-			{"--test", "", "Test component against golden file"},
 		},
 	)
 
@@ -1101,120 +1087,4 @@ publish_host_runtime :: proc() {
 		print_error_simple("Correct the runtime path above and run wayu build.")
 		wayu_exit(EXIT_IOERR)
 	}
-}
-// Golden file directory
-GOLDEN_DIR :: "tests/golden"
-
-// Run component test mode
-run_component_testing :: proc(
-	component_name: string,
-	args: []string,
-	snapshot: bool,
-	verify: bool,
-) {
-	// Parse component type
-	component_type, ok := parse_component_type(component_name)
-	if !ok {
-		eprintfln_color("ERROR: Unknown component type: %s", component_name)
-		fmt.eprintln("\nAvailable components:")
-		fmt.eprintln("  - box")
-		fmt.eprintln("  - list-item")
-		fmt.eprintln("  - header")
-		fmt.eprintln("  - footer")
-		fmt.eprintln("  - scroll-indicator")
-		fmt.eprintln("  - empty-state")
-		wayu_exit(EXIT_USAGE)
-	}
-
-	// Parse component arguments
-	component_args := parse_component_args(args)
-	defer component_args_destroy(&component_args)
-	if msg := component_dims_error(component_args); msg != "" {
-		eprintfln_color("ERROR: %s", msg)
-		wayu_exit(EXIT_USAGE)
-	}
-
-	// Render component
-	output := render_component(component_type, component_args)
-	defer delete(output)
-
-	// Handle different modes
-	if snapshot {
-		// Save golden file
-		success := save_golden(component_name, component_args, output)
-		if !success {
-			wayu_exit(EXIT_IOERR)
-		}
-	} else if verify {
-		// Test against golden file
-		success := compare_golden(component_name, component_args, output)
-		if !success {
-			wayu_exit(EXIT_GENERAL)
-		}
-	} else {
-		// Just print output
-		fmt.print(output)
-	}
-}
-
-// Save golden file
-save_golden :: proc(component: string, args: ComponentArgs, output: string) -> bool {
-	// Ensure directory exists
-	os.make_directory(GOLDEN_DIR)
-
-	// Build golden file path
-	filename := fmt.aprintf("%s/%s_%dx%d.txt", GOLDEN_DIR, component, args.width, args.height)
-	defer delete(filename)
-
-	// Write golden file
-	write_err := os.write_entire_file(filename, transmute([]byte)output)
-	if write_err != nil {
-		eprintfln_color("ERROR: Failed to write golden file: %s", filename)
-		return false
-	}
-
-	fmt.printfln("✓ Saved golden file: %s", filename)
-	return true
-}
-
-// Compare output against golden file
-compare_golden :: proc(component: string, args: ComponentArgs, output: string) -> bool {
-	// Build golden file path
-	filename := fmt.aprintf("%s/%s_%dx%d.txt", GOLDEN_DIR, component, args.width, args.height)
-	defer delete(filename)
-
-	// Check if golden file exists
-	if !os.exists(filename) {
-		eprintfln_color("ERROR: Golden file not found: %s", filename)
-		fmt.eprintfln(
-			"Create it with: wayu -c=%s width=%d height=%d --snapshot",
-			component,
-			args.width,
-			args.height,
-		)
-		return false
-	}
-
-	// Read golden file
-	golden_data, read_err := os.read_entire_file(filename, context.allocator)
-	if read_err != nil {
-		eprintfln_color("ERROR: Failed to read golden file: %s", filename)
-		return false
-	}
-	defer delete(golden_data)
-
-	golden_str := string(golden_data)
-
-	// Compare
-	if output != golden_str {
-		fmt.eprintfln("✗ MISMATCH: %s", filename)
-		fmt.eprintln("\nExpected:")
-		fmt.eprintln(golden_str)
-		fmt.eprintln("\nGot:")
-		fmt.eprintln(output)
-		return false
-	}
-
-	fmt.printfln("✓ MATCH: %s", filename)
-	return true
 }

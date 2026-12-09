@@ -125,14 +125,6 @@ test_fuzzy_scores_are_utf8_aware :: proc(t: ^testing.T) {
 	)
 }
 
-@(test)
-test_truncate_display_keeps_runes_whole :: proc(t: ^testing.T) {
-	s := "ééééééééééé" // 11 two-byte runes
-	out := wayu.truncate_display(s, 6)
-	testing.expect_value(t, out, "ééé...")
-	testing.expect_value(t, wayu.truncate_display("short", 50), "short")
-}
-
 // ============================================================================
 // picker_decode_input (OKAMI-274: one read may hold several keys)
 // ============================================================================

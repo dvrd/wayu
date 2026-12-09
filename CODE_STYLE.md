@@ -364,15 +364,6 @@ path_help :: proc(t: ^testing.T) {
 }
 ```
 
-### Golden file testing
-
-```bash
-./bin/wayu -c=header --snapshot width=40 height=3 title=PATH count=10  # regenerate one golden
-./build_it integration integration.golden                                  # compare every golden
-```
-
-Component rendering tested via `wayu -c=<component>` CLI flag.
-
 ## Do's and Don'ts
 
 ### Do

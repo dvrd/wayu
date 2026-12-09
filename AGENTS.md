@@ -59,15 +59,6 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 WAYU_BIN=$PWD/bin/wayu ./build_it integration integration.exit_codes   # skip the rebuild
 ```
 
-**Visual regression (golden files)**:
-```bash
-./build_it integration integration.golden             # compare every golden (included in the full integration run)
-./bin/wayu -c=header --test width=40 height=3 title=PATH count=10      # check one component
-./bin/wayu -c=header --snapshot width=40 height=3 title=PATH count=10  # regenerate one golden
-```
-
-Each `tests/golden/<component>_<W>x<H>.txt` needs a matching line (component + args) in `tests/golden/cases.txt`; the test fails if a golden has no case.
-
 **Website** (`docs/`, GitHub Pages at wayu.dvrd.io): `./build_it docs` renders each docs page from `docs/*.md` (`build/markdown`) into `build/docs_shell.html` as static `docs/docs/<id>/index.html`, plus the overview, `docs/sitemap.xml` and the landing page's test count (`build/site.odin`, page list in `DOC_PAGES`); `docs/docs/docs.css` / `docs.js` are hand-written. Run it after editing any of those: `./build_it docs --check` (CI) fails on a stale generated file.
 
 ## Branching & releases
@@ -181,7 +172,7 @@ needs a deprecation warning for at least one minor release first.
 | `src/hot_reload.odin` | `wayu reload`/`watch`: file watcher, debounced core regeneration |
 | `src/profile.odin` | `wayu build profile`: startup timing + per-section/tool/plugin breakdown (zsh, bash 5+) |
 | `src/tui_core.odin` | Shared terminal lifecycle and rendering for interactive commands |
-| `src/tui_io.odin` | Terminal I/O: raw mode, input, screen buffer, events, colors, layout, components |
+| `src/tui_io.odin` | Terminal I/O for the pickers (fuzzy select, warp): raw mode, input, screen buffer, events, colors |
 | `src/prompt.odin` | Native zsh + fish prompt (opt-in: `[prompt] enabled = true`) + vi-mode; values escaped |
 | `src/highlight.odin` | Built-in zsh syntax highlighting (opt-in: `[settings] highlight`): style table (`HIGHLIGHT_STYLES`), `highlight_styles` reading/validation, emits `src/highlight.zsh` (embedded with `#load`) into core.zsh |
 | `src/fuzzy.odin` | Fuzzy matching, interactive terminal selection, completions extraction |
@@ -253,7 +244,6 @@ Every exit goes through `wayu_exit(code)` (`src/tui_io.odin`), which restores th
 ```
 tests/
 ├── unit/          # Odin unit tests, one file per module (test_cli_doc.odin checks docs/cli.md against WAYU_COMMAND_SPECS)
-├── golden/        # Component goldens + cases.txt (checked by integration/golden.odin)
 ├── integration/   # Ruby, end-to-end CLI behavior (run_all.rb; fixtures/init-prev.zsh = previous release's init.zsh; test_exit_codes.rb runs docs/cli.md's exit code table)
 ├── tui/           # Unicode width table generator
 ├── release/       # Pre-ship checks, run by hand (macOS): upgrade_from_release.sh (previous tag → this build), fresh_shells.sh (clean install, zsh/bash/fish), bash_trial.sh
