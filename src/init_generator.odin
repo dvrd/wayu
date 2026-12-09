@@ -435,20 +435,25 @@ warn_customized_init :: proc(path, current: string) {
 }
 
 // Generate all optimized init files (v2 with all optimizations) for every
-// initialized shell (see shells_to_generate), printing what was written as
-// `#` comments (harmless if stdout is captured into a shell). `plugins`:
-// also regenerate plugins.<ext> from plugins.json.
+// initialized shell (see shells_to_generate), then list what was written in
+// a table. `plugins`: also regenerate plugins.<ext> from plugins.json.
 generate_optimized_init_all :: proc(plugins := true) -> bool {
 	failed: [ShellType]bool
 	shells, n := shells_to_generate()
 
 	if wayu.dry_run {
-		fmt.println("# [DRY RUN] No files written. Would generate:")
+		t := new_table([]string{"📄 Would generate", "Purpose"})
+		defer table_destroy(&t)
+
 		for s in shells[:n] {
-			for base in ([]string{"core", "path_sync"}) {
-				fmt.printfln("#   %s/%s.%s", wayu.data, base, get_shell_extension(s))
-			}
+			init_generated_rows(&t, s)
 		}
+
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		print_list_footer("DRY RUN: no files written")
 		return true
 	}
 
@@ -465,21 +470,28 @@ generate_optimized_init_all :: proc(plugins := true) -> bool {
 	clear_toml_content_cache()
 	flush_zcompile_batch()
 
+	t := new_table([]string{"📄 Init files generated", "Purpose"})
+	defer table_destroy(&t)
+
 	for s in shells[:n] {
 		if failed[s] {
 			continue
 		}
 
-		ext := get_shell_extension(s)
 		any_zsh = any_zsh || s == .ZSH
-		fmt.println("# Init files generated:")
-		fmt.printfln("#   %s/core.%s       (everything init.%s loads)", wayu.data, ext, ext)
-		fmt.printfln("#   %s/path_sync.%s  (live PATH sync)", wayu.data, ext)
+		init_generated_rows(&t, s)
 	}
-	if any_zsh {
-		fmt.println("#")
-		fmt.println("# core.zsh is compiled to bytecode (core.zsh.zwc) in the background.")
+
+	if len(t.rows) > 0 {
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		if any_zsh {
+			print_list_footer("core.zsh is compiled to bytecode (core.zsh.zwc) in the background")
+		}
 	}
+
 	for bad in failed {
 		if bad {
 			return false
@@ -487,6 +499,23 @@ generate_optimized_init_all :: proc(plugins := true) -> bool {
 	}
 
 	return true
+}
+
+// The two files a shell's init loads: core.<ext> and path_sync.<ext>.
+@(private = "file")
+init_generated_rows :: proc(t: ^Table, s: ShellType) {
+	ext := get_shell_extension(s)
+	table_add_row(
+		t,
+		[]string {
+			optimize_tilde(fmt.tprintf("%s/core.%s", wayu.data, ext)),
+			fmt.tprintf("everything init.%s loads", ext),
+		},
+	)
+	table_add_row(
+		t,
+		[]string{optimize_tilde(fmt.tprintf("%s/path_sync.%s", wayu.data, ext)), "live PATH sync"},
+	)
 }
 
 // Emit `export NAME="value"` lines for [env]. Values keep $VAR expansion,
@@ -2712,7 +2741,7 @@ validate_tools_args :: proc() -> bool {
 	}
 	if !ok {
 		fmt.println(
-			"  Write args as plain words, quoting with '...' where needed (no ; | & < > newlines, $(...), backticks or globs).",
+			" Write args as plain words, quoting with '...' where needed (no ; | & < > newlines, $(...), backticks or globs).",
 		)
 	}
 	return ok
@@ -3657,7 +3686,7 @@ clear_evalcache :: proc() {
 		return
 	}
 	if wayu.dry_run {
-		fmt.printfln("[DRY RUN] Would remove %s", dir)
+		print_info("[DRY RUN] Would remove %s", dir)
 		return
 	}
 	rm_err := os.remove(dir) if fi.type != .Directory else os.remove_all(dir)
@@ -3670,34 +3699,31 @@ clear_evalcache :: proc() {
 
 // Print build command help
 print_build_help :: proc() {
-	fmt.println()
-	fmt.printfln(
-		"%swayu build - Compile wayu.toml + entries.json into shell init files%s",
-		BOLD,
-		RESET,
+	spec := find_command_spec_by_name("build")
+	help_usage("wayu build [ACTION]")
+	help_description(
+		"Compile wayu.toml + entries.json into shell init files. Without an action, regenerates core.<ext> (the one file init.<ext> sources) and the path sync file for every initialized shell from wayu.toml and entries.json (plus plugins.json for the plugin loaders). Run it after editing them by hand; an existing turbo file is refreshed too.",
 	)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu build              Regenerate init files from wayu.toml + entries.json")
-	fmt.printfln("  wayu build turbo        Write the turbo export (see wayu export help)")
-	fmt.printfln("  wayu build profile      Measure shell startup time (5-iter mean)")
-	fmt.printfln("  wayu build clean        Clear cached [tools] init output (evalcache)")
-	fmt.printfln("  wayu build help         Show this help")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Regenerates core.<ext> (the one file init.<ext> sources) and the path")
-	fmt.println("  sync file for every initialized shell from wayu.toml and entries.json")
-	fmt.println("  (plus plugins.json for the plugin loaders). Run it after editing them")
-	fmt.println("  by hand; an existing turbo file is refreshed too.")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu build              # Apply hand edits of wayu.toml / entries.json")
-	fmt.println("  wayu build turbo        # Write turbo.zsh / turbo.bash")
-	fmt.println()
-	fmt.println("  # In ~/.zshenv (or ~/.bashrc):")
-	fmt.println(`  source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"`)
-	fmt.println()
-	fmt.println("  # Measure impact on startup time:")
-	fmt.println("  wayu build profile       # core vs full interactive shell")
-	fmt.println()
+	help_actions_panel(spec)
+	help_options_panel(spec)
+	help_examples(
+		"Examples",
+		{
+			{"Regenerate init files: apply hand edits of wayu.toml / entries.json", "wayu build"},
+			{
+				"Write the turbo export, turbo.zsh / turbo.bash (see wayu export help)",
+				"wayu build turbo",
+			},
+			{
+				"Measure shell startup time (5-iter mean), core vs full interactive shell",
+				"wayu build profile",
+			},
+			{"Clear cached [tools] init output (evalcache)", "wayu build clean"},
+			{"Show this help", "wayu build help"},
+			{
+				"In ~/.zshenv (or ~/.bashrc):",
+				`source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"`,
+			},
+		},
+	)
 }

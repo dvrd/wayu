@@ -704,13 +704,14 @@ script_new :: proc(name: string, lang_flag: string) {
 
 	source := fmt.tprintf("%s/%s.%s", scripts_dir(), name, lang.ext)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.printfln(
-			"Would create %s (#!%s), open it in $EDITOR and build %s/%s",
-			source,
-			interp,
-			scripts_bin_dir(),
-			name,
+		print_dry_run_lines(
+			fmt.tprintf(
+				"Would create %s (#!%s), open it in $EDITOR and build %s/%s",
+				source,
+				interp,
+				scripts_bin_dir(),
+				name,
+			),
 		)
 		return
 	}
@@ -774,8 +775,9 @@ script_new :: proc(name: string, lang_flag: string) {
 script_edit :: proc(name: string) {
 	s := script_require_existing(name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.printfln("Would open %s in $EDITOR and rebuild %s", s.source, s.bin)
+		print_dry_run_lines(
+			fmt.tprintf("Would open %s in $EDITOR and rebuild %s", s.source, s.bin),
+		)
 		return
 	}
 	_, edit_ok := editor_maybe_open(s.source)
@@ -825,28 +827,44 @@ script_list :: proc() {
 		return
 	}
 	if len(scripts) == 0 {
-		print_info(
-			"No scripts yet. Create one with: wayu script new <name> (or import: wayu script import <file>)",
-		)
+		if !wayu.plain_output {
+			print_info(
+				"No scripts yet. Create one with: wayu script new <name> (or import: wayu script import <file>)",
+			)
+		}
 		return
 	}
-	print_header("Scripts", "📜")
+
 	// Names and paths come from the scripts dir listing: a file name may hold
-	// control characters, so print them term_safe.
-	width := 0
-	for s in scripts {width = max(width, len(term_safe(s.name)))}
+	// control characters; table_add_row makes them visible.
+	table := new_table([]string{"📜 Script", "Language", "Status", "Source"})
+	defer table_destroy(&table)
+
+	stale := 0
 	for s in scripts {
-		state := "stale" if script_is_stale(s) else "ok"
-		name := term_safe(s.name)
-		fmt.printfln(
-			"  %s%s  %-6s  %-5s  %s",
-			name,
-			strings.repeat(" ", width - len(name), context.temp_allocator),
-			s.lang.name if s.lang != nil else "?",
-			state,
-			term_safe(s.source),
+		is_stale := script_is_stale(s)
+		if is_stale {
+			stale += 1
+		}
+
+		table_add_row(
+			&table,
+			[]string {
+				s.name,
+				s.lang.name if s.lang != nil else "?",
+				"stale" if is_stale else "ok",
+				s.source,
+			},
 		)
 	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(len(scripts), "script", "scripts"),
+		fmt.tprintf("%d stale: wayu script build", stale) if stale > 0 else "",
+	)
 }
 
 script_remove :: proc(name: string) {
@@ -857,12 +875,12 @@ script_remove :: proc(name: string) {
 	}
 	s := script_require_existing(name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.printfln("Would delete %s and %s", s.source, s.bin)
+		print_dry_run_lines(fmt.tprintf("Would delete %s and %s", s.source, s.bin))
 		return
 	}
+
 	if !wayu.yes_flag {
-		fmt.printfln("This will delete %s and %s. Pass --yes to confirm.", s.source, s.bin)
+		fmt.printfln(" This will delete %s and %s. Pass --yes to confirm.", s.source, s.bin)
 		wayu_exit(EXIT_USAGE)
 	}
 	config_lock_acquire_or_exit()
@@ -894,12 +912,12 @@ script_bin_entry_exists :: proc(name: string) -> bool {
 script_remove_dangling_bin :: proc(name: string) {
 	bin := fmt.tprintf("%s/%s", scripts_bin_dir(), name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.printfln("Would delete %s (no script source)", bin)
+		print_dry_run_lines(fmt.tprintf("Would delete %s (no script source)", bin))
 		return
 	}
+
 	if !wayu.yes_flag {
-		fmt.printfln("This will delete %s (it has no script source). Pass --yes to confirm.", bin)
+		fmt.printfln(" This will delete %s (it has no script source). Pass --yes to confirm.", bin)
 		wayu_exit(EXIT_USAGE)
 	}
 	config_lock_acquire_or_exit()
@@ -981,7 +999,7 @@ script_build_command :: proc(names: []string) {
 		for name in names {
 			s := script_require_existing(name)
 			if wayu.dry_run {
-				fmt.printfln("Would build %s", s.bin)
+				fmt.printfln(" Would build %s", s.bin)
 				continue
 			}
 			config_lock_acquire_or_exit()
@@ -996,16 +1014,20 @@ script_build_command :: proc(names: []string) {
 		return
 	}
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		n := 0
+		lines := make([dynamic]string, context.temp_allocator)
 		for s in script_list_all() {
 			if script_is_stale(s) {
-				fmt.printfln("Would build %s", s.bin); n += 1
+				append(&lines, fmt.tprintf("Would build %s", s.bin))
 			}
 		}
-		if n == 0 {
+
+		if len(lines) == 0 {
+			print_header("DRY RUN - No changes will be made")
 			print_info("All scripts are up to date")
+		} else {
+			print_dry_run_lines(..lines[:])
 		}
+
 		return
 	}
 	config_lock_acquire_or_exit()
@@ -1310,22 +1332,32 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 	}
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
+		fmt.println()
+		t := new_table([]string{"📥 File", "Action", "Detail"})
+		defer table_destroy(&t)
+
 		for plan in plans {
 			if len(plan.reason) > 0 {
-				fmt.printfln("  skip    %s: %s", plan.path, plan.reason)
+				table_add_row(&t, []string{plan.path, "skip", plan.reason})
 			} else {
-				fmt.printfln(
-					"  import  %s -> %s (%s%s%s)%s",
-					plan.path,
+				detail := fmt.tprintf(
+					"-> %s (%s%s%s)%s",
 					script_import_dest(plan),
 					plan.lang.name if plan.lang != nil else "build header",
 					", copy" if keep_original else ", move",
 					", CRLF -> LF" if plan.crlf else "",
 					script_import_build_note(plan, allow_build),
 				)
+				table_add_row(&t, []string{plan.path, "import", detail})
 			}
 		}
+
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		print_list_footer("To apply changes, remove --dry-run flag")
 		return
 	}
 
@@ -1367,20 +1399,28 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 
 	script_sync_path_or_exit(had_bin)
 	fmt.println()
-	fmt.printfln("Imported %d, skipped %d", imported, skipped)
+	t := new_table([]string{"📥 File", "Result", "Detail"})
+	defer table_destroy(&t)
+
 	for plan in plans {
 		if len(plan.reason) > 0 {
-			fmt.printfln("  skipped  %s: %s", plan.path, plan.reason)
+			table_add_row(&t, []string{plan.path, "skipped", plan.reason})
 		} else {
-			fmt.printfln(
-				"  imported %s -> %s%s%s",
-				plan.path,
+			detail := fmt.tprintf(
+				"-> %s%s%s",
 				plan.name,
 				" (CRLF line endings converted to LF)" if plan.crlf else "",
 				script_import_build_note(plan, true),
 			)
+			table_add_row(&t, []string{plan.path, "imported", detail})
 		}
 	}
+
+	out := table_render(t, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
+	print_list_footer(fmt.tprintf("Imported %d, skipped %d", imported, skipped))
 	if imported == 0 && skipped > 0 {
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1570,41 +1610,51 @@ script_watch_paths :: proc(out: ^[dynamic]string) {
 }
 
 print_script_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu script - Manage standalone scripts on PATH%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.println(
-		"  wayu script new <name> [--lang <lang>]  Create a script, open it in $EDITOR, build it",
+	help_usage(
+		"wayu script new <name> [--lang <lang>]",
+		"wayu script edit <name>",
+		"wayu script list [--json]",
+		"wayu script remove <name> --yes",
+		"wayu script import <file>... [--copy]",
+		"wayu script build [<name>...]",
 	)
-	fmt.println("  wayu script edit <name>                 Open in $EDITOR, rebuild")
-	fmt.println("  wayu script list [--json]               List scripts")
-	fmt.println("  wayu script remove <name> --yes         Delete the source and its bin entry")
-	fmt.println(
-		"  wayu script import <file>... [--copy]   Import existing scripts (moved unless --copy)",
+	help_description("Manage standalone scripts on PATH (any language).")
+	if spec := find_command_spec_by_name("script"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec)
+	}
+
+	help_panel(
+		"Files",
+		{
+			{optimize_tilde(fmt.tprintf("%s/scripts/", wayu.data)), "", "Script sources"},
+			{
+				optimize_tilde(fmt.tprintf("%s/bin/", wayu.data)),
+				"",
+				"Executables (first on wayu's PATH entries)",
+			},
+		},
 	)
-	fmt.println(
-		"  wayu script build [<name>...]           Build stale scripts (or the ones named)",
+	help_notes(
+		"Notes",
+		{
+			"new creates a script, opens it in $EDITOR and builds it; edit opens it in $EDITOR and rebuilds it.",
+			"remove deletes the source and its bin entry.",
+			"import moves existing scripts in (unless --copy).",
+			"build builds the stale scripts, or the ones named.",
+			"Interpreted scripts are linked; swift is compiled with swiftc, and any source with a header comment line like  // wayu: build = cc -O2 -o {out} {src}  is built with that command.",
+			"Default language: [scripts] default_lang in wayu.toml, else swift.",
+			fmt.tprintf("Languages: %s", script_lang_names()),
+		},
 	)
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.printfln(
-		"  Sources live in %s/scripts/, executables in %s/bin/ (first on",
-		wayu.data,
-		wayu.data,
+	help_examples(
+		"Examples",
+		{
+			{"Create a Python script", "wayu script new hello --lang python"},
+			{"Preview importing every file in ~/bin", "wayu script import ~/bin/* --dry-run"},
+			{"Delete a script", "wayu script remove hello --yes"},
+		},
 	)
-	fmt.println("  wayu's PATH entries). Interpreted scripts are linked; swift is compiled")
-	fmt.println("  with swiftc, and any source with a header comment line like")
-	fmt.println("    // wayu: build = cc -O2 -o {out} {src}")
-	fmt.println("  is built with that command.")
-	fmt.println("  Default language: [scripts] default_lang in wayu.toml, else swift.")
-	fmt.printfln("  Languages: %s", script_lang_names())
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu script new hello --lang python")
-	fmt.println("  wayu script import ~/bin/* --dry-run")
-	fmt.println("  wayu script remove hello --yes")
-	fmt.println()
 }
 
 // Put <data>/bin (script_path_value) first in a PATH value list owned by
@@ -1622,4 +1672,16 @@ script_path_prepend :: proc(values: ^[dynamic]string) {
 		}
 	}
 	inject_at(values, 0, strings.clone(bin))
+}
+
+// A --dry-run preview: the title rule, each " Would …" line, then the muted
+// hint to drop the flag.
+print_dry_run_lines :: proc(lines: ..string) {
+	print_header("DRY RUN - No changes will be made")
+	fmt.println()
+	for line in lines {
+		fmt.printfln(" %s", line)
+	}
+
+	print_list_footer("To apply changes, remove --dry-run flag")
 }

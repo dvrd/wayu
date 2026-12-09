@@ -1845,12 +1845,22 @@ handle_secrets_command :: proc(action: Action, args: []string) {
 		s, _ := secrets_store_load_or_exit()
 		defer secrets_store_destroy(&s)
 		if len(s.entries) == 0 {
-			print_info("No secrets (add one with: wayu const add NAME --secret)")
+			if !wayu.plain_output {
+				print_info("No secrets (add one with: wayu const add NAME --secret)")
+			}
 			return
 		}
-		width := 0
-		for e in s.entries {width = max(width, len(e.name))}
-		for e in s.entries {fmt.printfln("%-*s  %s", width, e.name, "run-only" if e.run_only else "session")}
+		table := new_table([]string{"🔐 Secret", "Scope"})
+		defer table_destroy(&table)
+
+		for e in s.entries {
+			table_add_row(&table, []string{e.name, "run-only" if e.run_only else "session"})
+		}
+
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+		fmt.print(output)
+		print_list_footer(count_noun(len(s.entries), "secret", "secrets"))
 	case .UPDATE:
 		secrets_rekey()
 	case .CLEAN:
@@ -2045,44 +2055,52 @@ secrets_store_commit_new_key :: proc(
 }
 
 print_secrets_help :: proc() {
-	print_header("Secrets", "🔐")
-	fmt.println()
-	fmt.println("Constants whose values are stored encrypted (ChaCha20-Poly1305) in")
-	fmt.println("<data>/secrets.json. The master key lives in the [secrets] backend.")
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_secondary(), RESET)
-	fmt.println(
-		"  wayu const add NAME [VALUE] --secret   Store an encrypted constant (VALUE from stdin if omitted)",
+	spec := find_command_spec_by_name("secrets")
+	help_usage("wayu secrets [ACTION] [ARGS]...")
+	help_description(
+		"Encrypted secret constants: constants whose values are stored encrypted (ChaCha20-Poly1305) in <data>/secrets.json. The master key lives in the [secrets] backend.",
 	)
-	fmt.println("  wayu const get NAME                    Decrypt and print it")
-	fmt.println("  wayu const rm NAME                     Remove it")
-	fmt.println("  wayu secrets list                      List secret names")
-	fmt.println("  wayu secrets rekey                     New master key, re-encrypt every secret")
-	fmt.println("  wayu secrets lock                      Delete the decrypted session cache")
-	fmt.println(
-		"  wayu secrets run NAME... -- CMD [ARGS] Run CMD with these secrets set (no shell)",
+	help_actions_panel(spec)
+	help_options_panel(spec, {{"--yes", "-y", "Confirm 'recipient rm' and 'adopt'"}})
+	help_examples(
+		"Secret constants",
+		{
+			{
+				"Store an encrypted constant (VALUE from stdin if omitted)",
+				"wayu const add NAME [VALUE] --secret",
+			},
+			{"Decrypt and print it", "wayu const get NAME"},
+			{"Remove it", "wayu const rm NAME"},
+			{
+				"Run CMD with these secrets set (no shell)",
+				"wayu secrets run NAME... -- CMD [ARGS]",
+			},
+			{
+				"Secret only `secrets run` injects (never exported)",
+				"wayu const add NAME [VALUE] --run-only",
+			},
+		},
 	)
-	fmt.println(
-		"  wayu const add NAME [VALUE] --run-only Secret only `secrets run` injects (never exported)",
-	)
-	fmt.println()
-	fmt.printfln("%sMULTI-MACHINE (experimental):%s", get_secondary(), RESET)
-	fmt.println(
-		"  wayu secrets identity [--name NAME]    Print this machine's age recipient (age1…)",
-	)
-	fmt.println("  wayu secrets recipient list [--json]   Machines that can read the secrets")
-	fmt.println(
-		"  wayu secrets recipient add AGE1 [--name NAME]  Let that machine read them (upgrades to v2)",
-	)
-	fmt.println(
-		"  wayu secrets recipient rm NAME --yes   Remove a machine; always rotates the data key",
-	)
-	fmt.println("  wayu secrets recipient rename OLD NEW  Rename a machine")
-	fmt.println(
-		"  wayu secrets adopt --yes               Accept the data key in this machine's stanza",
-	)
-	fmt.println(
-		"  wayu secrets recovery add|rm|unlock    Passphrase recovery (passphrase on stdin)",
+	help_examples(
+		"Multi-machine (experimental)",
+		{
+			{
+				"Print this machine's age recipient (age1…)",
+				"wayu secrets identity [--name NAME]",
+			},
+			{"Machines that can read the secrets", "wayu secrets recipient list [--json]"},
+			{
+				"Let that machine read them (upgrades to v2)",
+				"wayu secrets recipient add AGE1 [--name NAME]",
+			},
+			{
+				"Remove a machine; always rotates the data key",
+				"wayu secrets recipient rm NAME --yes",
+			},
+			{"Rename a machine", "wayu secrets recipient rename OLD NEW"},
+			{"Accept the data key in this machine's stanza", "wayu secrets adopt --yes"},
+			{"Passphrase recovery (passphrase on stdin)", "wayu secrets recovery add|rm|unlock"},
+		},
 	)
 }
 

@@ -938,7 +938,7 @@ print_entries_dry_run :: proc(
 	existed := false,
 ) {
 	// Only the changed names, values masked if secret-looking (OKAMI-208).
-	print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+	print_header("DRY RUN - No changes will be made")
 	fmt.println()
 	fmt.printfln(
 		"%sWould update %s (%s):%s",

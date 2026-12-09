@@ -23,10 +23,7 @@ _testcomp "$@"
 	expect_exit(t, cli, 0, "completions", "add", "testcomp", src)
 	testing.expect(t, os.exists(fmt.tprintf("%s/_testcomp", dir)))
 	out := checked_cli(t, cli, "completions", "list")
-	testing.expect(
-		t,
-		strings.contains(out, "Shell Completions") && strings.contains(out, "_testcomp"),
-	)
+	testing.expect(t, strings.contains(out, "Completion") && strings.contains(out, "_testcomp"))
 	expect_exit(t, cli, 0, "completions", "add", "mycomp", src)
 	testing.expect_value(t, read_fixture(t, fmt.tprintf("%s/_mycomp", dir)), fixture)
 	out = checked_cli(t, cli, "completions", "list")
@@ -48,7 +45,7 @@ _testcomp "$@"
 	out = checked_cli(t, cli, "completions", "help")
 	testing.expect(
 		t,
-		strings.contains(out, "wayu completions") && strings.contains(out, "EXAMPLES"),
+		strings.contains(out, "wayu completions") && strings.contains(out, "Examples"),
 	)
 	expect_exit(t, cli, 0, "completions", "rm", "mycomp")
 	testing.expect(t, !has_any(checked_cli(t, cli, "completions", "list"), "_testcomp", "_mycomp"))

@@ -63,16 +63,6 @@ test_pad_string_truncates_by_columns :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_apply_text_styles_returns_owned_string :: proc(t: ^testing.T) {
-	s := wayu.style_bold(wayu.new_style(), true)
-	got := wayu.apply_text_styles(s, "hi", 4)
-	defer delete(got) // must be a live heap string, not a destroyed builder buffer
-	plain := wayu.strip_ansi_codes(got)
-	defer delete(plain)
-	testing.expect_value(t, plain, "hi  ")
-}
-
-@(test)
 test_render_text_wide_chars_use_two_cells :: proc(t: ^testing.T) {
 	screen := wayu.screen_create(10, 1)
 	defer wayu.screen_destroy(&screen)

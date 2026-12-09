@@ -11,7 +11,7 @@ import "core:testing"
 @(test)
 test_parse_printable_char_lowercase :: proc(t: ^testing.T) {
 	input_buf := []byte{'a'}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse lowercase letter")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -22,7 +22,7 @@ test_parse_printable_char_lowercase :: proc(t: ^testing.T) {
 @(test)
 test_parse_printable_char_uppercase :: proc(t: ^testing.T) {
 	input_buf := []byte{'Z'}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse uppercase letter")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -32,7 +32,7 @@ test_parse_printable_char_uppercase :: proc(t: ^testing.T) {
 @(test)
 test_parse_printable_char_digit :: proc(t: ^testing.T) {
 	input_buf := []byte{'5'}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse digit")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -42,7 +42,7 @@ test_parse_printable_char_digit :: proc(t: ^testing.T) {
 @(test)
 test_parse_printable_char_symbol :: proc(t: ^testing.T) {
 	input_buf := []byte{'@'}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse symbol")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -58,7 +58,7 @@ test_parse_lf_is_ctrl_j :: proc(t: ^testing.T) {
 	// TUI raw mode clears ICRNL: Enter arrives as CR, so LF is Ctrl+J
 	// (used for down-navigation in filter mode).
 	input_buf := []byte{10}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse LF")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -69,7 +69,7 @@ test_parse_lf_is_ctrl_j :: proc(t: ^testing.T) {
 @(test)
 test_parse_enter_cr :: proc(t: ^testing.T) {
 	input_buf := []byte{13} // CR (Carriage Return)
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Enter (CR)")
 	testing.expect_value(t, event.key, wayu.Key.Enter)
@@ -78,7 +78,7 @@ test_parse_enter_cr :: proc(t: ^testing.T) {
 @(test)
 test_parse_tab :: proc(t: ^testing.T) {
 	input_buf := []byte{9}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Tab")
 	testing.expect_value(t, event.key, wayu.Key.Tab)
@@ -87,7 +87,7 @@ test_parse_tab :: proc(t: ^testing.T) {
 @(test)
 test_parse_backspace_127 :: proc(t: ^testing.T) {
 	input_buf := []byte{127} // DEL
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Backspace (DEL)")
 	testing.expect_value(t, event.key, wayu.Key.Backspace)
@@ -96,7 +96,7 @@ test_parse_backspace_127 :: proc(t: ^testing.T) {
 @(test)
 test_parse_backspace_8 :: proc(t: ^testing.T) {
 	input_buf := []byte{8} // BS
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Backspace (BS)")
 	testing.expect_value(t, event.key, wayu.Key.Backspace)
@@ -105,7 +105,7 @@ test_parse_backspace_8 :: proc(t: ^testing.T) {
 @(test)
 test_parse_escape :: proc(t: ^testing.T) {
 	input_buf := []byte{27} // ESC alone
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Escape")
 	testing.expect_value(t, event.key, wayu.Key.Escape)
@@ -118,7 +118,7 @@ test_parse_escape :: proc(t: ^testing.T) {
 @(test)
 test_parse_arrow_up :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'A'} // ESC [ A
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse Up arrow")
 	testing.expect_value(t, event.key, wayu.Key.Up)
@@ -127,7 +127,7 @@ test_parse_arrow_up :: proc(t: ^testing.T) {
 @(test)
 test_parse_arrow_down :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'B'} // ESC [ B
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse Down arrow")
 	testing.expect_value(t, event.key, wayu.Key.Down)
@@ -136,7 +136,7 @@ test_parse_arrow_down :: proc(t: ^testing.T) {
 @(test)
 test_parse_arrow_right :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'C'} // ESC [ C
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse Right arrow")
 	testing.expect_value(t, event.key, wayu.Key.Right)
@@ -145,7 +145,7 @@ test_parse_arrow_right :: proc(t: ^testing.T) {
 @(test)
 test_parse_arrow_left :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'D'} // ESC [ D
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse Left arrow")
 	testing.expect_value(t, event.key, wayu.Key.Left)
@@ -154,7 +154,7 @@ test_parse_arrow_left :: proc(t: ^testing.T) {
 @(test)
 test_parse_home :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'H'} // ESC [ H
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse Home")
 	testing.expect_value(t, event.key, wayu.Key.Home)
@@ -163,7 +163,7 @@ test_parse_home :: proc(t: ^testing.T) {
 @(test)
 test_parse_end :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'F'} // ESC [ F
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse End")
 	testing.expect_value(t, event.key, wayu.Key.End)
@@ -176,7 +176,7 @@ test_parse_end :: proc(t: ^testing.T) {
 @(test)
 test_parse_ctrl_a :: proc(t: ^testing.T) {
 	input_buf := []byte{1} // Ctrl+A
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Ctrl+A")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -187,7 +187,7 @@ test_parse_ctrl_a :: proc(t: ^testing.T) {
 @(test)
 test_parse_ctrl_c :: proc(t: ^testing.T) {
 	input_buf := []byte{3} // Ctrl+C
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Ctrl+C")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -198,7 +198,7 @@ test_parse_ctrl_c :: proc(t: ^testing.T) {
 @(test)
 test_parse_ctrl_n :: proc(t: ^testing.T) {
 	input_buf := []byte{14} // Ctrl+N
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Ctrl+N")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -209,7 +209,7 @@ test_parse_ctrl_n :: proc(t: ^testing.T) {
 @(test)
 test_parse_ctrl_z :: proc(t: ^testing.T) {
 	input_buf := []byte{26} // Ctrl+Z
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse Ctrl+Z")
 	testing.expect_value(t, event.key, wayu.Key.Char)
@@ -224,7 +224,7 @@ test_parse_ctrl_z :: proc(t: ^testing.T) {
 @(test)
 test_parse_f1 :: proc(t: ^testing.T) {
 	input_buf := []byte{27, 'O', 'P'} // ESC O P
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse F1")
 	testing.expect_value(t, event.key, wayu.Key.F1)
@@ -233,7 +233,7 @@ test_parse_f1 :: proc(t: ^testing.T) {
 @(test)
 test_parse_f2 :: proc(t: ^testing.T) {
 	input_buf := []byte{27, 'O', 'Q'} // ESC O Q
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse F2")
 	testing.expect_value(t, event.key, wayu.Key.F2)
@@ -242,7 +242,7 @@ test_parse_f2 :: proc(t: ^testing.T) {
 @(test)
 test_parse_f3 :: proc(t: ^testing.T) {
 	input_buf := []byte{27, 'O', 'R'} // ESC O R
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse F3")
 	testing.expect_value(t, event.key, wayu.Key.F3)
@@ -251,7 +251,7 @@ test_parse_f3 :: proc(t: ^testing.T) {
 @(test)
 test_parse_f4 :: proc(t: ^testing.T) {
 	input_buf := []byte{27, 'O', 'S'} // ESC O S
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, ok, "Should parse F4")
 	testing.expect_value(t, event.key, wayu.Key.F4)
@@ -283,7 +283,7 @@ test_parse_tilde_function_keys :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		buf := transmute([]byte)c.seq
-		event, ok := wayu.parse_key_event(buf, len(buf))
+		event, ok := parse_key_event(buf, len(buf))
 		testing.expectf(t, ok, "should parse %q", c.seq)
 		testing.expectf(t, event.key == c.key, "%q: got %v want %v", c.seq, event.key, c.key)
 	}
@@ -296,7 +296,7 @@ test_parse_tilde_function_keys :: proc(t: ^testing.T) {
 @(test)
 test_parse_empty_buffer :: proc(t: ^testing.T) {
 	input_buf := []byte{}
-	event, ok := wayu.parse_key_event(input_buf, 0)
+	event, ok := parse_key_event(input_buf, 0)
 
 	testing.expect(t, !ok, "Should not parse empty buffer")
 }
@@ -304,7 +304,7 @@ test_parse_empty_buffer :: proc(t: ^testing.T) {
 @(test)
 test_parse_invalid_escape_sequence :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '[', 'X'} // Invalid sequence
-	event, ok := wayu.parse_key_event(input_buf, 3)
+	event, ok := parse_key_event(input_buf, 3)
 
 	testing.expect(t, !ok, "Should not parse invalid escape sequence")
 }
@@ -312,7 +312,7 @@ test_parse_invalid_escape_sequence :: proc(t: ^testing.T) {
 @(test)
 test_parse_incomplete_escape_sequence :: proc(t: ^testing.T) {
 	input_buf := []byte{27, '['} // Incomplete
-	event, ok := wayu.parse_key_event(input_buf, 2)
+	event, ok := parse_key_event(input_buf, 2)
 
 	testing.expect(t, !ok, "Should not parse incomplete escape sequence")
 }
@@ -320,7 +320,7 @@ test_parse_incomplete_escape_sequence :: proc(t: ^testing.T) {
 @(test)
 test_parse_non_printable_char :: proc(t: ^testing.T) {
 	input_buf := []byte{0} // NULL
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, !ok, "Should not parse non-printable character")
 }
@@ -328,7 +328,7 @@ test_parse_non_printable_char :: proc(t: ^testing.T) {
 @(test)
 test_parse_high_byte :: proc(t: ^testing.T) {
 	input_buf := []byte{200} // Above ASCII range
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, !ok, "Should not parse high byte value")
 }
@@ -340,7 +340,7 @@ test_parse_high_byte :: proc(t: ^testing.T) {
 @(test)
 test_key_event_modifiers_empty :: proc(t: ^testing.T) {
 	input_buf := []byte{'a'}
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse")
 	testing.expect(t, card(event.modifiers) == 0, "Should have empty modifiers")
@@ -352,7 +352,7 @@ test_key_event_modifiers_empty :: proc(t: ^testing.T) {
 @(test)
 test_key_event_modifiers_ctrl :: proc(t: ^testing.T) {
 	input_buf := []byte{1} // Ctrl+A
-	event, ok := wayu.parse_key_event(input_buf, 1)
+	event, ok := parse_key_event(input_buf, 1)
 
 	testing.expect(t, ok, "Should parse")
 	testing.expect(t, .Ctrl in event.modifiers, "Should have Ctrl modifier")
@@ -436,4 +436,16 @@ test_event_union_resize_event :: proc(t: ^testing.T) {
 	case wayu.PasteEvent:
 		testing.expect(t, false, "Should not be PasteEvent")
 	}
+}
+
+// One key from the first `length` bytes, as poll_event's parser reads it
+// at the end of the input.
+parse_key_event :: proc(input_buf: []byte, length: int) -> (wayu.KeyEvent, bool) {
+	n := clamp(length, 0, len(input_buf))
+	if n == 0 {
+		return {}, false
+	}
+
+	key, _, status := wayu.parse_input_event(input_buf[:n], true)
+	return key, status == .Ok
 }

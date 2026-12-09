@@ -222,24 +222,6 @@ calculate_fuzzy_score :: proc(text: string, query: string) -> int {
 	return score
 }
 
-// Truncate `s` to at most `max_runes` runes (appending "..." when cut),
-// never splitting a UTF-8 sequence. Result is either `s` itself or a
-// temp-allocated string — do not delete.
-truncate_display :: proc(s: string, max_runes: int) -> string {
-	if utf8.rune_count_in_string(s) <= max_runes {
-		return s
-	}
-	keep := max(0, max_runes - 3)
-	count := 0
-	for _, i in s {
-		if count == keep {
-			return fmt.tprintf("%s...", s[:i])
-		}
-		count += 1
-	}
-	return s
-}
-
 // ============================================================================
 // Interactive Terminal Selection
 // ============================================================================

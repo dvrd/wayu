@@ -300,7 +300,7 @@ handle_validate :: proc() -> bool {
 	for is in issues {
 		print_warning("line %d: %s", is.line, term_safe(is.msg))
 	}
-	fmt.println("✓ TOML config is valid")
+	print_success("TOML config is valid")
 	return true
 }
 
@@ -851,32 +851,51 @@ handle_toml_command :: proc(action: Action) {
 
 // Print TOML command usage
 print_toml_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu toml - TOML configuration management%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu toml                    Validate TOML config (default)")
-	fmt.printfln("  wayu toml validate           Validate wayu.toml syntax")
-	fmt.printfln("  wayu toml show               Display wayu.toml")
-	fmt.printfln("  wayu toml keys               List wayu.toml's top-level keys and tables")
-	fmt.printfln("  wayu toml help               Show this help")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Manage wayu configuration through TOML files.")
-	fmt.println("  TOML enables declarative, version-controlled configs.")
-	fmt.println()
-	fmt.printfln("%sFILE LOCATIONS:%s", get_primary(), RESET)
-	fmt.printfln("  %s/wayu.toml   Settings you edit by hand", wayu.config)
-	fmt.printfln("  %s   PATH entries, aliases, constants (managed by wayu)", entries_file_path())
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  # Validate your TOML config")
-	fmt.println("  wayu toml validate")
-	fmt.println()
-	fmt.println("  # Apply wayu.toml to shell (rebuild init script)")
-	fmt.println("  wayu build")
-	fmt.println()
-	fmt.printfln("%sSee:%s docs/config-reference.md for every key", get_muted(), RESET)
+	help_usage(
+		"wayu toml",
+		"wayu toml validate",
+		"wayu toml show",
+		"wayu toml keys",
+		"wayu toml help",
+	)
+	help_description(
+		"TOML configuration management. Manage wayu configuration through TOML files: TOML enables declarative, version-controlled configs. With no action, wayu.toml is validated (the default).",
+	)
+	if spec := find_command_spec_by_name("toml"); spec != nil {
+		help_actions_panel(spec)
+	}
+
+	help_notes(
+		"Actions in detail",
+		{
+			"validate checks wayu.toml syntax.",
+			"show displays wayu.toml.",
+			"keys lists wayu.toml's top-level keys and tables.",
+		},
+	)
+	help_panel(
+		"Files",
+		{
+			{
+				optimize_tilde(fmt.tprintf("%s/wayu.toml", wayu.config)),
+				"",
+				"Settings you edit by hand",
+			},
+			{
+				optimize_tilde(entries_file_path()),
+				"",
+				"PATH entries, aliases, constants (managed by wayu)",
+			},
+		},
+	)
+	help_examples(
+		"Examples",
+		{
+			{"Validate your TOML config", "wayu toml validate"},
+			{"Apply wayu.toml to shell (rebuild init script)", "wayu build"},
+		},
+	)
+	help_notes("See also", {"docs/config-reference.md for every key"})
 }
 
 // Properly free all memory in a TomlConfig

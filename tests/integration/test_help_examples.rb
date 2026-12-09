@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # Help and docs must match behavior (OKAMI-269).
 #
-# Every `wayu …` example printed by `wayu help`, by each command's --help, and
+# Every `wayu …` example printed by `wayu help`, `wayu help examples`,
+# each `wayu <command> help examples`, by each command's --help, and
 # written in README.md / docs/cli.md must parse: it may fail for lack of state (exit
 # 65/66/78, …) but never with a usage error (exit 64), unless its comment
 # documents the exit code ("# exit 65"), which must then match. A comment that
@@ -163,8 +164,18 @@ class HelpExamplesIntegrationTest
   # Every command word `wayu help` lists (names and aliases).
   def help_commands
     out, = wayu_pristine('help')
-    section = out[/COMMANDS:\n(.*?)\n\s*\n/m, 1].to_s
-    section.lines.flat_map { |l| l.strip.split(/\s{2,}/).first.to_s.split(', ') }.reject(&:empty?)
+    # The "Commands" panel: "│ name  alias, alias  description │" rows.
+    section = out[/╭─ Commands .*?\n(.*?)\n\s*╰/m, 1].to_s
+    # A wrapped description continues on a row with an empty name cell.
+    rows = section.lines.map { |l| l.strip.sub(/\A│ /, '') }.reject { |r| r.start_with?(' ') }
+    # The alias column starts two columns after the widest name; a row
+    # without aliases has spaces there.
+    alias_x = rows.map { |r| r[/\A\S+/].to_s.length }.max.to_i + 2
+    rows.flat_map do |r|
+      aliases = r[alias_x..].to_s
+      aliases = aliases.start_with?(' ') ? '' : aliases.split(/\s{2,}/).first.to_s
+      [r[/\A\S+/], *aliases.split(', ')]
+    end.compact.reject(&:empty?)
   end
 
   # command word → action words offered by the generated fish completions
@@ -179,14 +190,31 @@ class HelpExamplesIntegrationTest
   end
 
   def collect_help_examples
-    sources = { 'wayu help' => wayu_pristine('help').first }
+    sources = {
+      'wayu help' => wayu_pristine('help').first,
+      'wayu help examples' => wayu_pristine('help examples').first
+    }
     @commands.each do |c|
       next if %w[help version].include?(c)
       sources["wayu #{c} --help"] = wayu_pristine("#{c} --help").first
+      sources["wayu #{c} help examples"] = wayu_pristine("#{c} help examples").first
     end
     check('every command has --help', sources.size > 15, "only #{sources.keys}")
     sources.flat_map do |src, text|
-      text.lines.map { |l| example_from_line(l, src) }.compact
+      # In an Examples panel a "# comment" row describes the commands under
+      # it, until a blank row or the end of the panel.
+      pending = ''
+      text.lines.map do |l|
+        row = unbox(l)
+        if row.start_with?('# ')
+          pending = row.delete_prefix('# ')
+          next
+        end
+        pending = '' if row.empty? || row.start_with?('╭', '╰')
+        e = example_from_line(l, src)
+        e[:comment] = pending if e && e[:comment].empty?
+        e
+      end.compact
     end
   end
 
@@ -221,8 +249,13 @@ class HelpExamplesIntegrationTest
   # An example is a line (or a `$(wayu …)`) that starts with `wayu`. Help rows
   # put a description after 2+ spaces; ` # ` starts a comment. Lines with
   # placeholders (<name>, [args], a|b, ...) are synopses.
+  # A help panel row without its frame: "│ text │" → "text".
+  def unbox(line)
+    line.strip.sub(/\A│\s?/, '').sub(/\s*│\z/, '').strip
+  end
+
   def example_from_line(line, source)
-    text = line.strip.sub(/\A\$\s+/, '')
+    text = unbox(line).sub(/\AUsage:\s+/, '').sub(/\A\$\s+/, '')
     m = text.match(/\$\((wayu [^)]*)\)/)
     text = m[1] if m && !text.start_with?('wayu ')
     return nil unless text == 'wayu' || text.start_with?('wayu ')
@@ -316,7 +349,7 @@ class HelpExamplesIntegrationTest
       found = out.lines.find { |l| l.include?(n) }
       check("#{e[:source]}: #{e[:cmd]} finds #{n}", found, out[0, 300])
       next unless found && e[:comment].match?(/acronym/i)
-      check("#{e[:source]}: #{e[:cmd]} is an acronym match", found.include?('[acronym]'), found.strip)
+      check("#{e[:source]}: #{e[:cmd]} is an acronym match", found.include?('acronym'), found.strip)
     end
   end
 

@@ -101,7 +101,6 @@ GRADIENT_END: string = "\x1b[38;2;228;0;80m" // Hot pink
 // ANSI 256 fallback colors (closest matches to Zellij theme)
 ANSI256_PRIMARY :: "\x1b[38;5;197m" // Hot pink
 ANSI256_SECONDARY :: "\x1b[38;5;31m" // Teal
-ANSI256_ACCENT :: "\x1b[38;5;166m" // Orange
 ANSI256_SUCCESS :: "\x1b[38;5;31m" // Teal
 ANSI256_ERROR :: "\x1b[38;5;124m" // Dark red
 ANSI256_WARNING :: "\x1b[38;5;172m" // Orange
@@ -295,10 +294,6 @@ get_secondary :: proc() -> string {
 	return adaptive_color(VIBRANT_SECONDARY, ANSI256_SECONDARY, BRIGHT_MAGENTA)
 }
 
-get_accent :: proc() -> string {
-	return adaptive_color(VIBRANT_ACCENT, ANSI256_ACCENT, MAGENTA)
-}
-
 get_success :: proc() -> string {
 	return adaptive_color(VIBRANT_SUCCESS, ANSI256_SUCCESS, BRIGHT_GREEN)
 }
@@ -321,15 +316,6 @@ get_muted :: proc() -> string {
 
 get_bold :: proc() -> string {
 	return BOLD
-}
-
-get_reset :: proc() -> string {
-	return RESET
-}
-
-// Get current color profile
-get_color_profile :: proc() -> ColorProfile {
-	return CURRENT_COLOR_PROFILE
 }
 
 // Canonical ANSI-strip routine. Removes CSI escape sequences (ESC '[' ... final)
@@ -379,26 +365,6 @@ strip_ansi_codes :: proc(
 	return strings.clone(string(buf[:]), allocator)
 }
 
-// Emojis
-EMOJI_SUCCESS :: "✅"
-EMOJI_ERROR :: "❌"
-EMOJI_WARNING :: "󰀦 "
-EMOJI_INFO :: "󰋽 "
-EMOJI_QUESTION :: "❓"
-EMOJI_ROCKET :: "🚀"
-EMOJI_MOUNTAIN :: "⛰️"
-EMOJI_USER :: "󰼭 "
-EMOJI_COMMAND :: " "
-EMOJI_ACTION :: " "
-EMOJI_CYCLIST :: " "
-EMOJI_FILE :: " "
-EMOJI_PATH :: " "
-EMOJI_ALIAS :: " "
-EMOJI_CONSTANT :: " "
-EMOJI_REMOVE :: " "
-EMOJI_ADD :: "➕"
-EMOJI_LIST :: " "
-
 // Colored Status Symbols (using Zellij theme colors)
 SYMBOL_CHECK_SUCCESS: string = "\x1b[38;2;14;116;144m✓\x1b[0m" // Teal checkmark
 SYMBOL_CHECK_ERROR: string = "\x1b[38;2;153;27;27m✗\x1b[0m" // Red X
@@ -436,56 +402,35 @@ print_success_at :: proc(indent: string, msg: string, args: ..any) {
 	print_success(msg, ..args)
 }
 
-print_warning_at :: proc(indent: string, msg: string, args: ..any) {
-	eprintf_color("%s", indent)
-	print_warning(msg, ..args)
-}
-
-print_info_at :: proc(indent: string, msg: string, args: ..any) {
-	fmt.print(indent)
-	print_info(msg, ..args)
-}
-
 print_info :: proc(msg: string, args: ..any) {
 	fmt.printf("%sℹ ", get_info())
 	fmt.printf(msg, ..args)
 	fmt.printf("%s\n", RESET)
 }
 
-print_header :: proc(msg: string, emoji: string = EMOJI_ROCKET) {
-	fmt.printf("%s%s%s %s%s%s\n", get_bold(), get_primary(), emoji, msg, get_reset(), get_reset())
-}
-
-print_section :: proc(msg: string, emoji: string) {
-	fmt.printf(
-		"%s%s%s %s%s%s\n",
+// A screen's title, drawn like a panel's top edge without the box:
+// " ── Title ──────". print_section is the same rule for a part of a screen.
+print_header :: proc(msg: string) {
+	width := help_width()
+	frame := get_help_frame()
+	dashes := max(width - 5 - visual_width(msg), 2)
+	fmt.printfln(
+		" %s──%s %s%s%s %s%s%s",
+		frame,
+		RESET,
 		get_bold(),
-		get_secondary(),
-		emoji,
 		msg,
-		get_reset(),
-		get_reset(),
+		RESET,
+		frame,
+		strings.repeat("─", dashes, context.temp_allocator),
+		RESET,
 	)
 }
 
-print_item :: proc(prefix: string, name: string, value: string = "", emoji: string = "") {
-	if value != "" {
-		fmt.printf("  %-20s %s\n", name, value)
-	} else {
-		fmt.printf("  %s\n", name)
-	}
+print_section :: proc(msg: string) {
+	print_header(msg)
 }
 
-print_prompt :: proc(msg: string) {
-	fmt.printf("\n%s%s %s%s %s", PRIMARY, EMOJI_QUESTION, BOLD, msg, RESET)
-}
-
-stylize :: proc(text: string, color: string, style: string = "") -> string {
-	if style != "" {
-		return fmt.aprintf("%s%s%s%s", style, color, text, RESET)
-	}
-	return fmt.aprintf("%s%s%s", color, text, RESET)
-}
 // term_safe returns `s` made safe to print on a terminal: user data (alias
 // commands, constant values, PATH dirs, plugin fields, names quoted from
 // files) must not be able to emit escape sequences that rewrite the screen,

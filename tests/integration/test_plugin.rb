@@ -449,7 +449,7 @@ class PluginIntegrationTest
 
     output, status = run_wayu("plugin help")
 
-    if output.include?("EXAMPLES") && output.include?("wayu plugin") && output.include?("check") && output.include?("update")
+    if output.include?("Examples") && output.include?("wayu plugin") && output.include?("check") && output.include?("update")
       puts "✓"
       @passed += 1
     else
@@ -818,13 +818,12 @@ class PluginIntegrationTest
 
     # Verify status indicators in output
     if status.success? &&
-       (output.include?("✓ Active") || output.include?("Active")) &&
-       (output.include?("○ Disabled") || output.include?("Disabled"))
+       output.include?("✓ enabled") && output.include?("○ disabled")
       puts "✓"
       @passed += 1
     else
       puts "✗"
-      puts "  List output should show both Active and Disabled statuses"
+      puts "  List output should show both enabled and disabled statuses"
       puts "  Output: #{output}"
       @failed += 1
     end
@@ -1431,7 +1430,7 @@ class PluginIntegrationTest
     seed_plugins([plugin_entry("forgit", dir)])
 
     output, status = run_wayu("--dry-run plugin add https://github.com/someone/git.git")
-    ok = status.exitstatus == 0 && !output.include?("already installed") && output.include?("Name: git")
+    ok = status.exitstatus == 0 && !output.include?("already installed") && output.match?(/Name +git\b/)
     check("fuzzy 'already installed' false positive", ok, output, status)
   end
 
@@ -1456,7 +1455,7 @@ class PluginIntegrationTest
     print "Test 33: trailing-slash URL derives name; unsafe names rejected (exit 65)... "
     out1, st1 = run_wayu("--dry-run plugin add https://github.com/user/repo/")
     out2, st2 = run_wayu("--dry-run plugin add https://github.com/user/..")
-    ok = st1.exitstatus == 0 && out1.include?("Name: repo") && st2.exitstatus == 65
+    ok = st1.exitstatus == 0 && out1.match?(/Name +repo\b/) && st2.exitstatus == 65
     check("URL name derivation/validation", ok, out1 + out2, st2)
   end
 
@@ -1702,13 +1701,15 @@ class PluginIntegrationTest
     _, st = run_wayu("plugin add #{fixture_url('cfa')}")
     failures << "add cfa #{st.exitstatus}" unless st.exitstatus == 0
     out, st = run_wayu("plugin add #{fixture_url('cfb')}")
+    # A conflicts table row: plugin │ kind │ name │ also defined by.
+    row = ->(text, *cells) { text.match?(Regexp.new(cells.map { |c| "│ #{Regexp.escape(c)} +" }.join + '│')) }
     failures << "add cfb warning: #{out}" unless st.exitstatus == 0 &&
-      out.include?("function dup (also defined by cfa)") && out.include?("alias gq (also defined by entries.json)")
+      row.(out, 'cfb', 'function', 'dup', 'cfa') && row.(out, 'cfb', 'alias', 'gq', 'entries.json')
     run_wayu("plugin disable cfb")
     out, st = run_wayu("plugin enable cfb")
-    failures << "enable warning: #{out}" unless st.exitstatus == 0 && out.include?("function dup (also defined by cfa)")
+    failures << "enable warning: #{out}" unless st.exitstatus == 0 && row.(out, 'cfb', 'function', 'dup', 'cfa')
     out, _ = run_wayu("plugin list")
-    failures << "list: #{out}" unless out.include?("cfa: function dup (also defined by cfb)") && out.include?("cfb: alias gq (also defined by entries.json)")
+    failures << "list: #{out}" unless row.(out, 'cfa', 'function', 'dup', 'cfb') && row.(out, 'cfb', 'alias', 'gq', 'entries.json')
     json, st = run_wayu("plugin list --json")
     begin
       doc = JSON.parse(json)
@@ -1891,8 +1892,8 @@ class PluginIntegrationTest
     out1, st1 = run_wayu("--dry-run plugin add pure-fish")
     out2, st2 = run_wayu("--dry-run plugin add pure")
     out3, st3 = run_wayu("--dry-run plugin add starship")
-    ok = st1.exitstatus == 0 && out1.include?("Name: pure-fish") &&
-         st2.exitstatus == 0 && out2.include?("Name: pure") && !out2.include?("pure-fish") &&
+    ok = st1.exitstatus == 0 && out1.match?(/Name +pure-fish\b/) &&
+         st2.exitstatus == 0 && out2.match?(/Name +pure\s/) && !out2.include?("pure-fish") &&
          st3.exitstatus == 65
     check("registry names", ok, [out1, out2, out3].join("\n"), st3)
   end

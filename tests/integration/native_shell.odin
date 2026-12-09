@@ -711,3 +711,44 @@ native_login_system_path :: proc(t: ^testing.T) {
 		testing.expect_value(t, lines[2], "/usr/bin:/bin")
 	}
 }
+
+@(test)
+native_alias_runs_wayu_alias :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	script := strings.join(
+		{
+			`alias add gpf 'echo pushed' > /dev/null`,
+			`gpf`,
+			`alias list --json | grep -c '"alias": "gpf"'`,
+			`type alias`,
+			`alias remove gpf --yes > /dev/null`,
+			`gpf 2> /dev/null || echo gone`,
+			`alias() { echo function-alias; }`,
+			`alias`,
+			"",
+		},
+		"\n",
+		context.temp_allocator,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out, err, status := cli_streams(
+		t,
+		sh,
+		"-c",
+		`printf '%s' "$2" | "$1"`,
+		"alias-test",
+		cli.binary,
+		script,
+	)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(
+		t,
+		out,
+		"pushed\n1\nalias is a shell builtin (wayu alias)\ngone\nfunction-alias\n",
+	)
+	testing.expect_value(t, err, "")
+}

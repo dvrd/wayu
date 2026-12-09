@@ -3,7 +3,7 @@
 // Extracted from main.odin (2026-04-24) per code review L1. Owns CLI
 // argument parsing: global flags (--dry-run, --yes, --json, --no-color,
 // --shell, --source, --version, --help), command + action
-// resolution, and doctor/component-test option flags.
+// resolution, and doctor option flags.
 //
 // Pure parsing: `parse_args` returns a fully-populated `ParsedArgs` struct.
 // The dispatch logic lives in main.odin's `main()` which interprets the
@@ -22,10 +22,6 @@ ParsedArgs :: struct {
 	path_portable:       bool, // path add --portable, never a literal after --
 
 	// Component testing (PRP-13)
-	component_test:      bool,
-	component_name:      string,
-	component_snapshot:  bool,
-	component_verify:    bool,
 
 	// Doctor options
 	doctor_fix:          bool,
@@ -35,12 +31,15 @@ ParsedArgs :: struct {
 
 	// List command options
 	json_output:         bool, // --json flag for list commands
+	plain_output:        bool, // --plain: rows only, tab-separated (where --json works)
 	source_filter:       string, // --source filter (wayu|external|inactive|all)
 
 	// Flag validation (see check_unknown_flags). main() exits EXIT_USAGE
 	// when `unknown_flag` is set and warns about `ambiguous_tail_flag`.
 	unknown_flag:        string, // first `-x`/`--xyz` token no command accepts
 	json_unsupported:    bool, // --json given to a command/action without JSON output
+	plain_unsupported:   bool, // --plain given to a command/action without a list table
+	plain_with_json:     bool, // --plain and --json together
 	ambiguous_tail_flag: string, // trailing short global flag kept in an add value
 	bad_flag_value:      string, // "--shell bogus" style error (temp allocator); main exits EXIT_USAGE
 	extra_arg:           string, // positional given to an action that takes none; main exits EXIT_USAGE
@@ -48,29 +47,26 @@ ParsedArgs :: struct {
 
 // Flag parsing state returned by parse_global_flags.
 GlobalFlags :: struct {
-	component_test:     bool,
-	component_name:     string,
-	component_snapshot: bool,
-	component_verify:   bool,
-	json:               bool,
-	path_portable:      bool,
+	json:           bool,
+	plain:          bool,
+	path_portable:  bool,
 	// --reveal: position-independent like --full, but only commands whose
 	// command_accepts_flag lists it (list views that mask secrets) take it.
-	reveal:             bool,
+	reveal:         bool,
 	// --secret: `const add` only; like the trailing global long flags it
 	// stays a flag at the end of an add value (`const add K v --secret`).
-	secret:             bool,
-	run_only:           bool, // --run-only (implies --secret)
-	host_only:          bool, // --host-only: `alias add` only, like --secret
-	source_filter:      string,
+	secret:         bool,
+	run_only:       bool, // --run-only (implies --secret)
+	host_only:      bool, // --host-only: `alias add` only, like --secret
+	source_filter:  string,
 	// The --full / -f / --source token given ("" if none), checked once the
 	// command is known: only list views filter by source (OKAMI-353).
-	source_flag:        string,
+	source_flag:    string,
 	// Indexes into filtered_args of dash tokens that were not consumed as
 	// global flags and are not literal (after `--`, add value). Validated
 	// against the command's own flags once the command is known.
-	flag_like:          [dynamic]int,
-	ambiguous_tail:     string,
+	flag_like:      [dynamic]int,
+	ambiguous_tail: string,
 }
 
 // Where global flags are recognised (documented in `wayu help` → FLAGS):
@@ -129,7 +125,7 @@ at_add_value_head :: proc(positional: []string) -> bool {
 @(private = "file")
 is_trailing_global_flag :: proc(arg: string, const_cmd := false, alias_cmd := false) -> bool {
 	switch arg {
-	case "--dry-run", "--yes", "--json", "--no-color", "--no-colour":
+	case "--dry-run", "--yes", "--json", "--plain", "--no-color", "--no-colour":
 		return true
 	case "--secret", "--run-only":
 		return const_cmd
@@ -192,6 +188,7 @@ is_simple_global_flag :: proc(arg: string) -> bool {
 	     "--snapshot",
 	     "--test",
 	     "--json",
+	     "--plain",
 	     "--no-color",
 	     "--no-colour",
 	     "--reveal":
@@ -298,18 +295,12 @@ parse_global_flags :: proc(
 			wayu.dry_run = true
 		case arg == "--yes" || arg == "-y":
 			wayu.yes_flag = true
-		case strings.has_prefix(arg, "-c=") && len(filtered_args) == 0:
-			// The dev component flag only before a command word:
-			// `plugin search -c=dev` is the command's (OKAMI-351).
-			flags.component_test = true
-			flags.component_name = strings.trim_prefix(arg, "-c=")
-		case arg == "--snapshot":
-			flags.component_snapshot = true
-		case arg == "--test":
-			flags.component_verify = true
 		case arg == "--json":
 			flags.json = true
 			wayu.json_output = true
+		case arg == "--plain":
+			flags.plain = true
+			wayu.plain_output = true
 		case arg == "--reveal":
 			flags.reveal = true
 		case arg == "--secret" && const_cmd:
@@ -383,6 +374,29 @@ parse_command_and_action :: proc(filtered_args: []string, parsed: ^ParsedArgs) {
 	parsed.command = spec.command
 	parsed.action = spec.default_action
 
+	// `wayu <command> help [examples]`: the help screen without its
+	// examples, or only them. `examples` is dropped from the arguments.
+	examples_word := -1
+	if spec.command != .HELP && len(filtered_args) > 1 && is_help_word(filtered_args[1]) {
+		help_command_name = filtered_args[0]
+		if help_view == .FULL {
+			help_view = .MAIN
+		}
+		if len(filtered_args) > 2 && filtered_args[2] == "examples" {
+			help_view = .EXAMPLES
+			examples_word = 2
+		}
+	}
+
+	if examples_word >= 0 {
+		trimmed := make([]string, len(filtered_args) - 1, context.temp_allocator)
+		copy(trimmed, filtered_args[:examples_word])
+		copy(trimmed[examples_word:], filtered_args[examples_word + 1:])
+		help_view = .EXAMPLES
+		parse_command_and_action(trimmed, parsed)
+		return
+	}
+
 	if spec.command == .DOCTOR {
 		parse_doctor_flags(filtered_args, parsed)
 		return
@@ -434,6 +448,7 @@ parse_doctor_flags :: proc(filtered_args: []string, parsed: ^ParsedArgs) {
 			parsed.doctor_optimize = true
 		case "--help", "-h", "help":
 			print_doctor_usage()
+			help_finish()
 			wayu_exit(0)
 		case:
 			// doctor takes no action words; dash tokens are checked by the
@@ -458,21 +473,9 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	flags := parse_global_flags(args, &parsed, &filtered_args)
 	defer delete(flags.flag_like)
 
-	parsed.component_test = flags.component_test
-	parsed.component_name = flags.component_name
-	parsed.component_snapshot = flags.component_snapshot
-	parsed.component_verify = flags.component_verify
 	parsed.json_output = flags.json
 	parsed.source_filter = flags.source_filter
 	wayu.source_filter = flags.source_filter
-
-	if flags.component_test {
-		if len(filtered_args) > 0 {
-			parsed.args = make([]string, len(filtered_args))
-			copy(parsed.args, filtered_args[:])
-		}
-		return parsed
-	}
 
 	parse_command_and_action(filtered_args[:], &parsed)
 	if flags.path_portable {
@@ -484,13 +487,9 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	}
 	parsed.ambiguous_tail_flag = flags.ambiguous_tail
 	// Flags that mean nothing for this command are usage errors, not
-	// silently ignored (OKAMI-353): --snapshot/--test only go with -c=,
-	// --full/--source only with the PATH/alias/const lists.
-	if flags.component_snapshot {
-		parsed.unknown_flag = "--snapshot"
-	} else if flags.component_verify {
-		parsed.unknown_flag = "--test"
-	} else if len(flags.source_flag) > 0 && !source_filter_applies(parsed.command, parsed.action) {
+	// silently ignored (OKAMI-353): --full/--source only with the
+	// PATH/alias/const lists.
+	if len(flags.source_flag) > 0 && !source_filter_applies(parsed.command, parsed.action) {
 		parsed.unknown_flag = flags.source_flag
 	}
 	for idx in flags.flag_like {
@@ -506,6 +505,11 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	}
 	// --json where it means nothing is a usage error, not silently text.
 	parsed.json_unsupported = flags.json && !command_supports_json(parsed.command, parsed.action)
+	// --plain prints a list view's table as rows; elsewhere a usage error.
+	parsed.plain_output = flags.plain
+	parsed.plain_unsupported =
+		flags.plain && !command_supports_plain(parsed.command, parsed.action)
+	parsed.plain_with_json = flags.plain && flags.json
 	wayu.secret_flag = false
 	wayu.run_only_flag = false
 	if flags.secret {

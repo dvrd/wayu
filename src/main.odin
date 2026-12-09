@@ -23,6 +23,7 @@ AppContext :: struct {
 	dry_run:        bool,
 	yes_flag:       bool,
 	json_output:    bool,
+	plain_output:   bool, // --plain: list views print their rows tab-separated, nothing else
 	reveal_secrets: bool, // --reveal: list views print secret-looking values unmasked
 	secret_flag:    bool, // --secret: `const add` stores the value encrypted (secrets_store.odin)
 	run_only_flag:  bool, // --run-only: that secret is only injected by `wayu secrets run`
@@ -85,6 +86,8 @@ Action :: enum {
 	ADOPT, // secrets adopt
 	RECOVERY, // secrets recovery add|rm|unlock
 	FPATH, // completions fpath
+	EXAMPLES, // help examples
+	CODES, // help codes
 	HELP,
 	UNKNOWN,
 }
@@ -303,6 +306,17 @@ main :: proc() {
 		fmt.eprintln("Run 'wayu <command> --help' for the accepted arguments.")
 		wayu_exit(EXIT_USAGE)
 	}
+	if parsed.plain_with_json {
+		print_error_simple("--plain and --json cannot be used together")
+		wayu_exit(EXIT_USAGE)
+	}
+	if parsed.plain_unsupported {
+		print_error_simple(
+			"--plain is not supported here; it works with: %s",
+			json_commands_summary(plain = true),
+		)
+		wayu_exit(EXIT_USAGE)
+	}
 	if parsed.json_unsupported {
 		print_error_simple(
 			"--json is not supported here; it works with: %s",
@@ -320,17 +334,6 @@ main :: proc() {
 			f,
 			RESET,
 		)
-	}
-
-	// Component test mode (PRP-13)
-	if parsed.component_test {
-		run_component_testing(
-			parsed.component_name,
-			parsed.args,
-			parsed.component_snapshot,
-			parsed.component_verify,
-		)
-		return
 	}
 
 	switch parsed.command {
@@ -411,7 +414,18 @@ main :: proc() {
 	case .VERSION:
 		print_version()
 	case .HELP:
-		print_help()
+		#partial switch parsed.action {
+		case .EXAMPLES:
+			print_help_examples()
+		case .CODES:
+			print_help_codes()
+		case .UNKNOWN:
+			print_error_simple("Unknown help topic (expected: examples, codes)")
+			print_help()
+			wayu_exit(EXIT_USAGE)
+		case:
+			print_help()
+		}
 	case .SEARCH:
 		handle_search_command(parsed.args)
 	case .SECRETS:
@@ -423,13 +437,15 @@ main :: proc() {
 		print_help()
 		wayu_exit(EXIT_USAGE)
 	}
+
+	help_finish()
 }
 
 // Subdirectories of the data dir `wayu init` creates.
 DATA_SUBDIRS :: []string{"functions", "scripts", "bin", "completions", "plugins"}
 
 handle_init_command :: proc() {
-	print_header("Initializing Wayu Configuration", "🚀")
+	print_header("Initializing Wayu Configuration")
 	fmt.println()
 
 	// Use shell from wayu (set by detect_shell or --shell flag)
@@ -452,71 +468,42 @@ handle_init_command :: proc() {
 		return
 	}
 
-	config_dir := fmt.aprintf("%s", wayu.config)
-	defer delete(config_dir)
-	data_dir := fmt.aprintf("%s", wayu.data)
-	defer delete(data_dir)
-
-	// Create config directory (~/.config/wayu)
-	if !os.exists(config_dir) {
-		err := make_directory_all(config_dir) // ~/.config may not exist yet
-
-		if err != nil {
-			print_error_simple("Error creating config directory: %v", err)
-			wayu_exit(EXIT_CANTCREAT)
-		}
-		print_success("Created directory: %s", config_dir)
-	} else {
-		_, _ = wayu_dir_tighten(config_dir)
-		print_info("Directory already exists: %s", config_dir)
+	report := Init_Report {
+		table = new_table([]string{"📁 Path", "Kind", "Status"}),
 	}
+	defer init_report_destroy(&report)
 
-	// Create data directory (defaults to ~/.local/share/wayu)
-	if !os.exists(data_dir) {
-		// Create parent directories if needed (may not exist in test envs)
-		err := make_directory_all(data_dir)
-
-		if err != nil {
-			print_error_simple("Error creating data directory: %v", err)
-			wayu_exit(EXIT_CANTCREAT)
-		}
-		print_success("Created directory: %s", data_dir)
-	} else {
-		_, _ = wayu_dir_tighten(data_dir)
-		print_info("Directory already exists: %s", data_dir)
-	}
-
-	// Create subdirectories, all in the data dir: wayu manages functions/
-	// (`wayu function`), scripts/ + bin/ (`wayu script`), completions/ and
-	// plugins/.
-	created_subdirs := 0
-
+	// The config directory (~/.config/wayu; ~/.config may not exist yet),
+	// the data directory (defaults to ~/.local/share/wayu) and the data
+	// subdirectories: wayu manages functions/ (`wayu function`), scripts/ +
+	// bin/ (`wayu script`), completions/ and plugins/.
+	dirs := make([dynamic]string, context.temp_allocator)
+	append(&dirs, wayu.config, wayu.data)
 	for subdir in DATA_SUBDIRS {
-		subdir_path := fmt.aprintf("%s/%s", wayu.data, subdir)
-		defer delete(subdir_path)
+		append(&dirs, fmt.tprintf("%s/%s", wayu.data, subdir))
+	}
 
-		if !os.exists(subdir_path) {
-			err := make_directory_all(subdir_path)
-
-			if err != nil {
-				print_error_simple("Error creating directory %s: %v", subdir, err)
-				wayu_exit(EXIT_CANTCREAT)
-			}
-			print_success("Created directory: %s", subdir_path)
-			created_subdirs += 1
-		} else {
-			_, _ = wayu_dir_tighten(subdir_path)
+	for dir in dirs {
+		if os.exists(dir) {
+			_, _ = wayu_dir_tighten(dir)
+			init_report_add(&report, dir, .Directory, .Exists)
+			continue
 		}
-	}
 
-	if created_subdirs == 0 {
-		print_info("All subdirectories already exist")
-	}
+		if err := make_directory_all(dir); err != nil {
+			init_report_add(&report, dir, .Directory, .Failed)
+			init_report_print(&report)
+			print_error_simple("Error creating directory %s: %v", dir, err)
+			wayu_exit(EXIT_CANTCREAT)
+		}
 
-	fmt.println()
+		init_report_add(&report, dir, .Directory, .Created)
+	}
 
 	// Initialize shell-specific config files
-	if !init_shell_configs(shell, ext) {
+	files_ok := init_shell_configs(shell, ext, &report)
+	init_report_print(&report)
+	if !files_ok {
 		wayu_exit(EXIT_IOERR)
 	}
 
@@ -525,139 +512,194 @@ handle_init_command :: proc() {
 	// Generate optimized init files with dynamic [env] exports
 	print_info("Generating optimized shell init files...")
 	publish_host_runtime()
-	fmt.println()
 
 	// Update shell RC file
 	update_shell_rc(shell, ext)
 }
 
+Init_Item_Kind :: enum {
+	Directory,
+	File,
+}
+
+Init_Item_Status :: enum {
+	Created,
+	Exists,
+	Failed,
+}
+
+// What `wayu init` created or found: one table row per directory and file.
+Init_Report :: struct {
+	table:   Table,
+	created: [Init_Item_Kind]int,
+	printed: bool,
+}
+
+init_report_destroy :: proc(r: ^Init_Report) {
+	table_destroy(&r.table)
+}
+
+init_report_add :: proc(
+	r: ^Init_Report,
+	path: string,
+	kind: Init_Item_Kind,
+	status: Init_Item_Status,
+) {
+	kind_word := "directory" if kind == .Directory else "file"
+	status_word: string
+	switch status {
+	case .Created:
+		status_word = "created"
+		r.created[kind] += 1
+	case .Exists:
+		status_word = "exists"
+	case .Failed:
+		status_word = "failed"
+	}
+
+	table_add_row(&r.table, []string{optimize_tilde(path), kind_word, status_word})
+}
+
+// The table, then " 7 directories created · 5 config files created" (or that
+// everything already existed) under it. Printed once.
+init_report_print :: proc(r: ^Init_Report) {
+	if r.printed || len(r.table.rows) == 0 {
+		return
+	}
+
+	r.printed = true
+	out := table_render(r.table, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
+	dirs, files := r.created[.Directory], r.created[.File]
+	if dirs == 0 && files == 0 {
+		print_list_footer("All directories and config files already exist")
+		return
+	}
+
+	print_list_footer(
+		fmt.tprintf("%s created", count_noun(dirs, "directory", "directories")),
+		fmt.tprintf("%s created", count_noun(files, "config file", "config files")),
+	)
+}
+
 // `wayu init --dry-run`: list what init would create/modify, touch nothing.
 print_init_dry_run :: proc(shell: ShellType, ext: string) {
-	print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+	print_header("DRY RUN - No changes will be made")
 	fmt.println()
 
-	would :: proc(path: string, what: string) {
+	t := new_table([]string{"📁 Would create", "Kind"})
+	defer table_destroy(&t)
+
+	would :: proc(t: ^Table, path: string, what: string) {
 		if !os.exists(path) {
-			fmt.printfln("  Would create %s: %s", what, path)
+			table_add_row(t, []string{optimize_tilde(path), what})
 		}
 	}
-	would(wayu.config, "directory")
-	would(wayu.data, "directory")
+
+	would(&t, wayu.config, "directory")
+	would(&t, wayu.data, "directory")
 	for sub in DATA_SUBDIRS {
-		would(fmt.tprintf("%s/%s", wayu.data, sub), "directory")
+		would(&t, fmt.tprintf("%s/%s", wayu.data, sub), "directory")
 	}
-	would(fmt.tprintf("%s/init.%s", wayu.data, ext), "file")
+
+	would(&t, fmt.tprintf("%s/init.%s", wayu.data, ext), "file")
 	for name in ([]string{"tools", "extra"}) {
-		would(fmt.tprintf("%s/%s.%s", wayu.config, name, ext), "file")
+		would(&t, fmt.tprintf("%s/%s.%s", wayu.config, name, ext), "file")
 	}
-	would(fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE), "file")
-	would(fmt.tprintf("%s/wayu.toml", wayu.config), "file")
-	fmt.printfln("  Would regenerate init files in %s", wayu.data)
+
+	would(&t, fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE), "file")
+	would(&t, fmt.tprintf("%s/wayu.toml", wayu.config), "file")
+	if len(t.rows) > 0 {
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+	}
+
+	notes := make([dynamic]string, context.temp_allocator)
+	append(&notes, fmt.tprintf("Would regenerate init files in %s", optimize_tilde(wayu.data)))
 
 	rc_file_path := get_rc_file_path(shell)
 	defer delete(rc_file_path)
+
 	if data, err := os.read_entire_file(rc_file_path, context.allocator); err == nil {
 		defer delete(data)
+
 		if !strings.contains(string(data), "wayu/init") {
-			fmt.printfln(
-				"  Would offer to append '%s' to %s (backup first)",
-				bootstrap_source_line(ext),
-				rc_file_path,
+			append(
+				&notes,
+				fmt.tprintf(
+					"Would offer to append '%s' to %s (backup first)",
+					bootstrap_source_line(ext),
+					optimize_tilde(rc_file_path),
+				),
 			)
 		}
 	}
-	fmt.println()
-	fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+
+	help_notes("Also", notes[:])
+	print_list_footer("To apply changes, remove --dry-run flag")
 }
 
-init_shell_configs :: proc(shell: ShellType, ext: string) -> bool {
+init_shell_configs :: proc(shell: ShellType, ext: string, report: ^Init_Report) -> bool {
 	ok := true
-	created_files := 0
 
-	config_files := []struct {
-		name:     string,
-		template: proc(_: ShellType) -> string,
-		dir:      string, // which base directory to use
-	} {
-		{"init", get_init_template, wayu.data},
-		{"tools", get_tools_template, wayu.config},
-		{"extra", get_extra_template, wayu.config},
+	Init_File :: struct {
+		path:     string,
+		template: proc(_: ShellType) -> string, // nil: content
+		content:  string,
 	}
 
-	for config in config_files {
-		config_file := fmt.aprintf("%s/%s.%s", config.dir, config.name, ext)
-		defer delete(config_file)
+	files := []Init_File {
+		{fmt.tprintf("%s/init.%s", wayu.data, ext), get_init_template, ""},
+		{fmt.tprintf("%s/tools.%s", wayu.config, ext), get_tools_template, ""},
+		{fmt.tprintf("%s/extra.%s", wayu.config, ext), get_extra_template, ""},
+		// alias-sources.conf is shell-agnostic: created once regardless of shell.
+		{fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE), nil, ALIAS_SOURCES_TEMPLATE},
+		// The wayu.toml scaffold (built below when there is none yet).
+		{fmt.tprintf("%s/wayu.toml", wayu.config), nil, ""},
+	}
 
-		if !os.exists(config_file) {
-			success := init_config_file(config_file, config.template(shell))
+	for f in files {
+		if !os.exists(f.path) {
+			content := f.content
+			toml_scaffold: string
+			if f.template != nil {
+				content = f.template(shell)
+			} else if strings.has_suffix(f.path, "/wayu.toml") {
+				toml_scaffold = wayu_toml_scaffold(shell)
+				content = toml_scaffold
+			}
 
-			if success {
-				print_success("Created config file: %s", config_file)
-				created_files += 1
+			created := init_config_file(f.path, content)
+			if len(toml_scaffold) > 0 {
+				delete(toml_scaffold)
+			}
+
+			if created {
+				init_report_add(report, f.path, .File, .Created)
 			} else {
 				ok = false
-				print_error_simple("Failed to create config file: %s", config_file)
+				init_report_add(report, f.path, .File, .Failed)
+				print_error_simple("Failed to create config file: %s", f.path)
 			}
-		} else if !os.is_file(config_file) {
-			print_error_simple("Expected a regular file at %s", config_file)
+		} else if !os.is_file(f.path) {
+			init_report_add(report, f.path, .File, .Failed)
+			print_error_simple("Expected a regular file at %s", f.path)
 			ok = false
 		} else {
-			print_info("Config file already exists: %s", config_file)
+			init_report_add(report, f.path, .File, .Exists)
 		}
-	}
-
-	// alias-sources.conf is shell-agnostic — create once regardless of shell
-	alias_sources_file := fmt.aprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE)
-	defer delete(alias_sources_file)
-
-	if !os.exists(alias_sources_file) {
-		success := init_config_file(alias_sources_file, ALIAS_SOURCES_TEMPLATE)
-		if success {
-			print_success("Created config file: %s", alias_sources_file)
-			created_files += 1
-		} else {
-			ok = false
-			print_error_simple("Failed to create config file: %s", alias_sources_file)
-		}
-	} else if !os.is_file(alias_sources_file) {
-		print_error_simple("Expected a regular file at %s", alias_sources_file)
-		ok = false
-	} else {
-		print_info("Config file already exists: %s", alias_sources_file)
-	}
-
-	// Create wayu.toml scaffold if it doesn't exist
-	toml_file := fmt.aprintf("%s/wayu.toml", wayu.config)
-	defer delete(toml_file)
-
-	if !os.exists(toml_file) {
-		toml_scaffold := wayu_toml_scaffold(shell)
-		defer delete(toml_scaffold)
-
-		success := init_config_file(toml_file, toml_scaffold)
-		if success {
-			print_success("Created config file: %s", toml_file)
-			created_files += 1
-		} else {
-			ok = false
-			print_error_simple("Failed to create config file: %s", toml_file)
-		}
-	} else if !os.is_file(toml_file) {
-		print_error_simple("Expected a regular file at %s", toml_file)
-		ok = false
-	} else {
-		print_info("Config file already exists: %s", toml_file)
-	}
-
-	// One summary after every file, counting them all (it said "Created 3"
-	// after five "Created" lines, OKAMI-357).
-	if created_files > 0 {
-		print_success("Created %d config file(s)", created_files)
-	} else if ok {
-		print_info("All config files already exist")
 	}
 
 	return ok
+}
+
+// The "add this line to your rc file" step, as a Next steps panel.
+print_init_next_step :: proc(comment: string, command: string) {
+	help_examples("Next steps", []Help_Example{{comment, command}})
 }
 
 update_shell_rc :: proc(shell: ShellType, ext: string) {
@@ -665,18 +707,22 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 	defer delete(rc_file_path)
 
 	source_line := bootstrap_source_line(ext)
+	rc_shown := optimize_tilde(rc_file_path)
+	manual := fmt.tprintf("To initialize wayu manually, add this line to your %s:", rc_shown)
 
 	// Check if RC file exists
 	if !os.exists(rc_file_path) {
-		fmt.printfln("\nNo %s found. Create one and add the following line:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(
+			fmt.tprintf("No %s found. Create one and add the following line:", rc_shown),
+			source_line,
+		)
 		return
 	}
 
 	// Read RC file
 	data, read_err := os.read_entire_file(rc_file_path, context.allocator)
 	if read_err != nil {
-		fmt.eprintfln("Error: Failed to read %s", rc_file_path)
+		print_error_simple("Failed to read %s", rc_file_path)
 		return
 	}
 	defer delete(data)
@@ -685,27 +731,25 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	// Check if wayu is already sourced
 	if strings.contains(content, "wayu/init") {
-		fmt.println("\n✓ Wayu is already initialized in your shell RC file")
+		print_success("Wayu is already initialized in your shell RC file")
 		return
 	}
 
 	// Ask user if they want to update (only if stdin is a TTY)
-	fmt.printfln("\nWayu setup is complete!")
+	print_success("Wayu setup is complete!")
 
 	// Only prompt if stdin is a TTY (interactive mode)
 	if !os.is_tty(os.stdin) {
-		fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(manual, source_line)
 		return
 	}
 
-	fmt.printfln("Would you like to add wayu to your %s? [Y/n]: ", rc_file_path)
+	fmt.printfln(" Would you like to add wayu to your %s? [Y/n]: ", rc_file_path)
 
 	input_buf: [10]byte
 	n, err := os.read(os.stdin, input_buf[:])
 	if err != nil {
-		fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(manual, source_line)
 		return
 	}
 
@@ -719,22 +763,23 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 		// The RC file is the user's, not ours: never modify it without a
 		// restorable copy.
 		if !create_backup_cli(rc_file_path) {
-			fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-			fmt.printfln("  %s", source_line)
+			print_init_next_step(manual, source_line)
 			return
 		}
 
 		write_err := write_file_atomic(rc_file_path, transmute([]byte)new_content)
 		if write_err != nil {
-			fmt.eprintfln("Error: Failed to write to %s", rc_file_path)
+			print_error_simple("Failed to write to %s", rc_file_path)
 			return
 		}
 
-		fmt.printfln("✓ Successfully added wayu to %s", rc_file_path)
-		fmt.printfln("Run 'source %s' or restart your shell to apply changes", rc_file_path)
+		print_success("Successfully added wayu to %s", rc_file_path)
+		print_init_next_step(
+			"Apply the changes now, or restart your shell",
+			fmt.tprintf("source %s", rc_file_path),
+		)
 	} else {
-		fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(manual, source_line)
 	}
 }
 
@@ -744,207 +789,196 @@ print_version :: proc() {
 }
 
 print_init_help :: proc() {
-	fmt.println("wayu init - Initialize wayu configuration directory")
-	fmt.println()
-	fmt.println("USAGE:")
-	fmt.println("  wayu init [--template <name>]")
-	fmt.println()
-	fmt.println("DESCRIPTION:")
-	fmt.println("  Sets wayu up for the detected shell (or --shell zsh|bash|fish).")
-	fmt.println("  Config dir (~/.config/wayu, files you edit): wayu.toml, extra.<ext>,")
-	fmt.println("  tools.<ext>, alias-sources.conf.")
-	fmt.println("  Data dir (~/.local/share/wayu, managed by wayu): init.<ext> (source it")
-	fmt.println("  from your rc file), the PATH/alias/constant entries, functions/, scripts/,")
-	fmt.println("  bin/, completions/, plugins/, and the generated core.<ext>.")
-	fmt.println("  Safe to re-run — existing files are preserved.")
-	fmt.println()
-	fmt.println("  --template <name>  Then apply a template (see 'wayu template list');")
-	fmt.println("                     entries you already have are kept.")
+	help_usage("wayu init [--template <name>]")
+	help_description(
+		"Initialize wayu configuration directory. Sets wayu up for the detected shell (or --shell zsh|bash|fish). Safe to re-run — existing files are preserved.",
+	)
+	// --template takes a value: one row with its argument instead of the
+	// spec's bare flag.
+	help_panel(
+		"Options",
+		{
+			{
+				"--template <name>",
+				"",
+				"Then apply a template (see 'wayu template list'); entries you already have are kept",
+			},
+			{"--help", "-h", "Show this help"},
+		},
+	)
+	help_panel(
+		"Files",
+		{
+			{
+				"Config dir",
+				"~/.config/wayu",
+				"Files you edit: wayu.toml, extra.<ext>, tools.<ext>, alias-sources.conf",
+			},
+			{
+				"Data dir",
+				"~/.local/share/wayu",
+				"Managed by wayu: init.<ext> (source it from your rc file), the PATH/alias/constant entries, functions/, scripts/, bin/, completions/, plugins/, and the generated core.<ext>",
+			},
+		},
+	)
 }
 
 print_help :: proc() {
-	header_text := fmt.aprintf(
-		"wayu v%s - Native shell and shell configuration manager\n",
-		VERSION,
+	help_usage(
+		"wayu [OPTIONS] COMMAND [ACTION] [ARGS]...",
+		"wayu [-l] [-c COMMAND | FILE.wy [ARGS]...]",
 	)
-	defer delete(header_text)
-	print_header(header_text, EMOJI_MOUNTAIN)
+	help_description(
+		fmt.tprintf("Native shell and shell configuration manager. Version %s.", VERSION),
+	)
 
-	print_section("USAGE:", EMOJI_USER)
-	fmt.printf("  wayu                    Start the native shell\n")
-	fmt.printf("  wayu [-l] -c <command>  Evaluate a shell command (-l loads login.wayu)\n")
-	fmt.printf("  wayu <file.wy> [args]   Run a native shell script\n")
-	fmt.printf("  wayu <command> [<action>] [arguments]\n")
-	fmt.println()
+	help_panel(
+		"Shell",
+		{
+			{"wayu", "", "Start the native shell"},
+			{"wayu -c COMMAND", "", "Evaluate a shell command"},
+			{"wayu FILE.wy", "", "Run a native shell script"},
+			{"wayu -l", "", "Login session: also loads login.wayu"},
+		},
+	)
 
-	print_section("COMMANDS:", EMOJI_COMMAND)
 	// Generated from WAYU_COMMAND_SPECS so help, dispatch and completions
 	// list the same commands (OKAMI-282).
-	name_width := 0
+	commands := make([dynamic]Help_Row, context.temp_allocator)
 	for spec in WAYU_COMMAND_SPECS {
-		name_width = max(name_width, len(strings.join(spec.names, ", ", context.temp_allocator)))
-	}
-	for spec in WAYU_COMMAND_SPECS {
-		names := strings.join(spec.names, ", ", context.temp_allocator)
-		fmt.printf(
-			"  %s%s  %s\n",
-			names,
-			strings.repeat(" ", name_width - len(names), context.temp_allocator),
-			spec.desc,
+		append(
+			&commands,
+			Help_Row {
+				spec.names[0],
+				strings.join(spec.names[1:], ", ", context.temp_allocator),
+				spec.desc,
+			},
 		)
 	}
-	fmt.println()
 
-	print_section("ACTIONS:", EMOJI_ACTION)
-	print_item("", "add", "Add a new entry", EMOJI_ADD)
-	print_item("", "remove, rm", "Remove an entry", EMOJI_REMOVE)
-	print_item("", "list, ls", "List all entries", EMOJI_LIST)
-	print_item("", "help", "Show command-specific help ('wayu <command> help')", EMOJI_INFO)
-	fmt.println()
+	help_panel("Commands", commands[:])
+	help_panel(
+		"Actions",
+		{
+			{"add", "", "Add a new entry"},
+			{"remove", "rm", "Remove an entry"},
+			{"list", "ls", "List all entries"},
+			{"help", "", "Show command-specific help ('wayu <command> help')"},
+		},
+	)
+	help_panel(
+		"Options",
+		{
+			{"--dry-run", "-n", "Preview changes without modifying files"},
+			{
+				"--yes",
+				"-y",
+				"Confirm destructive operations (path clean/dedup, backup restore/rm, plugin rm, ...)",
+			},
+			{"--full", "-f", "Show all entries including external (same as --source all)"},
+			{"--source SRC", "", "List filter: wayu (default), external, inactive, all"},
+			{"--shell SH", "", "Use zsh, bash or fish instead of the detected shell"},
+			{"--json", "", fmt.tprintf("Machine-readable output (%s)", json_commands_summary())},
+			{
+				"--plain",
+				"",
+				fmt.tprintf(
+					"Rows only, tab-separated, no frame or colors (%s)",
+					json_commands_summary(plain = true),
+				),
+			},
+			{"--no-color", "", "No colors (also NO_COLOR=1; off when output is not a terminal)"},
+			{"--", "", "End of flags: everything after is a literal argument"},
+			{"--version", "-v", "Print the version"},
+			{"--help", "-h", "Show help (global or per command)"},
+		},
+	)
 
-	print_section("FLAGS:", EMOJI_ACTION)
-	print_item("", "--dry-run, -n", "Preview changes without modifying files", EMOJI_INFO)
-	print_item(
-		"",
-		"--yes, -y",
-		"Confirm destructive operations (path clean/dedup, backup restore/rm, plugin rm, ...)",
-		EMOJI_INFO,
+	help_panel(
+		"More help",
+		{
+			{"wayu help examples", "", "Example commands for common tasks"},
+			{"wayu help codes", "", "Exit codes and what they mean"},
+			{"wayu <command> help", "", "One command's actions and options"},
+			{"wayu <command> help examples", "", "One command's examples"},
+		},
 	)
-	print_item(
-		"",
-		"--full, -f",
-		"Show all entries including external (same as --source all)",
-		EMOJI_INFO,
+	help_description(
+		"Flags may appear anywhere, except after '--' and inside the value of 'alias add' and 'const add': there only long flags at the end of the line stay flags, so put short flags before the value. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
 	)
-	print_item(
-		"",
-		"--source <src>",
-		"List filter: wayu (default), external, inactive, all",
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--shell <sh>",
-		"Use zsh, bash or fish instead of the detected shell",
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--json",
-		fmt.tprintf("Machine-readable output (%s)", json_commands_summary()),
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--no-color",
-		"No colors (also NO_COLOR=1; off when output is not a terminal)",
-		EMOJI_INFO,
-	)
-	print_item("", "--", "End of flags: everything after is a literal argument", EMOJI_INFO)
-	print_item("", "--version, -v", "Print the version", EMOJI_INFO)
-	print_item("", "--help, -h", "Show help (global or per command)", EMOJI_INFO)
-	print_item("", "-c=<component>", "Test terminal component rendering (dev mode)", EMOJI_INFO)
-	print_item("", "--snapshot", "Save component output as golden file", EMOJI_INFO)
-	print_item("", "--test", "Test component against golden file", EMOJI_INFO)
-	fmt.println()
+}
 
-	print_section("COMMAND FLAGS:", EMOJI_ACTION)
-	for spec in WAYU_COMMAND_SPECS {
-		for f in spec.flags {
-			if len(f.desc) == 0 {
-				continue
-			}
-			print_item("", fmt.tprintf("%s %s", spec.names[0], f.flag), f.desc)
-		}
-	}
-	fmt.println()
-
-	print_section("EXAMPLES:", EMOJI_CYCLIST)
-	fmt.printf("  wayu path add /usr/local/bin\n")
-	fmt.printf("  wayu alias add ll 'ls -la'\n")
-	fmt.printf("  wayu constants add MY_VAR value\n")
-	fmt.printf("  wayu search api                  # Search across all configs\n")
-	fmt.printf("  wayu find faak                   # Acronym: FIREWORKS_AI_API_KEY\n")
-	fmt.printf("  wayu f git                       # Short alias for search\n")
-	fmt.printf("  wayu completions add jj /path/to/_jj\n")
-	fmt.printf("  wayu backup list                 # Show all backups\n")
-	fmt.printf("  wayu backup restore entries --yes  # Restore the latest entries.json backup\n")
-	fmt.printf("  wayu plugin add syntax-highlighting  # Install plugin\n")
-	fmt.printf("  wayu plugin check                # Check plugins for updates\n")
-	fmt.printf("  wayu plugin update plugin-name   # Update specific plugin\n")
-	fmt.printf("  wayu plugin update --all         # Update all plugins\n")
-	fmt.println()
-	fmt.printf("  # TOML configuration (declarative mode):\n")
-	fmt.printf("  wayu toml validate               # Check wayu.toml syntax\n")
-	fmt.printf("  # Edit ~/.config/wayu/wayu.toml  # Edit declarative config\n")
-	fmt.println()
-	fmt.printf("  # Configuration files:\n")
-	fmt.printf("  wayu config edit                 # Edit wayu.toml (declarative)\n")
-	fmt.printf("  wayu config extend               # Edit extra.zsh (scripts)\n")
-	fmt.printf("  wayu config scan                 # Detect scripts in .zshrc\n")
-	fmt.printf("  wayu config                      # Show config help\n")
-	fmt.println()
-	fmt.printf("  # Diagnostics:\n")
-	fmt.printf("  wayu doctor                      # Health check all configs\n")
-	fmt.printf("  wayu doctor --fix --yes          # Auto-fix issues\n")
-	fmt.println()
-	fmt.printf("  # Templates:\n")
-	fmt.printf("  wayu template list               # List config presets\n")
-	fmt.printf("  wayu template apply developer    # Apply developer preset\n")
-	fmt.println()
-	fmt.printf("  # Scripts (any language, on PATH):\n")
-	fmt.printf("  wayu script new hello --lang python  # Create, edit, build\n")
-	fmt.printf("  wayu script import ~/bin/tool    # Adopt an existing script\n")
-	fmt.println()
-	fmt.printf("  # Hooks:\n")
-	fmt.printf("  wayu hooks                       # Show configured hooks\n")
-	fmt.printf("  wayu hooks edit                  # Edit hooks config\n")
-	fmt.println()
-	fmt.printf("  # Hot reload (auto-regenerate on file change):\n")
-	fmt.printf("  wayu reload                      # Start watcher (Ctrl+C to stop)\n")
-	fmt.printf("  wayu reload status               # Check if watcher is running\n")
-	fmt.printf("  wayu reload regenerate           # One-shot regeneration\n")
-	fmt.println()
-	fmt.printf("  # Preview changes with dry-run:\n")
-	fmt.printf("  wayu --dry-run path add /new/path\n")
-	fmt.printf("  wayu -n alias add gc 'git commit'\n")
-	fmt.println()
-	fmt.printf("  # Flags are global and may appear anywhere, except after '--'.\n")
-	fmt.printf("  # 'alias add' / 'const add' take the value as ONE argument: quote a\n")
-	fmt.printf("  # value with spaces (several words exit 64). After the value only long\n")
-	fmt.printf("  # flags (--dry-run, --host-only, ...) count; put -n/-y before the name.\n")
-	fmt.printf("  # Unknown options exit 64.\n")
-	fmt.printf("  wayu alias add gpf 'git push -f'             # value: 'git push -f'\n")
-	fmt.printf("  wayu alias add gpf 'git push -f' --dry-run   # preview\n")
-	fmt.printf("  wayu alias add g -- -n                       # value: '-n'\n")
-	fmt.printf("  wayu alias add hd 'helm install --dry-run'   # value keeps --dry-run\n")
-	fmt.println()
-	fmt.printf("  # Destructive operations require --yes flag:\n")
-	fmt.printf("  wayu path clean --yes            # Remove missing directories\n")
-	fmt.printf("  wayu path dedup --yes            # Remove duplicates\n")
-	fmt.println()
-
-	print_section("EXIT CODES:", EMOJI_INFO)
-	fmt.printf("  0   Success\n")
-	fmt.printf("  1   General error\n")
-	fmt.printf("  64  Usage error (invalid arguments)\n")
-	fmt.printf("  65  Data format error (invalid input)\n")
-	fmt.printf("  66  Input file not found\n")
-	fmt.printf("  69  Required tool not installed (script interpreter/compiler)\n")
-	fmt.printf("  71  Could not set up the terminal\n")
-	fmt.printf("  73  Cannot create output file\n")
-	fmt.printf("  74  I/O error (read/write failure)\n")
-	fmt.printf("  77  Permission denied\n")
-	fmt.printf("  78  Configuration error\n")
-	fmt.printf("  126 secrets run: command not executable\n")
-	fmt.printf("  127 secrets run: command not found\n")
-	fmt.println()
-	fmt.printf(
-		"  %sNote:%s CLI mode is fully non-interactive for scripting/automation\n",
-		BRIGHT_CYAN,
-		RESET,
+// `wayu help examples`: example commands, kept out of the global help so it
+// fits on a screen.
+print_help_examples :: proc() {
+	help_usage("wayu help examples")
+	help_examples(
+		"Examples",
+		{
+			{"Add entries", "wayu path add /usr/local/bin"},
+			{"", "wayu alias add ll 'ls -la'"},
+			{"", "wayu constants add MY_VAR value"},
+			{"Search across all configs", "wayu search api"},
+			{"Find FIREWORKS_AI_API_KEY by acronym", "wayu find faak"},
+			{"Short alias for search", "wayu f git"},
+			{"Completions, backups and plugins", "wayu completions add jj /path/to/_jj"},
+			{"", "wayu backup list"},
+			{"", "wayu backup restore entries --yes"},
+			{"", "wayu plugin add syntax-highlighting"},
+			{"", "wayu plugin check"},
+			{"", "wayu plugin update plugin-name"},
+			{"", "wayu plugin update --all"},
+			{"Configuration files", "wayu toml validate"},
+			{"", "wayu config edit"},
+			{"", "wayu config extend"},
+			{"", "wayu config scan"},
+			{"Diagnostics", "wayu doctor"},
+			{"", "wayu doctor --fix --yes"},
+			{"Templates", "wayu template list"},
+			{"", "wayu template apply developer"},
+			{"Scripts (any language, on PATH)", "wayu script new hello --lang python"},
+			{"", "wayu script import ~/bin/tool"},
+			{"Hooks", "wayu hooks"},
+			{"", "wayu hooks edit"},
+			{"Hot reload: regenerate init files when config changes", "wayu reload"},
+			{"", "wayu reload status"},
+			{"", "wayu reload regenerate"},
+			{"Preview with --dry-run", "wayu --dry-run path add /new/path"},
+			{"", "wayu -n alias add gc 'git commit'"},
+			{
+				"The value is ONE argument: quote it. After it only long flags count",
+				"wayu alias add gpf 'git push -f'",
+			},
+			{"", "wayu alias add gpf 'git push -f' --dry-run"},
+			{"", "wayu alias add g -- -n"},
+			{"", "wayu alias add hd 'helm install --dry-run'"},
+			{"Destructive operations need --yes", "wayu path clean --yes"},
+			{"", "wayu path dedup --yes"},
+		},
 	)
-	fmt.println()
+}
+
+// `wayu help codes`: the exit code table (docs/cli.md "Exit codes").
+print_help_codes :: proc() {
+	help_usage("wayu help codes")
+	help_panel(
+		"Exit codes",
+		{
+			{"0", "", "Success"},
+			{"1", "", "General error"},
+			{"64", "", "Usage error (invalid arguments)"},
+			{"65", "", "Data format error (invalid input)"},
+			{"66", "", "Input file not found"},
+			{"69", "", "Required tool not installed (script interpreter/compiler)"},
+			{"71", "", "Could not set up the terminal"},
+			{"73", "", "Cannot create output file"},
+			{"74", "", "I/O error (read/write failure)"},
+			{"77", "", "Permission denied"},
+			{"78", "", "Configuration error"},
+			{"126", "", "secrets run: command not executable"},
+			{"127", "", "secrets run: command not found"},
+		},
+	)
 }
 
 // handle_build_command - Compile wayu.toml + entries.json into shell init files
@@ -975,7 +1009,7 @@ handle_build_command :: proc(action: Action) {
 
 
 	// Standard build - use the optimized code generator
-	print_header("Building Shell Configuration", "🔧")
+	print_header("Building Shell Configuration")
 	fmt.println()
 
 	// Check for wayu.toml
@@ -1053,120 +1087,4 @@ publish_host_runtime :: proc() {
 		print_error_simple("Correct the runtime path above and run wayu build.")
 		wayu_exit(EXIT_IOERR)
 	}
-}
-// Golden file directory
-GOLDEN_DIR :: "tests/golden"
-
-// Run component test mode
-run_component_testing :: proc(
-	component_name: string,
-	args: []string,
-	snapshot: bool,
-	verify: bool,
-) {
-	// Parse component type
-	component_type, ok := parse_component_type(component_name)
-	if !ok {
-		eprintfln_color("ERROR: Unknown component type: %s", component_name)
-		fmt.eprintln("\nAvailable components:")
-		fmt.eprintln("  - box")
-		fmt.eprintln("  - list-item")
-		fmt.eprintln("  - header")
-		fmt.eprintln("  - footer")
-		fmt.eprintln("  - scroll-indicator")
-		fmt.eprintln("  - empty-state")
-		wayu_exit(EXIT_USAGE)
-	}
-
-	// Parse component arguments
-	component_args := parse_component_args(args)
-	defer component_args_destroy(&component_args)
-	if msg := component_dims_error(component_args); msg != "" {
-		eprintfln_color("ERROR: %s", msg)
-		wayu_exit(EXIT_USAGE)
-	}
-
-	// Render component
-	output := render_component(component_type, component_args)
-	defer delete(output)
-
-	// Handle different modes
-	if snapshot {
-		// Save golden file
-		success := save_golden(component_name, component_args, output)
-		if !success {
-			wayu_exit(EXIT_IOERR)
-		}
-	} else if verify {
-		// Test against golden file
-		success := compare_golden(component_name, component_args, output)
-		if !success {
-			wayu_exit(EXIT_GENERAL)
-		}
-	} else {
-		// Just print output
-		fmt.print(output)
-	}
-}
-
-// Save golden file
-save_golden :: proc(component: string, args: ComponentArgs, output: string) -> bool {
-	// Ensure directory exists
-	os.make_directory(GOLDEN_DIR)
-
-	// Build golden file path
-	filename := fmt.aprintf("%s/%s_%dx%d.txt", GOLDEN_DIR, component, args.width, args.height)
-	defer delete(filename)
-
-	// Write golden file
-	write_err := os.write_entire_file(filename, transmute([]byte)output)
-	if write_err != nil {
-		eprintfln_color("ERROR: Failed to write golden file: %s", filename)
-		return false
-	}
-
-	fmt.printfln("✓ Saved golden file: %s", filename)
-	return true
-}
-
-// Compare output against golden file
-compare_golden :: proc(component: string, args: ComponentArgs, output: string) -> bool {
-	// Build golden file path
-	filename := fmt.aprintf("%s/%s_%dx%d.txt", GOLDEN_DIR, component, args.width, args.height)
-	defer delete(filename)
-
-	// Check if golden file exists
-	if !os.exists(filename) {
-		eprintfln_color("ERROR: Golden file not found: %s", filename)
-		fmt.eprintfln(
-			"Create it with: wayu -c=%s width=%d height=%d --snapshot",
-			component,
-			args.width,
-			args.height,
-		)
-		return false
-	}
-
-	// Read golden file
-	golden_data, read_err := os.read_entire_file(filename, context.allocator)
-	if read_err != nil {
-		eprintfln_color("ERROR: Failed to read golden file: %s", filename)
-		return false
-	}
-	defer delete(golden_data)
-
-	golden_str := string(golden_data)
-
-	// Compare
-	if output != golden_str {
-		fmt.eprintfln("✗ MISMATCH: %s", filename)
-		fmt.eprintln("\nExpected:")
-		fmt.eprintln(golden_str)
-		fmt.eprintln("\nGot:")
-		fmt.eprintln(output)
-		return false
-	}
-
-	fmt.printfln("✓ MATCH: %s", filename)
-	return true
 }

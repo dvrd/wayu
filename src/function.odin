@@ -68,12 +68,12 @@ add_function :: proc(name: string) {
 	if wayu.dry_run {
 		func_file := function_file_path(name)
 		defer delete(func_file)
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
 		if os.exists(func_file) {
-			fmt.printfln("Would open %s in $EDITOR", func_file)
+			print_dry_run_lines(fmt.tprintf("Would open %s in $EDITOR", func_file))
 		} else {
-			fmt.printfln("Would create %s and open it in $EDITOR", func_file)
+			print_dry_run_lines(fmt.tprintf("Would create %s and open it in $EDITOR", func_file))
 		}
+
 		return
 	}
 
@@ -233,13 +233,12 @@ remove_function :: proc(name: string) {
 	}
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.printfln("Would delete function file: %s", func_file)
+		print_dry_run_lines(fmt.tprintf("Would delete function file: %s", func_file))
 		return
 	}
 
 	if !wayu.yes_flag {
-		fmt.printfln("This will delete %s. Pass --yes to confirm.", func_file)
+		fmt.printfln(" This will delete %s. Pass --yes to confirm.", func_file)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -282,18 +281,26 @@ list_functions :: proc() {
 	suffix := fmt.aprintf(".%s", wayu.shell_ext)
 	defer delete(suffix)
 
-	count := 0
-	print_header("Custom Functions", "🔧")
+	table := new_table([]string{"🔧 Function", "File"})
+	defer table_destroy(&table)
+
 	for entry in entries {
 		if entry.type == .Directory do continue
 		if !strings.has_suffix(entry.name, suffix) do continue
-		name := strings.trim_suffix(entry.name, suffix)
-		fmt.printfln("  %s", name)
-		count += 1
+		table_add_row(&table, []string{strings.trim_suffix(entry.name, suffix), entry.fullpath})
 	}
-	if count == 0 {
-		print_info("No functions defined. Add one with: wayu function add <name>")
+
+	if len(table.rows) == 0 {
+		if !wayu.plain_output {
+			print_info("No functions defined. Add one with: wayu function add <name>")
+		}
+		return
 	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(count_noun(len(table.rows), "function", "functions"))
 }
 
 // The editor wayu opens files in: $EDITOR, else $VISUAL, else vi.
@@ -356,22 +363,28 @@ launch_editor :: proc(file: string) -> bool {
 }
 
 print_function_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu function - Manage custom shell functions%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.println("  wayu function add <name>     Create/edit a function file in $EDITOR")
-	fmt.println("  wayu function list           List defined functions")
-	fmt.println("  wayu function remove <name>  Delete a function file (needs --yes)")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.printfln("  Functions live as individual files in %s/functions/", wayu.data)
-	fmt.println("  and are sourced when your shell starts. 'add' seeds a skeleton")
-	fmt.println("  matching your shell and opens it in your editor.")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu function add mkcd")
-	fmt.println("  wayu function list")
-	fmt.println("  wayu function remove mkcd --yes")
-	fmt.println()
+	help_usage(
+		"wayu function add <name>",
+		"wayu function list",
+		"wayu function remove <name> --yes",
+	)
+	help_description(
+		fmt.tprintf(
+			"Manage custom shell functions. Functions live as individual files in %s/functions/ and are sourced when your shell starts. 'add' seeds a skeleton matching your shell and opens it in your editor; 'remove' deletes a function file (needs --yes).",
+			wayu.data,
+		),
+	)
+	if spec := find_command_spec_by_name("function"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec, {{"--yes", "-y", "Confirm remove"}})
+	}
+
+	help_examples(
+		"Examples",
+		{
+			{"", "wayu function add mkcd"},
+			{"", "wayu function list"},
+			{"", "wayu function remove mkcd --yes"},
+		},
+	)
 }

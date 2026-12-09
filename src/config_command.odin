@@ -244,6 +244,26 @@ cleanup_zshrc_blocks :: proc(blocks: [dynamic][dynamic]string, content: []byte) 
 	delete(content)
 }
 
+// " Found N potential script blocks in ~/.zshrc:" and one panel per block.
+// The lines quote the rc file: control characters are made visible.
+print_detected_script_blocks :: proc(blocks: [dynamic][dynamic]string, shown: string) {
+	fmt.printfln(
+		" Found %s in %s:",
+		count_noun(len(blocks), "potential script block", "potential script blocks"),
+		shown,
+	)
+	for block, i in blocks {
+		lines := make([]string, len(block), context.temp_allocator)
+		for line, j in block {
+			lines[j] = term_safe(line)
+		}
+
+		help_box(fmt.tprintf("Block %d", i + 1), lines)
+	}
+
+	fmt.println()
+}
+
 // Scan the shell's rc file for inline scripts that should move to extra.<ext>
 scan_zshrc_for_scripts :: proc() {
 	rc_file := config_scan_rc_file()
@@ -258,32 +278,18 @@ scan_zshrc_for_scripts :: proc() {
 		return
 	}
 
-	print_header("Detected Inline Scripts", "🔍")
-	fmt.printfln("Found %d potential script blocks in %s:", len(detected_blocks), shown)
-	fmt.println()
-
-	for block, i in detected_blocks {
-		fmt.printfln("%sBlock %d:%s", get_primary(), i + 1, RESET)
-		for line in block {
-			fmt.printfln("  %s", line)
-		}
-		fmt.println()
-	}
-
+	print_header("Detected Inline Scripts")
+	print_detected_script_blocks(detected_blocks, shown)
 	print_info("These scripts should be moved to extra.%s for better management", wayu.shell_ext)
 	fmt.println()
-	fmt.printfln(
-		"Run %swayu optimize%s to move installer lines into wayu (removes them, with a backup)",
-		get_primary(),
-		RESET,
+	help_panel(
+		"Next steps",
+		{
+			{"wayu optimize", "", "Move installer lines into wayu (removes them, with a backup)"},
+			{"wayu config extend", "", fmt.tprintf("Edit extra.%s", wayu.shell_ext)},
+			{"wayu config scan --fix", "", "Or copy them there"},
+		},
 	)
-	fmt.printfln(
-		"Run %swayu config extend%s to edit extra.%s",
-		get_primary(),
-		RESET,
-		wayu.shell_ext,
-	)
-	fmt.printfln("Or run %swayu config scan --fix%s to copy them there", get_primary(), RESET)
 }
 
 // Scan and optionally copy the shell's rc-file scripts into extra.<ext>
@@ -300,17 +306,8 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	}
 
 	// Show what would be imported
-	print_header("Detected Inline Scripts for Import", "🔍")
-	fmt.printfln("Found %d potential script blocks in %s:", len(detected_blocks), shown)
-	fmt.println()
-
-	for block, i in detected_blocks {
-		fmt.printfln("%sBlock %d:%s", get_primary(), i + 1, RESET)
-		for line in block {
-			fmt.printfln("  %s", line)
-		}
-		fmt.println()
-	}
+	print_header("Detected Inline Scripts for Import")
+	print_detected_script_blocks(detected_blocks, shown)
 
 	extra_file := fmt.aprintf("%s/extra.%s", wayu.config, wayu.shell_ext)
 	defer delete(extra_file)
@@ -323,7 +320,7 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		)
 		fmt.println()
 		fmt.printfln(
-			"Run %swayu config scan --fix --yes%s to actually migrate",
+			" Run %swayu config scan --fix --yes%s to actually migrate",
 			get_primary(),
 			RESET,
 		)
@@ -331,8 +328,8 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	}
 
 	if !force_yes {
-		fmt.printfln("This will append %d blocks to %s", len(detected_blocks), extra_file)
-		fmt.println("Pass --yes to confirm")
+		fmt.printfln(" This will append %d blocks to %s", len(detected_blocks), extra_file)
+		fmt.println(" Pass --yes to confirm")
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -415,36 +412,51 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 }
 
 print_config_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu config - Manage configuration files%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu config              Show this help")
-	fmt.printfln("  wayu config edit         Edit wayu.toml in $EDITOR, then rebuild")
-	fmt.printfln("  wayu config extend       Edit extra.<ext> (custom shell scripts)")
-	fmt.printfln("  wayu config scan         Scan the shell's rc file for inline scripts")
-	fmt.printfln("  wayu config scan --fix --yes  Copy them into extra.<ext> (--dry-run previews)")
-	fmt.println()
-	fmt.printfln("%sAVAILABLE ACTIONS:%s", get_primary(), RESET)
-	fmt.println("  edit                     Edit wayu.toml file")
-	fmt.println("  extend, e                Add/edit extra.<ext> file")
-	fmt.println("  scan, s, detect          Detect scripts in the rc file for migration")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  wayu.toml: Settings ([shell], [settings], [tools], [prompt]); PATH entries,")
-	fmt.println("             aliases and constants are managed with wayu path/alias/const")
-	fmt.println("  extra.<ext>: Shell scripts that run at end of initialization")
-	fmt.println("               Use for conda init, tool evals, custom functions, etc.")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  # Edit declarative config")
-	fmt.println("  wayu config edit")
-	fmt.println()
-	fmt.println("  # Add conda initialization script")
-	fmt.println("  wayu config extend")
-	fmt.println("  # Then paste conda init block in the editor")
-	fmt.println()
-	fmt.println("  # Detect scripts that should move to extra.<ext>")
-	fmt.println("  wayu config scan")
-	fmt.println()
+	help_usage(
+		"wayu config",
+		"wayu config edit",
+		"wayu config extend",
+		"wayu config scan",
+		"wayu config scan --fix --yes",
+	)
+	help_description(
+		"Manage configuration files. Without an action, shows this help. 'edit' edits wayu.toml in $EDITOR, then rebuilds; 'extend' edits extra.<ext> (custom shell scripts); 'scan' scans the shell's rc file for inline scripts, and with --fix --yes copies them into extra.<ext> (--dry-run previews).",
+	)
+	if spec := find_command_spec_by_name("config"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(
+			spec,
+			{
+				{"--yes", "-y", "Confirm 'config scan --fix'"},
+				{"--dry-run", "-n", "Preview 'config scan --fix'"},
+			},
+		)
+	}
+
+	help_panel(
+		"Files",
+		{
+			{
+				"wayu.toml",
+				"",
+				"Settings ([shell], [settings], [tools], [prompt]); PATH entries, aliases and constants are managed with 'wayu path', 'wayu alias' and 'wayu const'",
+			},
+			{
+				"extra.<ext>",
+				"",
+				"Shell scripts that run at end of initialization. Use for conda init, tool evals, custom functions, etc.",
+			},
+		},
+	)
+	help_examples(
+		"Examples",
+		{
+			{"Edit declarative config", "wayu config edit"},
+			{
+				"Add conda initialization script, then paste the conda init block in the editor",
+				"wayu config extend",
+			},
+			{"Detect scripts that should move to extra.<ext>", "wayu config scan"},
+		},
+	)
 }

@@ -1194,8 +1194,8 @@ optimize_file_diff :: proc(f: OptimizeFile) -> string {
 	}
 	b := strings.builder_make(context.temp_allocator)
 	shown := optimize_tilde(f.path)
-	fmt.sbprintfln(&b, "%s--- %s%s", BOLD, shown, RESET)
-	fmt.sbprintfln(&b, "%s+++ %s (optimized)%s", BOLD, shown, RESET)
+	fmt.sbprintfln(&b, "%s--- %s%s", get_bold(), shown, RESET)
+	fmt.sbprintfln(&b, "%s+++ %s (optimized)%s", get_bold(), shown, RESET)
 	CONTEXT :: 3
 	dropped_before := 0
 	i := 0
@@ -1229,7 +1229,7 @@ optimize_file_diff :: proc(f: OptimizeFile) -> string {
 		fmt.sbprintfln(
 			&b,
 			"%s@@ -%d,%d +%d,%d @@%s",
-			get_primary(),
+			get_help_accent(),
 			start + 1,
 			old_len,
 			start + 1 - dropped_before,
@@ -1759,72 +1759,103 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 		moved,
 		"" if moved == 1 else "s",
 	)
+	undo := make([dynamic]Help_Example, context.temp_allocator)
 	for f in plan.files {
-		fmt.printfln(
-			"  Undo %s: wayu backup restore %s --yes",
-			optimize_tilde(f.path),
-			optimize_backup_name(f.path),
+		append(
+			&undo,
+			Help_Example {
+				fmt.tprintf("Restore %s", optimize_tilde(f.path)),
+				fmt.tprintf("wayu backup restore %s --yes", optimize_backup_name(f.path)),
+			},
 		)
 	}
-	fmt.printfln("  (and 'wayu backup restore entries --yes' for the entries)")
+
+	append(&undo, Help_Example{"Restore the entries", "wayu backup restore entries --yes"})
+	help_examples("Undo", undo[:])
 	if optimize_plan_moves_secret(&plan) {
 		print_warning("Note: %s", OPTIMIZE_SECRET_BACKUP_NOTE)
 	}
 }
 
+// The diff of each startup file, then the moves as a table: the line, what
+// kind of entry it becomes, and the entry.
 optimize_print_plan :: proc(plan: ^OptimizePlan) {
 	for f in plan.files {
 		fmt.print(optimize_file_diff(f))
 		fmt.println()
 	}
-	print_section("Moves into wayu", "📦")
+
+	t := new_table([]string{"📦 Startup line", "Kind", "Moves into wayu as"})
+	defer table_destroy(&t)
+
+	rows := make([dynamic][]string, context.temp_allocator)
 	for f in plan.files {
 		for fd in f.findings {
 			if fd.class.kind == .KEEP {
 				continue
 			}
-			fmt.printfln(
-				"  %s:%d  %s",
-				optimize_tilde(f.path),
-				fd.first_line,
-				optimize_describe(fd.class, plan.shell),
-			)
+
+			// optimize_describe: the kind padded with spaces, then the entry.
+			desc := optimize_describe(fd.class, plan.shell)
+			kind, detail := desc, ""
+			if i := strings.index_byte(desc, ' '); i >= 0 {
+				kind, detail = desc[:i], strings.trim_left_space(desc[i:])
+			}
+
+			row := make([]string, 3, context.temp_allocator)
+			row[0] = fmt.tprintf("%s:%d", optimize_tilde(f.path), fd.first_line)
+			row[1], row[2] = kind, detail
+			append(&rows, row)
 		}
 	}
+
+	table_add_wrapped_rows(&t, rows[:], get_cli_terminal_width())
+	out := table_render(t, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
+	print_list_footer(count_noun(len(rows), "line", "lines"))
 	fmt.println()
 }
 
 print_optimize_help :: proc() {
-	fmt.println()
-	fmt.printfln(
-		"%swayu optimize - Move installer lines from your shell startup files into wayu%s",
-		BOLD,
-		RESET,
+	spec := find_command_spec_by_name("optimize")
+	help_usage("wayu optimize [--dry-run | --yes | --check]")
+	help_description("Move installer lines from your shell startup files into wayu.")
+	help_options_panel(
+		spec,
+		{
+			{"--dry-run", "-n", "Show the diff without writing (same as no option)"},
+			{"--yes", "-y", "Apply: back up and rewrite the startup files"},
+		},
 	)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.println("  wayu optimize              Show the diff and what moves into wayu")
-	fmt.println("  wayu optimize --dry-run    Same, explicitly without writing")
-	fmt.println("  wayu optimize --yes        Apply: back up and rewrite the startup files")
-	fmt.println("  wayu optimize --check      Exit 1 when lines can be optimized (no writes)")
-	fmt.println()
-	fmt.printfln(
-		"%sWHAT MOVES (lines after the one that loads wayu, outside blocks):%s",
-		get_primary(),
-		RESET,
+	help_examples(
+		"Examples",
+		{
+			{"Show the diff and what moves into wayu", "wayu optimize"},
+			{"Same, explicitly without writing", "wayu optimize --dry-run"},
+			{"Apply: back up and rewrite the startup files", "wayu optimize --yes"},
+			{"Exit 1 when lines can be optimized (no writes)", "wayu optimize --check"},
+		},
 	)
-	fmt.println("  source <(tool completion zsh), eval \"$(tool init zsh)\"   -> cached generator")
-	fmt.println("  fpath=(dir $fpath)                                       -> completion fpath")
-	fmt.println(
-		"  compinit / autoload -Uz compinit                         -> removed (wayu runs it)",
+	help_panel(
+		"What moves",
+		{
+			{`source <(tool completion zsh), eval "$(tool init zsh)"`, "", "cached generator"},
+			{"fpath=(dir $fpath)", "", "completion fpath"},
+			{"compinit / autoload -Uz compinit", "", "removed (wayu runs it)"},
+			{"export PATH=dir:$PATH, path=(dir $path)", "", "PATH entries"},
+			{"alias name=value, export NAME=value", "", "aliases, constants"},
+		},
 	)
-	fmt.println("  export PATH=dir:$PATH, path=(dir $path)                  -> PATH entries")
-	fmt.println("  alias name=value, export NAME=value                      -> aliases, constants")
-	fmt.println("  Secret-looking constants are stored encrypted. Anything else stays.")
-	fmt.println()
-	fmt.printfln("%sUNDO:%s", get_primary(), RESET)
-	fmt.println("  wayu backup restore <rc file key, e.g. .zshrc> --yes")
-	fmt.println()
+	help_notes(
+		"Notes",
+		{
+			"Only lines after the one that loads wayu, outside blocks, move. Anything else stays.",
+			"Secret-looking constants are stored encrypted.",
+		},
+	)
+	help_examples("Undo", {{"", "wayu backup restore <rc file key, e.g. .zshrc> --yes"}})
 }
 
 // ============================================================================

@@ -61,7 +61,7 @@ Run these before opening a pull request; CI runs the same set.
 ```bash
 ./build_it test                                   # unit tests (tests/unit/); leaks and bad frees fail
 ./build_it test test_wayu.test_x,test_wayu.test_y # only these unit tests
-./build_it integration                 # every integration suite (incl. golden files)
+./build_it integration                 # every integration suite
 odin build src -out:bin/lint -vet -warnings-as-errors   # the CI lint
 tests/benchmark/budget.sh                         # startup-time budget (uses bin/wayu)
 ```
@@ -78,11 +78,6 @@ your real `~/.config/wayu` and shell startup are untouched:
 ```bash
 HOME=$(mktemp -d) ./bin/wayu init
 ```
-
-Golden files for terminal components live in `tests/golden/`; each needs a line in
-`tests/golden/cases.txt`. `./build_it integration integration.golden` compares them
-all (`./build_it integration` includes it). Regenerate one with
-`./bin/wayu -c=<component> --snapshot <args>` and review the diff.
 
 Release verification also upgrades a verified published binary to the current
 candidate in temporary homes. To reproduce with a downloaded release:

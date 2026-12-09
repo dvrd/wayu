@@ -628,8 +628,9 @@ test_collect_plugin_conflicts :: proc(t: ^testing.T) {
 	)
 	testing.expectf(t, len(conflicts) == 5, "5 conflicts, got %v", conflicts[:])
 
-	lines := wayu.plugin_conflict_lines(conflicts[:], "d2")
-	testing.expectf(t, len(lines) == 4, "d2 lines %v", lines)
+	mine := wayu.plugin_conflicts_for(conflicts[:], "d2")
+	testing.expectf(t, len(mine) == 4, "d2 conflicts %v", mine)
+	testing.expect(t, has(mine, "d2", "d1", "function", "dup"), "d2 sees d1 as the other")
 }
 
 // ---------------------------------------------------------------------------

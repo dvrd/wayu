@@ -361,7 +361,7 @@ create_backup_cli :: proc(file_path: string) -> bool {
 	if !ok && file_existed {
 		// File was present but backup failed — abort to prevent data loss.
 		print_error("Failed to create backup for %s", file_path)
-		fmt.println("Aborting operation to prevent data loss.")
+		fmt.println(" Aborting operation to prevent data loss.")
 
 		return false
 	}
@@ -480,8 +480,14 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 
 	if len(backups) == 0 {
 		if wayu.dry_run {
-			print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-			fmt.printfln("  Backup: (none found — restore would fail)")
+			print_header("DRY RUN - No changes will be made")
+			value_panel(
+				"Would restore from backup",
+				{
+					{"File", "", term_safe(file_path)},
+					{"Backup", "", "(none found — restore would fail)"},
+				},
+			)
 			return true
 		}
 		print_error_simple("No backups found for: %s", file_path)
@@ -496,17 +502,20 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	chosen := backups[idx]
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.println()
-		fmt.printfln("%sWould restore from backup:%s", BRIGHT_CYAN, RESET)
-		fmt.printfln("  File:   %s", file_path)
-		fmt.printfln("  Backup: %s", chosen.backup_file)
+		print_header("DRY RUN - No changes will be made")
+		rows := make([dynamic]Help_Row, context.temp_allocator)
+		append(
+			&rows,
+			Help_Row{"File", "", term_safe(file_path)},
+			Help_Row{"Backup", "", term_safe(chosen.backup_file)},
+		)
 		if file_path == entries_file_path() &&
 		   is_regular_file_nofollow(backup_secrets_companion(chosen.backup_file)) {
-			fmt.printfln("  Also:   secrets.json (the copy taken with this backup)")
+			append(&rows, Help_Row{"Also", "", "secrets.json (the copy taken with this backup)"})
 		}
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+
+		value_panel("Would restore from backup", rows[:])
+		fmt.printfln(" %sTo apply changes, remove --dry-run flag%s", get_muted(), RESET)
 		return true
 	}
 
@@ -825,34 +834,62 @@ print_backup_list :: proc(file_path: string) {
 	}
 
 	if len(backups) == 0 {
-		print_info("No backups found for: %s", file_path)
+		if !wayu.plain_output {
+			print_info("No backups found for: %s", file_path)
+		}
 		return
 	}
 
-	file_name := get_base_name(file_path)
-	print_header(fmt.tprintf("Backups for %s", file_name))
-	fmt.println()
+	table := backup_table_new(backups)
+	defer table_destroy(&table)
 
+	backup_table_add(&table, get_base_name(file_path), backups)
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(count_noun(len(backups), "backup", "backups"))
+}
+
+// The backups table: file, its number (`backup restore FILE N`), size, time,
+// and a Note column ("pre-restore") once a backup has one.
+backup_table_new :: proc(backups: ..[]BackupInfo) -> Table {
+	note := false
+	for group in backups {
+		for b in group {
+			note = note || b.pre_restore
+		}
+	}
+
+	headers := make([dynamic]string, context.temp_allocator)
+	append(&headers, "⏪ File", "#", "Size", "Created")
+	if note {
+		append(&headers, "Note")
+	}
+
+	return new_table(headers[:])
+}
+
+// One file's backups, newest first. The file name is on its first row only,
+// except under --plain, where every row is complete.
+backup_table_add :: proc(table: ^Table, file_name: string, backups: []BackupInfo) {
 	for backup, i in backups {
-		// Format time in readable format
 		time_str := format_backup_time(backup.timestamp)
 		defer delete(time_str)
 
-		// Format size
-		size_kb := f32(backup.size) / 1024.0
-
-		fmt.printf("  %s%s%d.%s ", MUTED, BOLD, i + 1, RESET)
-		backup_name := get_base_name(backup.backup_file)
-		fmt.printf("%s%s%s ", PRIMARY, backup_name, RESET)
-		fmt.printf("%s(%.1f KB)%s", MUTED, size_kb, RESET)
-		if backup.pre_restore {
-			fmt.printf(" %s[pre-restore]%s", MUTED, RESET)
+		row := make([dynamic]string, context.temp_allocator)
+		append(
+			&row,
+			file_name if i == 0 || wayu.plain_output else "",
+			fmt.tprintf("%d", i + 1),
+			fmt.tprintf("%.1f KB", f32(backup.size) / 1024.0),
+			strings.clone(time_str, context.temp_allocator),
+		)
+		if len(table.headers) == 5 {
+			append(&row, "pre-restore" if backup.pre_restore else "")
 		}
-		fmt.println()
-		fmt.printf("     %s%s%s\n", MUTED, time_str, RESET)
-	}
 
-	fmt.printfln("\n%sTotal:%s %d backup(s)", BRIGHT_CYAN, RESET, len(backups))
+		table_add_row(table, row[:])
+	}
 }
 
 // Helper functions for file path manipulation
@@ -900,10 +937,16 @@ handle_backup_command :: proc(action: Action, args: []string) {
 	case .RESTORE:
 		if len(args) == 0 || len(args) > 2 {
 			print_error_simple("Usage: wayu backup restore <config-type> [N|backup-file]")
-			fmt.println("Example: wayu backup restore path        # newest backup")
-			fmt.println("         wayu backup restore path 3      # #3 in 'wayu backup list'")
+			help_examples(
+				"Examples",
+				{
+					{"Newest backup", "wayu backup restore path"},
+					{"Backup #3 from 'wayu backup list'", "wayu backup restore path 3"},
+				},
+			)
 			wayu_exit(EXIT_USAGE)
 		}
+
 		restore_config_backup(args[0], args[1] if len(args) == 2 else "")
 	case .REMOVE:
 		if len(args) == 0 {
@@ -912,8 +955,8 @@ handle_backup_command :: proc(action: Action, args: []string) {
 			cleanup_config_backups(args[0])
 		}
 	case .GET:
-		fmt.eprintln("ERROR: get action not supported for backup command")
-		fmt.println("The get action only applies to plugins")
+		print_error_simple("get action not supported for backup command")
+		fmt.println(" The get action only applies to plugins")
 		wayu_exit(EXIT_USAGE)
 	case .HELP:
 		print_backup_help()
@@ -923,15 +966,15 @@ handle_backup_command :: proc(action: Action, args: []string) {
 		wayu_exit(EXIT_USAGE)
 	case .ADD:
 		print_error_simple("Backups are created automatically when modifying files")
-		fmt.println("Use 'wayu backup list' to see existing backups")
+		fmt.println(" Use 'wayu backup list' to see existing backups")
 		wayu_exit(EXIT_USAGE)
 	case .CLEAN:
-		fmt.eprintln("ERROR: clean action not supported for backup command")
-		fmt.println("The clean action only applies to path entries")
+		print_error_simple("clean action not supported for backup command")
+		fmt.println(" The clean action only applies to path entries")
 		wayu_exit(EXIT_USAGE)
 	case .DEDUP:
-		fmt.eprintln("ERROR: dedup action not supported for backup command")
-		fmt.println("The dedup action only applies to path entries")
+		print_error_simple("dedup action not supported for backup command")
+		fmt.println(" The dedup action only applies to path entries")
 		wayu_exit(EXIT_USAGE)
 	}
 }
@@ -1041,57 +1084,64 @@ list_all_backups :: proc() {
 	keys := backup_list_groups()
 	defer delete_backup_keys(keys)
 
-	print_header("All Configuration Backups")
-	fmt.println()
+	groups := make([dynamic][]BackupInfo, context.temp_allocator)
+	names := make([dynamic]string, context.temp_allocator)
+	defer for g in groups {
+		free_backup_infos(g)
+	}
 
-	total_backups := 0
 	other_files := false
+	total_backups := 0
 	for key in keys {
-		file_name := backup_key_display(key, context.temp_allocator)
 		backups := list_backups_for_key(key, key)
-		defer free_backup_infos(backups)
 		if len(backups) == 0 {
+			free_backup_infos(backups)
 			continue
 		}
+
 		if key != WAYU_TOML && key != ENTRIES_FILE {
 			other_files = true
 		}
 
-		fmt.printfln("%s%s%s (%d backup(s)):", BRIGHT_CYAN, file_name, RESET, len(backups))
-		for backup, i in backups {
-			time_str := format_backup_time(backup.timestamp)
-			defer delete(time_str)
-			size_kb := f32(backup.size) / 1024.0
-
-			fmt.printf("  %s%d.%s ", MUTED, i + 1, RESET)
-			fmt.printf("%s(%.1f KB)%s ", MUTED, size_kb, RESET)
-			fmt.printf(
-				"%s%s%s%s\n",
-				MUTED,
-				time_str,
-				" [pre-restore]" if backup.pre_restore else "",
-				RESET,
-			)
-		}
-		fmt.println()
+		append(&groups, backups)
+		append(&names, backup_key_display(key, context.temp_allocator))
 		total_backups += len(backups)
 	}
 
 	if total_backups == 0 {
-		print_info("No backups found")
-		fmt.println("Backups are created automatically when you modify configuration files.")
-	} else {
-		fmt.printfln("%sTotal:%s %d backup(s) across all files", BRIGHT_CYAN, RESET, total_backups)
-		if other_files {
-			// `backup restore` takes wayu.toml, entries.json and the shell
-			// startup files (by the name shown above); the others are plain copies.
-			fmt.printfln(
-				"%sShell startup files: 'wayu backup restore <name above>'. Other files: copy a backup back by hand from %s/backup (see 'wayu backup list --json' for paths)%s",
-				MUTED,
-				wayu.data,
-				RESET,
-			)
+		if !wayu.plain_output {
+			print_info("No backups found")
+			fmt.println("Backups are created automatically when you modify configuration files.")
 		}
+		return
+	}
+
+	table := backup_table_new(..groups[:])
+	defer table_destroy(&table)
+
+	for g, i in groups {
+		backup_table_add(&table, names[i], g)
+	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		fmt.tprintf(
+			"%s in %s",
+			count_noun(total_backups, "backup", "backups"),
+			count_noun(len(groups), "file", "files"),
+		),
+	)
+	if other_files {
+		// `backup restore` takes wayu.toml, entries.json and the shell
+		// startup files (by the name shown above); the others are plain copies.
+		print_list_footer(
+			fmt.tprintf(
+				"Shell startup files: 'wayu backup restore <name above>'. Other files: copy a backup back by hand from %s/backup (see 'wayu backup list --json' for paths)",
+				wayu.data,
+			),
+		)
 	}
 }
 
@@ -1101,7 +1151,7 @@ list_backups_for_config :: proc(config_type: string) {
 	if config_file == "" {
 		print_error_simple("Unknown config type: %s", config_type)
 		fmt.println(
-			"Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
+			" Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1116,7 +1166,7 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	if config_file == "" {
 		print_error_simple("Unknown config type: %s", config_type)
 		fmt.println(
-			"Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
+			" Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1149,7 +1199,7 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	}
 
 	if wayu.dry_run {
-		fmt.printfln("%sNote:%s %s", BRIGHT_YELLOW, RESET, shared_note)
+		print_backup_note(shared_note)
 		restore_from_backup(config_file, selector)
 		return
 	}
@@ -1157,24 +1207,28 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.println(shared_note)
+		name := get_base_name(config_file)
 		if idx >= 0 {
-			fmt.printfln(
-				"Would restore %s from: %s",
-				get_base_name(config_file),
-				backups[idx].backup_file,
+			value_panel(
+				"Restore",
+				{
+					{"File", "", term_safe(name)},
+					{"Backup", "", term_safe(backups[idx].backup_file)},
+					{"Before", "", fmt.tprintf("the current %s will be backed up first", name)},
+				},
 			)
-			fmt.printfln("The current %s will be backed up first.", get_base_name(config_file))
 		} else {
-			fmt.printfln("No backups found for %s.", get_base_name(config_file))
+			value_panel("Restore", {{"File", "", term_safe(name)}, {"Backup", "", "none found"}})
 		}
+
+		print_backup_note(shared_note)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
+		command := fmt.tprintf("wayu backup restore %s --yes", config_type)
 		if len(selector) > 0 {
-			fmt.printfln("  wayu backup restore %s %s --yes", config_type, selector)
-		} else {
-			fmt.printfln("  wayu backup restore %s --yes", config_type)
+			command = fmt.tprintf("wayu backup restore %s %s --yes", config_type, selector)
 		}
+
+		help_examples("Confirm", {{"Add --yes to proceed", command}})
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1185,10 +1239,44 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
 
-	fmt.printfln("%sNote:%s %s", BRIGHT_YELLOW, RESET, shared_note)
+	print_backup_note(shared_note)
 	if !restore_from_backup(config_file, selector) {
 		wayu_exit(EXIT_IOERR)
 	}
+}
+
+// " Note: entries.json holds …" above a restore.
+@(private = "file")
+print_backup_note :: proc(note: string) {
+	fmt.printfln(" %sNote:%s %s", get_help_accent(), RESET, note)
+}
+
+// The old backups `backup rm FILE` would remove, as a table: backup file,
+// its number in 'wayu backup list FILE' (`first` for the first one), and
+// when it was taken.
+@(private = "file")
+print_old_backups :: proc(backups: []BackupInfo, first: int) {
+	table := new_table([]string{"⏪ Backup", "#", "Created"})
+	defer table_destroy(&table)
+
+	for backup, i in backups {
+		time_str := format_backup_time(backup.timestamp)
+		defer delete(time_str)
+
+		table_add_row(
+			&table,
+			[]string {
+				get_base_name(backup.backup_file),
+				fmt.tprintf("%d", first + i),
+				strings.clone(time_str, context.temp_allocator),
+			},
+		)
+	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+
+	fmt.print(output)
 }
 
 // Clean up old backups for all config files
@@ -1212,28 +1300,43 @@ cleanup_all_old_backups :: proc() {
 		return
 	}
 
-	print_excess :: proc(keys: []string, excess: []int, bullet: string) {
+	// One row per file with old backups: the file and how many go.
+	print_excess :: proc(keys: []string, excess: []int, total: int) {
+		table := new_table([]string{"⏪ File", "Old backups"})
+		defer table_destroy(&table)
+
 		for key, i in keys {
 			if excess[i] == 0 {
 				continue
 			}
-			fmt.printfln(
-				"  %s%s: %d backup(s)",
-				bullet,
-				backup_key_display(key, context.temp_allocator),
-				excess[i],
+
+			table_add_row(
+				&table,
+				[]string {
+					backup_key_display(key, context.temp_allocator),
+					fmt.tprintf("%d", excess[i]),
+				},
 			)
 		}
+
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+
+		fmt.print(output)
+		print_list_footer(
+			count_noun(total, "old backup", "old backups"),
+			fmt.tprintf("the newest %d of each file are kept", BACKUP_KEEP_COUNT),
+		)
 	}
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d old backup(s):", total_to_remove)
-		print_excess(keys, excess, "")
+		print_excess(keys, excess, total_to_remove)
 		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		fmt.printfln(" %sTo apply changes, remove --dry-run flag%s", get_muted(), RESET)
 		return
 	}
 
@@ -1241,11 +1344,10 @@ cleanup_all_old_backups :: proc() {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.printfln("Found %d old backup(s) to remove:", total_to_remove)
-		print_excess(keys, excess, "- ")
+		fmt.printfln(" Found %d old backup(s) to remove:", total_to_remove)
+		print_excess(keys, excess, total_to_remove)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
-		fmt.printfln("  wayu backup rm --yes")
+		help_examples("Confirm", {{"Add --yes to proceed", "wayu backup rm --yes"}})
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1268,7 +1370,7 @@ cleanup_config_backups :: proc(config_type: string) {
 	if config_file == "" {
 		print_error_simple("Unknown config type: %s", config_type)
 		fmt.println(
-			"Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
+			" Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1293,15 +1395,12 @@ cleanup_config_backups :: proc(config_type: string) {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d old backup(s) for %s:", to_remove, config_type)
-		for i in 5 ..< len(backups) {
-			backup_name := get_base_name(backups[i].backup_file)
-			fmt.printfln("  - %s", backup_name)
-		}
+		print_old_backups(backups[5:], 6)
 		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		fmt.printfln(" %sTo apply changes, remove --dry-run flag%s", get_muted(), RESET)
 		return
 	}
 
@@ -1309,14 +1408,13 @@ cleanup_config_backups :: proc(config_type: string) {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.printfln("Found %d old backup(s) to remove for %s:", to_remove, config_type)
-		for i in 5 ..< len(backups) {
-			backup_name := get_base_name(backups[i].backup_file)
-			fmt.printfln("  - %s", backup_name)
-		}
+		fmt.printfln(" Found %d old backup(s) to remove for %s:", to_remove, config_type)
+		print_old_backups(backups[5:], 6)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
-		fmt.printfln("  wayu backup rm %s --yes", config_type)
+		help_examples(
+			"Confirm",
+			{{"Add --yes to proceed", fmt.tprintf("wayu backup rm %s --yes", config_type)}},
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1326,6 +1424,31 @@ cleanup_config_backups :: proc(config_type: string) {
 	} else {
 		print_info("No old backups to clean up for %s", config_type)
 	}
+}
+
+// A panel of label/value rows (plugin info, a restore preview). Unlike
+// help_panel the values are never wrapped: a path or URL wider than the
+// panel stays whole on its line, so it can be copied. Values must already be
+// terminal-safe.
+value_panel :: proc(title: string, rows: []Help_Row) {
+	label_w := 0
+	for row in rows {
+		label_w = max(label_w, visual_width(row.name))
+	}
+
+	lines := make([]string, len(rows), context.temp_allocator)
+	for row, i in rows {
+		lines[i] = fmt.tprintf(
+			"%s%s%s%s%s",
+			get_primary(),
+			row.name,
+			RESET,
+			strings.repeat(" ", label_w - visual_width(row.name) + 2, context.temp_allocator),
+			row.desc,
+		)
+	}
+
+	help_box(title, lines)
 }
 
 // Get config file path for backup operations
@@ -1366,70 +1489,48 @@ startup_file_for_backup_name :: proc(name: string) -> string {
 
 // Help for backup command
 print_backup_help :: proc() {
-	// Title
-	fmt.printf(
-		"\n%s%swayu backup - Manage configuration backups%s\n\n",
-		BOLD,
-		get_primary(),
-		RESET,
+	help_usage(
+		"wayu backup list [config-type]",
+		"wayu backup restore <config-type> [N|file] --yes",
+		"wayu backup remove [config-type]",
+		"wayu backup help",
 	)
+	help_description(
+		"Manage configuration backups. 'restore' restores the newest backup, or #N / a file from 'wayu backup list'; 'remove' cleans up old backups.",
+	)
+	if spec := find_command_spec_by_name("backup"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec, {{"--yes", "-y", "Confirm restore and remove"}})
+	}
 
-	// Usage section
-	fmt.printf("%s%sUSAGE:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  wayu backup list [config-type]     List all backups (or for specific config)")
-	fmt.println("  wayu backup restore <config-type> [N|file] --yes")
-	fmt.println("                                     Restore the newest backup, or #N /")
-	fmt.println("                                     a file from 'wayu backup list'")
-	fmt.println("  wayu backup remove [config-type]   Clean up old backups (alias: rm)")
-	fmt.println("  wayu backup help                   Show this help")
-
-	// Config types section
-	fmt.printf("\n%s%sCONFIG TYPES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  toml       wayu.toml")
-	fmt.println("  entries    entries.json (path, alias and constants are the same file —")
-	fmt.println("             a restore reverts all PATH entries, aliases and constants)")
-
-	// Examples section
-	fmt.printf("\n%s%sEXAMPLES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf("  %s# List all backups%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup list%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# List path backups only%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup list path%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Restore path configuration from backup%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup restore path --yes%s\n", get_muted(), RESET)
-	fmt.printf(
-		"  %swayu backup restore path 3 --yes   # #3 from 'wayu backup list'%s\n",
-		get_muted(),
-		RESET,
+	help_panel(
+		"Config types",
+		{
+			{"toml", "", "wayu.toml"},
+			{
+				"entries",
+				"",
+				"entries.json (path, alias and constants are the same file: a restore reverts all PATH entries, aliases and constants)",
+			},
+		},
 	)
-	fmt.println()
-	fmt.printf("  %s# Clean up old backups%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup rm%s\n", get_muted(), RESET)
-
-	// Notes section
-	fmt.printf("\n%s%sNOTES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf(
-		"  %s• Backups are created automatically before modifications%s\n",
-		get_muted(),
-		RESET,
+	help_examples(
+		"Examples",
+		{
+			{"List all backups", "wayu backup list"},
+			{"List path backups only", "wayu backup list path"},
+			{"Restore path configuration from backup", "wayu backup restore path --yes"},
+			{"Restore #3 from 'wayu backup list'", "wayu backup restore path 3 --yes"},
+			{"Clean up old backups", "wayu backup rm"},
+		},
 	)
-	fmt.printf(
-		"  %s• Only the last 5 backups are kept per file; one backup per command%s\n",
-		get_muted(),
-		RESET,
+	help_notes(
+		"Notes",
+		{
+			"Backups are created automatically before modifications",
+			"Only the last 5 backups are kept per file; one backup per command",
+			fmt.tprintf("Backup files are stored in %s/backup/", wayu.data),
+			"Restore backs up the current file first ([pre-restore]); without N it uses the newest backup that is not a [pre-restore] one",
+		},
 	)
-	fmt.printf("  %s• Backup files are stored in %s/backup/%s\n", get_muted(), wayu.data, RESET)
-	fmt.printf(
-		"  %s• Restore backs up the current file first ([pre-restore]); without N it%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.printf(
-		"  %s  uses the newest backup that is not a [pre-restore] one%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.println()
 }

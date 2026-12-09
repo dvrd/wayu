@@ -65,7 +65,7 @@ path_entries :: proc(t: ^testing.T) {
 		code == 65 && strings.contains(out, "Not a directory") && path_rows(t, cli, file) == 0,
 	)
 	out = checked_cli(t, cli, "path", "help")
-	testing.expect(t, strings.contains(out, "EXAMPLES") && strings.contains(out, "wayu path"))
+	testing.expect(t, strings.contains(out, "Examples") && strings.contains(out, "wayu path"))
 }
 
 @(test)

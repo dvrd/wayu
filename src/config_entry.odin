@@ -231,43 +231,39 @@ exit_with_entry_error :: proc(err: string) -> ! {
 // Print usage and an example for an entry command
 print_cli_usage_error :: proc(spec: ^ConfigEntrySpec, action: string) {
 	print_error("Missing required arguments for '%s %s'", spec.cli_name, action)
-	fmt.println()
 
-	// Show usage based on action
+	usage, example: string
 	switch action {
 	case "add":
 		if spec.fields_count == 1 {
-			fmt.printfln("Usage: wayu %s add <%s>", spec.cli_name, spec.field_labels[0])
-			fmt.println()
-			fmt.printfln("Example:")
-			fmt.printfln("  wayu %s add %s", spec.cli_name, spec.field_placeholders[0])
+			usage = fmt.tprintf("wayu %s add <%s>", spec.cli_name, spec.field_labels[0])
+			example = fmt.tprintf("wayu %s add %s", spec.cli_name, spec.field_placeholders[0])
 		} else {
-			fmt.printfln(
-				"Usage: wayu %s add <%s> <%s>",
+			usage = fmt.tprintf(
+				"wayu %s add <%s> <%s>",
 				spec.cli_name,
 				spec.field_labels[0],
 				spec.field_labels[1],
 			)
-			fmt.println()
-			fmt.printfln("Example:")
-			fmt.printfln(
-				"  wayu %s add %s %s",
+			example = fmt.tprintf(
+				"wayu %s add %s %s",
 				spec.cli_name,
 				spec.field_placeholders[0],
 				spec.field_placeholders[1],
 			)
 		}
 	case "remove":
-		fmt.printfln("Usage: wayu %s rm <%s>", spec.cli_name, spec.field_labels[0])
-		fmt.println()
-		fmt.printfln("Example:")
-		fmt.printfln("  wayu %s rm %s", spec.cli_name, spec.field_placeholders[0])
+		usage = fmt.tprintf("wayu %s rm <%s>", spec.cli_name, spec.field_labels[0])
+		example = fmt.tprintf("wayu %s rm %s", spec.cli_name, spec.field_placeholders[0])
 	case "get":
-		fmt.printfln("Usage: wayu %s get <%s>", spec.cli_name, spec.field_labels[0])
-		fmt.println()
-		fmt.printfln("Example:")
-		fmt.printfln("  wayu %s get %s", spec.cli_name, spec.field_placeholders[0])
+		usage = fmt.tprintf("wayu %s get <%s>", spec.cli_name, spec.field_labels[0])
+		example = fmt.tprintf("wayu %s get %s", spec.cli_name, spec.field_placeholders[0])
+	case:
+		return
 	}
+
+	help_usage(usage)
+	help_examples("Example", []Help_Example{{"", example}})
 }
 
 // Actions the path/alias/const handlers leave to the shared code: HELP,
@@ -437,140 +433,98 @@ cleanup_entries :: proc(entries: ^[]ConfigEntry) {
 
 // Generic help printer
 print_config_help :: proc(spec: ^ConfigEntrySpec) {
-	// Title
-	plural := spec.display_name
-	if strings.has_suffix(plural, "s") {
-		plural = fmt.aprintf("%ses", plural)
-	} else {
-		plural = fmt.aprintf("%ss", plural)
-	}
-	defer delete(plural)
-	title := fmt.aprintf(
-		"\n%s%swayu %s - Manage %s%s\n\n",
-		BOLD,
-		get_primary(),
-		spec.cli_name,
-		plural,
-		RESET,
-	)
-	defer delete(title)
-	fmt.print(title)
-
-	// Usage section
-	fmt.printf("%s%sUSAGE:%s\n", BOLD, get_secondary(), RESET)
-
-	// Every line is a complete command: the CLI never prompts, so an action
-	// without its arguments is a usage error (exit 64).
 	label := strings.to_lower(spec.display_name, context.temp_allocator)
+	command := find_command_spec_by_name(spec.cli_name)
+	// Every form is a complete command: the CLI never prompts, so an action
+	// without its arguments is a usage error (exit 64).
+	forms := make([dynamic]string, context.temp_allocator)
 	if spec.fields_count == 1 {
-		fmt.printfln("  wayu %s add [<name>=]<%s>", spec.cli_name, label)
+		append(&forms, fmt.tprintf("wayu %s add [<name>=]<%s>", spec.cli_name, label))
 	} else {
-		fmt.printfln("  wayu %s add <%s> <value>", spec.cli_name, label)
+		append(&forms, fmt.tprintf("wayu %s add <%s> <value>", spec.cli_name, label))
 	}
 
-	fmt.printfln("  wayu %s rm <%s>", spec.cli_name, label)
-	fmt.printfln("  wayu %s get <%s>", spec.cli_name, label)
-	fmt.printfln("  wayu %s list", spec.cli_name)
-	if spec.type == .CONSTANT {
-		fmt.printfln(
-			"  wayu %s list --reveal    %s# show secret-looking values unmasked%s",
-			spec.cli_name,
-			get_muted(),
-			RESET,
-		)
-	}
-
+	append(&forms, fmt.tprintf("wayu %s rm <%s>", spec.cli_name, label))
+	append(&forms, fmt.tprintf("wayu %s get <%s>", spec.cli_name, label))
+	append(&forms, fmt.tprintf("wayu %s list", spec.cli_name))
 	if spec.has_clean {
-		fmt.printfln("  wayu %s clean", spec.cli_name)
+		append(&forms, fmt.tprintf("wayu %s clean", spec.cli_name))
 	}
+
 	if spec.has_dedup {
-		fmt.printfln("  wayu %s dedup", spec.cli_name)
+		append(&forms, fmt.tprintf("wayu %s dedup", spec.cli_name))
 	}
 
-	fmt.printfln("  wayu %s help", spec.cli_name)
+	help_usage(..forms[:])
+	if command != nil {
+		help_description(fmt.tprintf("%s.", command.desc))
+		help_actions_panel(command)
+		extra: []Help_Row
+		if spec.type == .CONSTANT {
+			extra = {{"--reveal", "", "list: show secret-looking values unmasked"}}
+		}
 
-	// Examples section - specific to each type
-	fmt.println()
-	fmt.printf("%s%sEXAMPLES:%s\n", BOLD, get_secondary(), RESET)
+		help_options_panel(command, extra)
+	}
 
 	switch spec.type {
 	case .PATH:
-		// PATH-specific examples
-		fmt.printfln("  %s# Add a directory to PATH%s", get_muted(), RESET)
-		fmt.printfln("  wayu path add /usr/local/bin")
-		fmt.printfln("  wayu path add $HOME/go/bin")
-		fmt.println()
-		fmt.printfln("  %s# List all PATH entries%s", get_muted(), RESET)
-		fmt.printfln("  wayu path list")
-		fmt.println()
-		fmt.printfln("  %s# Remove a PATH entry%s", get_muted(), RESET)
-		fmt.printfln("  wayu path rm /usr/local/bin")
-		fmt.println()
-		fmt.printfln("  %s# Clean non-existent directories%s", get_muted(), RESET)
-		fmt.printfln("  wayu path clean --yes")
-		fmt.println()
-		fmt.printfln("  %s# Remove duplicates%s", get_muted(), RESET)
-		fmt.printfln("  wayu path dedup --yes")
+		help_examples(
+			"Examples",
+			{
+				{"Add a directory to PATH", "wayu path add /usr/local/bin"},
+				{"", "wayu path add $HOME/go/bin"},
+				{"List all PATH entries", "wayu path list"},
+				{"Remove a PATH entry", "wayu path rm /usr/local/bin"},
+				{"Clean non-existent directories", "wayu path clean --yes"},
+				{"Remove duplicates", "wayu path dedup --yes"},
+			},
+		)
 
 	case .ALIAS:
-		// ALIAS-specific examples
-		fmt.printfln("  %s# Create a simple alias%s", get_muted(), RESET)
-		fmt.printfln("  wayu alias add ll 'ls -lah'")
-		fmt.printfln("  wayu alias add gcm 'git commit -m'")
-		fmt.println()
-		fmt.printfln("  %s# Create an alias with arguments%s", get_muted(), RESET)
-		fmt.printfln("  wayu alias add gp 'git push'")
-		fmt.printfln("  wayu alias add gs 'git status'")
-		fmt.println()
-		fmt.printfln("  %s# List all aliases%s", get_muted(), RESET)
-		fmt.printfln("  wayu alias list")
-		fmt.println()
-		fmt.printfln("  %s# Remove an alias%s", get_muted(), RESET)
-		fmt.printfln("  wayu alias rm ll")
-		fmt.println()
-		fmt.printfln("  %s# Print an alias's command (exact name)%s", get_muted(), RESET)
-		fmt.printfln("  wayu alias get gs")
+		help_examples(
+			"Examples",
+			{
+				{"Create an alias; quote a command with spaces", "wayu alias add ll 'ls -lah'"},
+				{"", "wayu alias add gcm 'git commit -m'"},
+				{
+					"Keep an alias out of the native shell",
+					"wayu alias add reload 'source ~/.zshrc' --host-only",
+				},
+				{"List all aliases", "wayu alias list"},
+				{"Remove an alias", "wayu alias rm ll"},
+				{"Print an alias's command (exact name)", "wayu alias get gs"},
+			},
+		)
 
 	case .CONSTANT:
-		// CONSTANT-specific examples
-		fmt.printfln("  %s# Add an environment variable%s", get_muted(), RESET)
-		fmt.printfln("  wayu const add API_KEY 'sk-abc123'")
-		fmt.printfln("  wayu const add EDITOR vim")
-		fmt.println()
-		fmt.printfln("  %s# Add a variable with spaces (use quotes)%s", get_muted(), RESET)
-		fmt.printfln("  wayu const add GREETING 'Hello World'")
-		fmt.println()
-		fmt.printfln(
-			"  %s# List all constants (secret-looking values shown as ********)%s",
-			get_muted(),
-			RESET,
+		help_examples(
+			"Examples",
+			{
+				{"Add an environment variable", "wayu const add EDITOR vim"},
+				{"Add a value with spaces (quote it)", "wayu const add GREETING 'Hello World'"},
+				{
+					"Store a secret encrypted; omit the value to be prompted",
+					"wayu const add API_KEY --secret",
+				},
+				{
+					"List all constants (secret-looking values shown as ********)",
+					"wayu const list",
+				},
+				{"", "wayu const list --full --reveal"},
+				{"Get a variable value", "wayu const get EDITOR"},
+				{"Remove a constant", "wayu const rm EDITOR"},
+			},
 		)
-		fmt.printfln("  wayu const list")
-		fmt.printfln("  wayu const list --full --reveal")
-		fmt.println()
-		fmt.printfln("  %s# Get a variable value%s", get_muted(), RESET)
-		fmt.printfln("  wayu const get API_KEY")
-		fmt.printfln("  wayu const get FIREWORKS_AI_API_KEY")
-		fmt.println()
-		fmt.printfln("  %s# Remove a constant%s", get_muted(), RESET)
-		fmt.printfln("  wayu const rm API_KEY")
 	}
 
-	// Tips section
-	fmt.println()
-	fmt.printf("%s%sTIPS:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printfln(
-		"  %s• get is exact; 'wayu search' matches partial names and acronyms%s",
-		get_muted(),
-		RESET,
+	help_notes(
+		"Tips",
+		{
+			"get is exact; 'wayu search' matches partial names and acronyms",
+			"Destructive operations need --yes",
+		},
 	)
-	fmt.printfln(
-		"  %s• Add --yes to skip confirmation on destructive operations%s",
-		get_muted(),
-		RESET,
-	)
-
-	fmt.println()
 }
 // Basenames that almost never carry meaning on their own. When we see one,
 // we prefix with the parent directory to keep keys self-describing.

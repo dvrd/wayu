@@ -6,6 +6,94 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- The developer component modes are gone: `wayu -c=<component>`,
+  `--snapshot` and `--test` rendered the old dashboard's widgets for golden
+  file tests and have no use since the dashboard was removed. `-c=...` is now
+  an unknown command and `--snapshot` / `--test` unknown options (exit `64`),
+  and the global help no longer lists them. `wayu -c COMMAND` (the native
+  shell) is unchanged.
+- Help screens (`wayu --help`, `wayu <command> --help`) have a new layout:
+  a `Usage:` line, a short description, then titled boxed panels (Actions,
+  Options, Examples, ...). Names are in wayu's primary color, short forms
+  and aliases in yellow, the frame in gray. The old `USAGE:`/`EXAMPLES:`
+  headings are gone; a script that parses help text needs updating. The
+  information is the same, and `--no-color`/`NO_COLOR` still drop the
+  colors (the frames stay).
+- `wayu help` is shorter: the examples and the exit code table moved to
+  `wayu help examples` and `wayu help codes`, and the "Command options"
+  panel is gone (each command's help lists its flags). A "More help" panel
+  at the end points to them. `wayu help <other word>` exits `64`.
+- A command's help (`wayu <command> help`) leaves its examples out and shows a
+  line naming `wayu <command> help examples`, which prints only
+  the examples. `wayu warp help` has the panel layout too.
+
+- List views share the help screens' look. `path`, `alias`, `const`,
+  `secrets`, `plugin`, `backup`, `script`, `function`, `completions`,
+  `template` and `hooks` lists, `secrets recipient list`, `plugin search`
+  and `search` print one table: gray rounded frame, yellow headers, names in
+  the primary color. The title line above the table is gone (the icon is in
+  the first column's header), and the counts and hints moved to a line under
+  it. `script list`, `backup list`, `function list`, `completions list`,
+  `template list`, `secrets list`, `secrets recipient list` and `search`
+  were plain lines before; `plugin list` shows `✓ enabled` / `○ disabled`
+  and the full URL. A script that read `secrets list` (or any of these) as
+  text should use the new `--plain` flag: the rows only, tab-separated when
+  piped (aligned on a terminal), no frame, colors or counts (see docs/cli.md, "Plain output"). `--json` is
+  unchanged. Screen titles (doctor, init, build, dry-run previews, ...) are
+  drawn as a gray rule (`── Title ───`) instead of a colored line with an
+  icon.
+
+- Plugin, backup and multi-machine secrets screens use the same design.
+  `plugin check` and `plugin update` print one table (plugin, status,
+  details) instead of a "Checking …"/"Updating …" line per plugin; git's
+  output for a failed update still goes to stderr, under the table. Plugin
+  conflicts (`plugin list`, and the warning after `plugin add`/`enable`) are
+  a table (plugin, kind, name, also defined by) instead of
+  `cfa: function dup (also defined by cfb)` lines. `plugin get` and the
+  `plugin add` summary show the plugin in a panel (`Name  git` instead of
+  `Name: git`); `plugin restore --dry-run` lists the plugins in a table. The
+  `backup rm` previews list the old backups in a table, and the `backup
+  restore` preview and confirmation show the file and backup in a panel.
+  Confirmations name the command to rerun in a "Confirm" panel, and the
+  notes after `secrets recipient add`/`rm` and `secrets adopt` are panels.
+  `data key fingerprint: …`, exit codes and `--json` are unchanged.
+
+- `init`, `build`, `export`, `template apply`, `completions
+  generate|add|rm`, `script import|new|edit|rm|build`, `function add|rm`
+  and `path add|rm|clean|dedup` print in the same design. `init` lists the
+  directories and config files in one table (path, kind, `created` /
+  `exists`) with the counts under it, instead of a `✓ Created …` line per
+  item and `Created N config file(s)`. The files a build writes are a table
+  instead of `# Init files generated:` comment lines. `template apply`
+  lists every entry in a table (entry, kind, value, `added` / `would add` /
+  `kept (why)`) instead of `Adding …` / `Keeping …` lines. `script import`
+  shows its results as a table (file, result, detail; `Imported N, skipped
+  M` under it), `path clean`/`dedup` show the entries to remove as a table
+  of key and directory, and the "add this line to your rc file" and other
+  next steps are a `Next steps` panel. The dry-run previews of `init`,
+  `path`, `script`, `function` and `completions` end with a muted
+  `To apply changes, remove --dry-run flag`. Paths in the tables are
+  shortened to `~/…`. Output that is eval'd or parsed (`export --eval`,
+  `completions zsh|bash|fish`, `get`, `--json`, `--plain`) is unchanged, as
+  are exit codes and which lines go to stderr.
+
+- `doctor`, `build profile`, `optimize` and `config scan` print in the same
+  design. `doctor` shows its checks in one table (check, status, details)
+  with the counts under it, instead of two lines per check and a "Summary"
+  section; `doctor --fix` prints that table before and after the fixes.
+  `build profile` shows the scenarios and the phase breakdown as tables, and
+  `optimize` the lines that move into wayu. `config scan` shows each block
+  in a panel. `optimize --check`, `--json`, exit codes and which lines go to
+  stderr are unchanged.
+
+- In the native shell, `alias` now runs `wayu alias`: `alias` lists the
+  managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`
+  change them, and `type alias` reports it as a builtin. Before, `alias` ran
+  macOS's `/usr/bin/alias` (or another `alias` on `PATH`), which printed
+  nothing. zsh, bash and fish keep their own `alias`.
+
 ## 11.0.0
 
 - On macOS, a native login shell (`wayu -l`, or `wayu` as your login shell)
