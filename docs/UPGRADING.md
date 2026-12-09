@@ -6,6 +6,15 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- On macOS, a native login shell (`wayu -l`, or `wayu` as your login shell)
+  adds the directories in `/etc/paths` and `/etc/paths.d` to `PATH`, as zsh
+  and bash logins do through `path_helper`. Before, a terminal that started
+  `wayu` as the login shell had only `/usr/bin:/bin:/usr/sbin:/sbin` plus
+  wayu's own PATH entries, so `/usr/local/bin` (where `./build_it install`
+  puts wayu) was missing. Non-login sessions keep the `PATH` they inherit.
+
 ## 10.0.0
 
 - `./build_it install` now installs to `/usr/local/bin` by default instead of

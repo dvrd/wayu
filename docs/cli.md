@@ -846,7 +846,10 @@ Set `[settings] capture_bytes` in `wayu.toml` to cap each substitution, includin
 Use `type name`, `where name`, or `command -v name` to look up a command.
 
 Login sessions read `login.wayu` from the Wayu config directory before interactive
-`config.wayu`. Start one with `wayu -l`, `wayu --login`, or `wayu -lc 'echo hello'`. Arguments after the command string set `$0`, `$1`, and the remaining positional parameters.
+`config.wayu`. On macOS a login session first builds `PATH` the way `path_helper`
+does for zsh and bash logins: the directories in `/etc/paths`, then those in
+each file of `/etc/paths.d` in name order, then the inherited `PATH`, each once.
+Wayu's PATH entries go in front of that list. Start one with `wayu -l`, `wayu --login`, or `wayu -lc 'echo hello'`. Arguments after the command string set `$0`, `$1`, and the remaining positional parameters.
 
 Interactive sessions leave a blank line before each subsequent prompt.
 Ctrl+L clears the visible screen and redraws the prompt, preserving the current

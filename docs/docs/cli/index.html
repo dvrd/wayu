@@ -1470,7 +1470,10 @@ belong to their respective interpreters. Use native functions to change the curr
 Set <code class="nw">[settings] capture_bytes</code> in <code class="nw">wayu.toml</code> to cap each substitution, including nested ones. An overflow discards the expansion and returns 65. Use <code class="nw">||</code> to recover. A streaming pipeline can pass any amount of data.
 Use <code class="nw">type name</code>, <code class="nw">where name</code>, or <code class="nw">command -v name</code> to look up a command.</p>
 <p>Login sessions read <code class="nw">login.wayu</code> from the Wayu config directory before interactive
-<code class="nw">config.wayu</code>. Start one with <code class="nw">wayu -l</code>, <code class="nw">wayu --login</code>, or <code class="nw">wayu -lc &#39;echo hello&#39;</code>. Arguments after the command string set <code class="nw">$0</code>, <code class="nw">$1</code>, and the remaining positional parameters.</p>
+<code class="nw">config.wayu</code>. On macOS a login session first builds <code class="nw">PATH</code> the way <code class="nw">path_helper</code>
+does for zsh and bash logins: the directories in <code class="nw">/etc/paths</code>, then those in
+each file of <code class="nw">/etc/paths.d</code> in name order, then the inherited <code class="nw">PATH</code>, each once.
+Wayu&#39;s PATH entries go in front of that list. Start one with <code class="nw">wayu -l</code>, <code class="nw">wayu --login</code>, or <code class="nw">wayu -lc &#39;echo hello&#39;</code>. Arguments after the command string set <code class="nw">$0</code>, <code class="nw">$1</code>, and the remaining positional parameters.</p>
 <p>Interactive sessions leave a blank line before each subsequent prompt.
 Ctrl+L clears the visible screen and redraws the prompt, preserving the current
 command and cursor position. Configure suggestion acceptance with

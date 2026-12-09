@@ -1114,6 +1114,10 @@ run_native_shell :: proc(
 	s.locals = make(map[string]string)
 	s.definitions = make(map[string]Native_Definition)
 	s.aliases = make(map[string][dynamic]ShellStatement)
+	if login {
+		native_login_path()
+	}
+
 	native_configure(&s)
 	native_jump_configure(&s)
 	native_functions_load(&s)
