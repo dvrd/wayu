@@ -704,13 +704,14 @@ script_new :: proc(name: string, lang_flag: string) {
 
 	source := fmt.tprintf("%s/%s.%s", scripts_dir(), name, lang.ext)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.printfln(
-			"Would create %s (#!%s), open it in $EDITOR and build %s/%s",
-			source,
-			interp,
-			scripts_bin_dir(),
-			name,
+		print_dry_run_lines(
+			fmt.tprintf(
+				"Would create %s (#!%s), open it in $EDITOR and build %s/%s",
+				source,
+				interp,
+				scripts_bin_dir(),
+				name,
+			),
 		)
 		return
 	}
@@ -774,8 +775,9 @@ script_new :: proc(name: string, lang_flag: string) {
 script_edit :: proc(name: string) {
 	s := script_require_existing(name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.printfln("Would open %s in $EDITOR and rebuild %s", s.source, s.bin)
+		print_dry_run_lines(
+			fmt.tprintf("Would open %s in $EDITOR and rebuild %s", s.source, s.bin),
+		)
 		return
 	}
 	_, edit_ok := editor_maybe_open(s.source)
@@ -873,12 +875,12 @@ script_remove :: proc(name: string) {
 	}
 	s := script_require_existing(name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.printfln("Would delete %s and %s", s.source, s.bin)
+		print_dry_run_lines(fmt.tprintf("Would delete %s and %s", s.source, s.bin))
 		return
 	}
+
 	if !wayu.yes_flag {
-		fmt.printfln("This will delete %s and %s. Pass --yes to confirm.", s.source, s.bin)
+		fmt.printfln(" This will delete %s and %s. Pass --yes to confirm.", s.source, s.bin)
 		wayu_exit(EXIT_USAGE)
 	}
 	config_lock_acquire_or_exit()
@@ -910,12 +912,12 @@ script_bin_entry_exists :: proc(name: string) -> bool {
 script_remove_dangling_bin :: proc(name: string) {
 	bin := fmt.tprintf("%s/%s", scripts_bin_dir(), name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.printfln("Would delete %s (no script source)", bin)
+		print_dry_run_lines(fmt.tprintf("Would delete %s (no script source)", bin))
 		return
 	}
+
 	if !wayu.yes_flag {
-		fmt.printfln("This will delete %s (it has no script source). Pass --yes to confirm.", bin)
+		fmt.printfln(" This will delete %s (it has no script source). Pass --yes to confirm.", bin)
 		wayu_exit(EXIT_USAGE)
 	}
 	config_lock_acquire_or_exit()
@@ -997,7 +999,7 @@ script_build_command :: proc(names: []string) {
 		for name in names {
 			s := script_require_existing(name)
 			if wayu.dry_run {
-				fmt.printfln("Would build %s", s.bin)
+				fmt.printfln(" Would build %s", s.bin)
 				continue
 			}
 			config_lock_acquire_or_exit()
@@ -1012,16 +1014,20 @@ script_build_command :: proc(names: []string) {
 		return
 	}
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		n := 0
+		lines := make([dynamic]string, context.temp_allocator)
 		for s in script_list_all() {
 			if script_is_stale(s) {
-				fmt.printfln("Would build %s", s.bin); n += 1
+				append(&lines, fmt.tprintf("Would build %s", s.bin))
 			}
 		}
-		if n == 0 {
+
+		if len(lines) == 0 {
+			print_header("DRY RUN - No changes will be made")
 			print_info("All scripts are up to date")
+		} else {
+			print_dry_run_lines(..lines[:])
 		}
+
 		return
 	}
 	config_lock_acquire_or_exit()
@@ -1327,21 +1333,31 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 
 	if wayu.dry_run {
 		print_header("DRY RUN - No changes will be made")
+		fmt.println()
+		t := new_table([]string{"📥 File", "Action", "Detail"})
+		defer table_destroy(&t)
+
 		for plan in plans {
 			if len(plan.reason) > 0 {
-				fmt.printfln("  skip    %s: %s", plan.path, plan.reason)
+				table_add_row(&t, []string{plan.path, "skip", plan.reason})
 			} else {
-				fmt.printfln(
-					"  import  %s -> %s (%s%s%s)%s",
-					plan.path,
+				detail := fmt.tprintf(
+					"-> %s (%s%s%s)%s",
 					script_import_dest(plan),
 					plan.lang.name if plan.lang != nil else "build header",
 					", copy" if keep_original else ", move",
 					", CRLF -> LF" if plan.crlf else "",
 					script_import_build_note(plan, allow_build),
 				)
+				table_add_row(&t, []string{plan.path, "import", detail})
 			}
 		}
+
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		print_list_footer("To apply changes, remove --dry-run flag")
 		return
 	}
 
@@ -1383,20 +1399,28 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 
 	script_sync_path_or_exit(had_bin)
 	fmt.println()
-	fmt.printfln("Imported %d, skipped %d", imported, skipped)
+	t := new_table([]string{"📥 File", "Result", "Detail"})
+	defer table_destroy(&t)
+
 	for plan in plans {
 		if len(plan.reason) > 0 {
-			fmt.printfln("  skipped  %s: %s", plan.path, plan.reason)
+			table_add_row(&t, []string{plan.path, "skipped", plan.reason})
 		} else {
-			fmt.printfln(
-				"  imported %s -> %s%s%s",
-				plan.path,
+			detail := fmt.tprintf(
+				"-> %s%s%s",
 				plan.name,
 				" (CRLF line endings converted to LF)" if plan.crlf else "",
 				script_import_build_note(plan, true),
 			)
+			table_add_row(&t, []string{plan.path, "imported", detail})
 		}
 	}
+
+	out := table_render(t, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
+	print_list_footer(fmt.tprintf("Imported %d, skipped %d", imported, skipped))
 	if imported == 0 && skipped > 0 {
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1648,4 +1672,16 @@ script_path_prepend :: proc(values: ^[dynamic]string) {
 		}
 	}
 	inject_at(values, 0, strings.clone(bin))
+}
+
+// A --dry-run preview: the title rule, each " Would …" line, then the muted
+// hint to drop the flag.
+print_dry_run_lines :: proc(lines: ..string) {
+	print_header("DRY RUN - No changes will be made")
+	fmt.println()
+	for line in lines {
+		fmt.printfln(" %s", line)
+	}
+
+	print_list_footer("To apply changes, remove --dry-run flag")
 }

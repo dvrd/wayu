@@ -68,12 +68,12 @@ add_function :: proc(name: string) {
 	if wayu.dry_run {
 		func_file := function_file_path(name)
 		defer delete(func_file)
-		print_header("DRY RUN - No changes will be made")
 		if os.exists(func_file) {
-			fmt.printfln("Would open %s in $EDITOR", func_file)
+			print_dry_run_lines(fmt.tprintf("Would open %s in $EDITOR", func_file))
 		} else {
-			fmt.printfln("Would create %s and open it in $EDITOR", func_file)
+			print_dry_run_lines(fmt.tprintf("Would create %s and open it in $EDITOR", func_file))
 		}
+
 		return
 	}
 
@@ -233,13 +233,12 @@ remove_function :: proc(name: string) {
 	}
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.printfln("Would delete function file: %s", func_file)
+		print_dry_run_lines(fmt.tprintf("Would delete function file: %s", func_file))
 		return
 	}
 
 	if !wayu.yes_flag {
-		fmt.printfln("This will delete %s. Pass --yes to confirm.", func_file)
+		fmt.printfln(" This will delete %s. Pass --yes to confirm.", func_file)
 		wayu_exit(EXIT_USAGE)
 	}
 
