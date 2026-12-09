@@ -88,6 +88,12 @@ Each `tests/golden/<component>_<W>x<H>.txt` needs a matching line (component + a
 - Keep `docs/UPGRADING.md` "## Unreleased" up to date on `develop`: the
   release renames it to the version (`.github/scripts/upgrading-version.sh`)
   and publishes it as the release's upgrade notes (`release-notes.sh`).
+- After a release, `bump.yml`'s `sync-develop` job merges the release commit
+  back into `develop` (VERSION, CHANGELOG, the renamed UPGRADING heading).
+  When it fails (conflict, or notes added to `develop` after the release was
+  cut), merge the tag into `develop` by hand before the next merge into
+  `main`, keeping the newer notes under "## Unreleased"; otherwise `develop`
+  reports the old version and the next release mislabels its notes.
 
 ## Commit convention (drives versioning)
 

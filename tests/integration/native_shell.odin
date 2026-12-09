@@ -680,3 +680,34 @@ native_starts_with_malformed_entries :: proc(t: ^testing.T) {
 	testing.expect_value(t, status, 0)
 	testing.expect_value(t, out, "missing\nfirst\n")
 }
+
+@(test)
+native_login_system_path :: proc(t: ^testing.T) {
+	when ODIN_OS != .Darwin {
+		return
+	}
+
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	sh := cli
+	sh.binary = "/bin/sh"
+	// A login session builds the PATH that zsh's /etc/zprofile gets from
+	// path_helper; a non-login one keeps the inherited PATH.
+	out, _, status := cli_streams(
+		t,
+		sh,
+		"-c",
+		`PATH=/usr/bin:/bin; eval "$(/usr/libexec/path_helper -s)"; echo "$PATH"; PATH=/usr/bin:/bin "$1" -l -c 'echo $PATH'; PATH=/usr/bin:/bin "$1" -c 'echo $PATH'`,
+		"login-path",
+		cli.binary,
+	)
+	testing.expect_value(t, status, 0)
+	lines := strings.split_lines(strings.trim_right(out, "\n"), context.temp_allocator)
+	testing.expect(t, len(lines) == 3, out)
+	if len(lines) == 3 {
+		testing.expect_value(t, lines[1], lines[0])
+		testing.expect_value(t, lines[2], "/usr/bin:/bin")
+	}
+}

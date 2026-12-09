@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:hash"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sys/posix"
 
@@ -52,6 +53,72 @@ native_configure :: proc(s: ^Native_Session) {
 			"wayu: started without its PATH entries, aliases and constants; they load at the next prompt once the file is fixed.",
 		)
 	}
+}
+
+// A login shell on macOS starts with PATH=/usr/bin:/bin:/usr/sbin:/sbin; zsh
+// and bash add /usr/local/bin and the rest through path_helper, which their
+// /etc/zprofile and /etc/profile run. The native shell reads no host rc files,
+// so a login session does the same itself.
+native_login_path :: proc() {
+	when ODIN_OS == .Darwin {
+		path := native_system_path("/etc", os.get_env("PATH", context.temp_allocator))
+		_ = os.set_env("PATH", path)
+	}
+}
+
+// What path_helper builds: the lines of <etc>/paths, then of each file in
+// <etc>/paths.d in name order, then the inherited PATH, each directory once.
+native_system_path :: proc(etc, inherited: string, allocator := context.temp_allocator) -> string {
+	context.temp_allocator = allocator
+	dirs := make([dynamic]string, context.temp_allocator)
+	add_lines :: proc(dirs: ^[dynamic]string, file: string) {
+		data, err := os.read_entire_file(file, context.temp_allocator)
+		if err != nil {
+			return
+		}
+
+		for line in strings.split_lines(string(data), context.temp_allocator) {
+			if dir := strings.trim_space(line); dir != "" {
+				append(dirs, dir)
+			}
+		}
+	}
+
+	add_lines(&dirs, fmt.tprintf("%s/paths", etc))
+	if dir, err := os.open(fmt.tprintf("%s/paths.d", etc)); err == nil {
+		infos, read_err := os.read_dir(dir, -1, context.temp_allocator)
+		os.close(dir)
+		if read_err == nil {
+			names := make([dynamic]string, context.temp_allocator)
+			for info in infos {
+				if info.type == .Regular {
+					append(&names, info.name)
+				}
+			}
+
+			slice.sort(names[:])
+			for name in names {
+				add_lines(&dirs, fmt.tprintf("%s/paths.d/%s", etc, name))
+			}
+		}
+	}
+
+	for dir in strings.split(inherited, ":", context.temp_allocator) {
+		if dir != "" {
+			append(&dirs, dir)
+		}
+	}
+
+	seen := make(map[string]bool, context.temp_allocator)
+	unique := make([dynamic]string, context.temp_allocator)
+	for dir in dirs {
+		if !seen[dir] {
+			seen[dir] = true
+			append(&unique, dir)
+		}
+	}
+
+	return strings.join(unique[:], ":", allocator)
 }
 
 // Fingerprint (device, inode, size, mtime) of every file whose change

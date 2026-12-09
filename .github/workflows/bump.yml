@@ -283,6 +283,54 @@ jobs:
         name: release-notes
         path: ${{ runner.temp }}/release-notes/release_notes.md
 
+  # Merges the release commit back into develop, so develop's VERSION and
+  # docs/UPGRADING.md heading match the release. Skipped, the next merge into
+  # main keeps main's "## X.Y.Z" heading over develop's new notes and the next
+  # release finds no "## Unreleased" to rename. Nothing else depends on it:
+  # when it fails, the release still ships; merge main into develop by hand.
+  sync-develop:
+    name: Merge the release into develop
+    needs: bump
+    if: needs.bump.outputs.skip == 'false' && needs.bump.outputs.mode == 'bump'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout develop
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: develop
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Merge the release tag and push
+      env:
+        VERSION: ${{ needs.bump.outputs.version }}
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        git config user.name  "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git fetch --no-tags origin "refs/tags/$VERSION:refs/tags/$VERSION"
+        manual="Merge it by hand: git checkout develop && git merge $VERSION, keeping notes added since the release under \"## Unreleased\"."
+        if ! git merge --no-edit -m "chore: merge release $VERSION into develop" "$VERSION"; then
+          git merge --abort
+          echo "::error::$VERSION does not merge cleanly into develop. $manual"
+          exit 1
+        fi
+        # Notes develop gained after the release was cut would land under the
+        # release's heading; the section must be exactly the released one.
+        section() { awk -v h="## ${VERSION#v}" '$0 == h { f = 1; next } /^## / { f = 0 } f' "$1"; }
+        git show "$VERSION:docs/UPGRADING.md" > "$RUNNER_TEMP/released.md"
+        if ! cmp -s <(section docs/UPGRADING.md) <(section "$RUNNER_TEMP/released.md"); then
+          echo "::error::develop has upgrade notes added after $VERSION was cut. $manual"
+          exit 1
+        fi
+        # Pushed with GITHUB_TOKEN, which starts no workflow run on develop.
+        git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" HEAD:refs/heads/develop
+
   # Builds every target at the release tag and smoke-tests each archive on
   # its own platform (macOS x86_64: cross-compiled on arm64, run on an
   # Intel runner). The same workflow runs in CI on develop/PRs.
