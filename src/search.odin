@@ -37,6 +37,7 @@ handle_search_command :: proc(args: []string) {
 	query := args[0]
 	if query == "--help" || query == "-h" || query == "help" {
 		print_search_usage()
+		help_finish()
 		wayu_exit(EXIT_SUCCESS)
 	}
 	if len(strings.trim_space(query)) == 0 {

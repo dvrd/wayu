@@ -391,6 +391,29 @@ parse_command_and_action :: proc(filtered_args: []string, parsed: ^ParsedArgs) {
 	parsed.command = spec.command
 	parsed.action = spec.default_action
 
+	// `wayu <command> help [examples]`: the help screen without its
+	// examples, or only them. `examples` is dropped from the arguments.
+	examples_word := -1
+	if spec.command != .HELP && len(filtered_args) > 1 && is_help_word(filtered_args[1]) {
+		help_command_name = filtered_args[0]
+		if help_view == .FULL {
+			help_view = .MAIN
+		}
+		if len(filtered_args) > 2 && filtered_args[2] == "examples" {
+			help_view = .EXAMPLES
+			examples_word = 2
+		}
+	}
+
+	if examples_word >= 0 {
+		trimmed := make([]string, len(filtered_args) - 1, context.temp_allocator)
+		copy(trimmed, filtered_args[:examples_word])
+		copy(trimmed[examples_word:], filtered_args[examples_word + 1:])
+		help_view = .EXAMPLES
+		parse_command_and_action(trimmed, parsed)
+		return
+	}
+
 	if spec.command == .DOCTOR {
 		parse_doctor_flags(filtered_args, parsed)
 		return
@@ -442,6 +465,7 @@ parse_doctor_flags :: proc(filtered_args: []string, parsed: ^ParsedArgs) {
 			parsed.doctor_optimize = true
 		case "--help", "-h", "help":
 			print_doctor_usage()
+			help_finish()
 			wayu_exit(0)
 		case:
 			// doctor takes no action words; dash tokens are checked by the

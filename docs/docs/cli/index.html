@@ -246,7 +246,9 @@ like <code class="nw">-5</code> is a number, not a flag (<code class="nw">plugin
 </ol>
 <h2 id="commands">Commands<a class="anchor" href="#commands" aria-label="Link to this section">#</a></h2>
 <p>An action word a command doesn&#39;t have exits <code class="nw">64</code> with that command&#39;s help.
-<code class="nw">wayu &lt;command&gt; help</code> (or <code class="nw">-h</code> / <code class="nw">--help</code>) prints the command&#39;s help.
+<code class="nw">wayu &lt;command&gt; help</code> (or <code class="nw">-h</code> / <code class="nw">--help</code>) prints the command&#39;s help
+without its examples, and a line naming <code class="nw">wayu &lt;command&gt; help examples</code>,
+which prints only the examples (or says the command has none).
 A <code class="nw">get</code> / <code class="nw">rm</code> of a name that does not exist exits <code class="nw">65</code> and lists similar
 names on stderr; it never acts on a guess.</p>
 <h3 id="wayu-path"><code class="nw">wayu path</code><a class="anchor" href="#wayu-path" aria-label="Link to this section">#</a></h3>
@@ -1537,7 +1539,8 @@ scripts and regenerates under the config lock, like the CLI.</p>
 <h3 id="wayu-version"><code class="nw">wayu version</code><a class="anchor" href="#wayu-version" aria-label="Link to this section">#</a></h3>
 <p>Prints <code class="nw">wayu vX.Y.Z</code>.</p>
 <h3 id="wayu-help"><code class="nw">wayu help</code><a class="anchor" href="#wayu-help" aria-label="Link to this section">#</a></h3>
-<p>Prints the global help: commands, actions, flags and command flags.</p>
+<p>Prints the global help: commands, actions and global flags. Each command&#39;s
+flags are in its own help (<code class="nw">wayu &lt;command&gt; help</code>).</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>

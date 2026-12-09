@@ -448,6 +448,8 @@ main :: proc() {
 		print_help()
 		wayu_exit(EXIT_USAGE)
 	}
+
+	help_finish()
 }
 
 // Subdirectories of the data dir `wayu init` creates.
@@ -906,22 +908,13 @@ print_help :: proc() {
 		},
 	)
 
-	command_flags := make([dynamic]Help_Row, context.temp_allocator)
-	for spec in WAYU_COMMAND_SPECS {
-		for f in spec.flags {
-			if len(f.desc) > 0 {
-				append(&command_flags, Help_Row{f.flag, spec.names[0], f.desc})
-			}
-		}
-	}
-
-	help_panel("Command options", command_flags[:])
 	help_panel(
 		"More help",
 		{
 			{"wayu help examples", "", "Example commands for common tasks"},
 			{"wayu help codes", "", "Exit codes and what they mean"},
-			{"wayu <command> help", "", "One command's actions, options and examples"},
+			{"wayu <command> help", "", "One command's actions and options"},
+			{"wayu <command> help examples", "", "One command's examples"},
 		},
 	)
 	help_description(

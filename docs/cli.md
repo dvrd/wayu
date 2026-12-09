@@ -89,7 +89,9 @@ every `export` mode, ...) exits `64` on an extra word after it.
 ## Commands
 
 An action word a command doesn't have exits `64` with that command's help.
-`wayu <command> help` (or `-h` / `--help`) prints the command's help.
+`wayu <command> help` (or `-h` / `--help`) prints the command's help
+without its examples, and a line naming `wayu <command> help examples`,
+which prints only the examples (or says the command has none).
 A `get` / `rm` of a name that does not exist exits `65` and lists similar
 names on stderr; it never acts on a guess.
 
@@ -925,7 +927,8 @@ Prints `wayu vX.Y.Z`.
 
 ### `wayu help`
 
-Prints the global help: commands, actions, flags and command flags.
+Prints the global help: commands, actions and global flags. Each command's
+flags are in its own help (`wayu <command> help`).
 
 | Action | |
 |---|---|

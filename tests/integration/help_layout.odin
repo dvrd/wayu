@@ -36,6 +36,7 @@ help_panels_fit_the_width :: proc(t: ^testing.T) {
 		{"script", "--help"},
 		{"optimize", "--help"},
 		{"reload", "--help"},
+		{"warp", "--help"},
 	}
 	for width in ([2]int{100, 50}) {
 		sized := cli
@@ -71,6 +72,62 @@ help_panels_fit_the_width :: proc(t: ^testing.T) {
 			}
 		}
 	}
+}
+
+// `wayu <command> help` leaves the examples out and points to them; `wayu
+// <command> help examples` prints only them. The global help lists neither
+// the examples, the exit codes nor every command's options.
+@(test)
+help_examples_are_their_own_screen :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	global := checked_cli(t, cli, "help", "--no-color")
+	testing.expect(t, !strings.contains(global, "╭─ Examples"))
+	testing.expect(t, !strings.contains(global, "╭─ Exit codes"))
+	testing.expect(t, !strings.contains(global, "╭─ Command options"))
+	testing.expect(t, strings.contains(global, "wayu help examples"))
+
+	for form in ([]string{"help", "--help", "-h"}) {
+		main := checked_cli(t, cli, "alias", form, "--no-color")
+		testing.expectf(t, strings.contains(main, "Usage:"), "alias %s: no usage", form)
+		testing.expectf(t, !strings.contains(main, "╭─ Example"), "alias %s: examples", form)
+		testing.expectf(
+			t,
+			strings.contains(main, "Examples: wayu alias help examples"),
+			"alias %s: no hint",
+			form,
+		)
+
+		examples := checked_cli(t, cli, "alias", form, "examples", "--no-color")
+		testing.expectf(t, !strings.contains(examples, "Usage:"), "alias %s examples: usage", form)
+		testing.expectf(
+			t,
+			!strings.contains(examples, "╭─ Actions"),
+			"alias %s examples: actions",
+			form,
+		)
+		testing.expectf(
+			t,
+			strings.contains(examples, "╭─ Examples") &&
+			strings.contains(examples, "wayu alias add"),
+			"alias %s examples: no examples",
+			form,
+		)
+	}
+
+	// Commands without action words (doctor parses its own) and a command
+	// whose help has no examples.
+	doctor := checked_cli(t, cli, "doctor", "help", "examples", "--no-color")
+	testing.expect(t, !strings.contains(doctor, "Usage:"))
+	testing.expect(t, strings.contains(doctor, "wayu doctor --fix"))
+	search := checked_cli(t, cli, "search", "help", "examples", "--no-color")
+	testing.expect(
+		t,
+		!strings.contains(search, "Usage:") && strings.contains(search, "wayu search"),
+	)
+	init := checked_cli(t, cli, "init", "help", "examples", "--no-color")
+	testing.expect(t, strings.trim_space(init) == "wayu init help has no examples")
 }
 
 // Columns a plain (uncolored) line takes; East Asian wide runes count two.

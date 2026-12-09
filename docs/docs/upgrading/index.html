@@ -130,10 +130,14 @@ headings are gone; a script that parses help text needs updating. The
 information is the same, and <code class="nw">--no-color</code>/<code class="nw">NO_COLOR</code> still drop the
 colors (the frames stay).</p>
 </li>
-<li><p><code class="nw">wayu help</code> no longer prints the examples and the exit code table: they
-moved to <code class="nw">wayu help examples</code> and <code class="nw">wayu help codes</code>, which a &quot;More help&quot;
-panel at the end of <code class="nw">wayu help</code> points to. <code class="nw">wayu help &lt;other word&gt;</code> exits
-<code class="nw">64</code>.</p>
+<li><p><code class="nw">wayu help</code> is shorter: the examples and the exit code table moved to
+<code class="nw">wayu help examples</code> and <code class="nw">wayu help codes</code>, and the &quot;Command options&quot;
+panel is gone (each command&#39;s help lists its flags). A &quot;More help&quot; panel
+at the end points to them. <code class="nw">wayu help &lt;other word&gt;</code> exits <code class="nw">64</code>.</p>
+</li>
+<li><p>A command&#39;s help (<code class="nw">wayu &lt;command&gt; help</code>) leaves its examples out and shows a
+line naming <code class="nw">wayu &lt;command&gt; help examples</code>, which prints only
+the examples. <code class="nw">wayu warp help</code> has the panel layout too.</p>
 </li>
 <li><p>List views share the help screens&#39; look. <code class="nw">path</code>, <code class="nw">alias</code>, <code class="nw">const</code>,
 <code class="nw">secrets</code>, <code class="nw">plugin</code>, <code class="nw">backup</code>, <code class="nw">script</code>, <code class="nw">function</code>, <code class="nw">completions</code>,

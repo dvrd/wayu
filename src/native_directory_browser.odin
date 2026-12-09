@@ -54,9 +54,7 @@ warp_rows :: proc(visits: map[string]Native_Dir_Visit, terms: []string) -> []War
 
 handle_warp :: proc(action: Action, args: []string) -> int {
 	if action == .HELP {
-		fmt.println("wayu warp <words...>           Jump to the highest-scoring match")
-		fmt.println("wayu warp edit                 Edit directory history")
-		fmt.println("wayu warp search [words...]    Select a directory and print its path")
+		print_warp_help()
 		return EXIT_SUCCESS
 	}
 	if action == .RUN {
@@ -378,4 +376,12 @@ warp_editor :: proc(path: string) -> int {
 			}
 		}
 	}
+}
+
+print_warp_help :: proc() {
+	help_usage("wayu warp <words...>", "wayu warp edit", "wayu warp search [words...]")
+	help_description(
+		"Jump to the highest-scoring visited directory (other than the current one) whose path has the words in order, ignoring case, with the last word in its final component. In the native shell warp changes into it; elsewhere it prints the path.",
+	)
+	help_actions_panel(find_command_spec(.WARP))
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # Help and docs must match behavior (OKAMI-269).
 #
-# Every `wayu …` example printed by `wayu help`, `wayu help examples`, by each command's --help, and
+# Every `wayu …` example printed by `wayu help`, `wayu help examples`,
+# each `wayu <command> help examples`, by each command's --help, and
 # written in README.md / docs/cli.md must parse: it may fail for lack of state (exit
 # 65/66/78, …) but never with a usage error (exit 64), unless its comment
 # documents the exit code ("# exit 65"), which must then match. A comment that
@@ -196,6 +197,7 @@ class HelpExamplesIntegrationTest
     @commands.each do |c|
       next if %w[help version].include?(c)
       sources["wayu #{c} --help"] = wayu_pristine("#{c} --help").first
+      sources["wayu #{c} help examples"] = wayu_pristine("#{c} help examples").first
     end
     check('every command has --help', sources.size > 15, "only #{sources.keys}")
     sources.flat_map do |src, text|
