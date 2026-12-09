@@ -183,14 +183,19 @@ path_add_check :: proc(raw_path: string) -> (expanded: string, err: string, code
 print_path_applied_hint :: proc() {
 	if wayu.shell == .FISH {
 		fmt.printfln(
-			"   Reload your shell (or 'source %s/init.%s') to apply.",
+			"  %sReload your shell (or 'source %s/init.%s') to apply.%s",
+			get_muted(),
 			wayu.data,
 			wayu.shell_ext,
+			RESET,
 		)
 		return
 	}
-	fmt.println(
-		"   Open shells apply it at their next prompt; new shells pick it up automatically.",
+
+	fmt.printfln(
+		"  %sOpen shells apply it at their next prompt; new shells pick it up automatically.%s",
+		get_muted(),
+		RESET,
 	)
 }
 
@@ -219,9 +224,9 @@ PathMutationSpec :: struct {
 	label:             string, // Human-readable "duplicate entries" / "missing directories"
 	empty_success_msg: string, // Printed when nothing is to be removed
 	header_title:      string, // print_header title on the actual mutation
-	header_icon:       string,
+	header_icon:       string, // icon in the first header of the entries table
 	yes_hint_cmd:      string, // Usage line for --yes refusal, e.g. "wayu path clean --yes"
-	success_fmt:       string, // Printed on success with the count, e.g. "✅ Removed %d missing ..."
+	success_fmt:       string, // Printed on success with the count, e.g. "Removed %d missing ..."
 }
 
 // Drop every `entries[i]` with `drop[i] == true`. Handles preview,
@@ -240,12 +245,21 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 		return
 	}
 
-	print_targets :: proc(entries: []StorePath, drop: []bool) {
+	// The entries to drop, as a table of key and directory.
+	print_targets :: proc(entries: []StorePath, drop: []bool, icon: string) {
+		t := new_table([]string{fmt.tprintf("%s Key", icon), "Directory"})
+		defer table_destroy(&t)
+
 		for e, i in entries {
 			if drop[i] {
-				fmt.printfln("  - %s = %s", e.key, e.dir)
+				table_add_row(&t, []string{e.key, e.dir})
 			}
 		}
+
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
 	}
 
 	// Dry-run preview
@@ -253,9 +267,8 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d %s:", count, spec.label)
-		print_targets(entries, drop)
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		print_targets(entries, drop, spec.header_icon)
+		print_list_footer("To apply changes, remove --dry-run flag")
 		return
 	}
 
@@ -263,11 +276,13 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.printfln("Found %d %s to remove:", count, spec.label)
-		print_targets(entries, drop)
+		fmt.printfln(" Found %d %s to remove:", count, spec.label)
+		print_targets(entries, drop, spec.header_icon)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
-		fmt.printfln("  %s", spec.yes_hint_cmd)
+		help_examples(
+			"Next steps",
+			[]Help_Example{{"Add --yes flag to proceed:", spec.yes_hint_cmd}},
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -275,7 +290,7 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 	print_header(spec.header_title)
 	fmt.println()
 	print_warning("Found %d %s to remove:", count, spec.label)
-	print_targets(entries, drop)
+	print_targets(entries, drop, spec.header_icon)
 	fmt.println()
 
 	// The survivors keep their order (PATH precedence).
@@ -359,11 +374,11 @@ clean_missing_paths :: proc() {
 	path_prune(
 		PathMutationSpec {
 			label = "missing directories",
-			empty_success_msg = "✅ No missing directories found in PATH",
+			empty_success_msg = "No missing directories found in PATH",
 			header_title = "Clean Missing PATH Entries",
 			header_icon = "🧹",
 			yes_hint_cmd = "wayu path clean --yes",
-			success_fmt = "✅ Removed %d missing directories from PATH",
+			success_fmt = "Removed %d missing directories from PATH",
 		},
 		path_clean_drop_mask,
 	)
@@ -376,11 +391,11 @@ remove_duplicate_paths :: proc() {
 	path_prune(
 		PathMutationSpec {
 			label = "duplicate entries",
-			empty_success_msg = "✅ No duplicate entries found in PATH",
+			empty_success_msg = "No duplicate entries found in PATH",
 			header_title = "Remove Duplicate PATH Entries",
 			header_icon = "🔗",
 			yes_hint_cmd = "wayu path dedup --yes",
-			success_fmt = "✅ Removed %d duplicate entries from PATH",
+			success_fmt = "Removed %d duplicate entries from PATH",
 		},
 		path_dedup_drop_mask,
 	)
@@ -1013,7 +1028,14 @@ path_add_result :: proc(
 		defer delete(new_key)
 		print_header("DRY RUN - No changes will be made")
 		fmt.println()
-		fmt.printfln("%sWould add PATH entry: %s = %q%s", BRIGHT_CYAN, new_key, stored_path, RESET)
+		fmt.printfln(
+			" Would add PATH entry: %s%s%s = %q",
+			get_primary(),
+			new_key,
+			RESET,
+			stored_path,
+		)
+		print_list_footer("To apply changes, remove --dry-run flag")
 
 		return .OK
 	}
@@ -1061,13 +1083,15 @@ path_remove_result :: proc(target: string) -> PathOpResult {
 	if wayu.dry_run {
 		removed := store.paths[idx]
 		print_header("DRY RUN - No changes will be made")
+		fmt.println()
 		fmt.printfln(
-			"%sWould remove PATH entry: %s = %q%s",
-			BRIGHT_CYAN,
+			" Would remove PATH entry: %s%s%s = %q",
+			get_primary(),
 			removed.key,
-			removed.dir,
 			RESET,
+			removed.dir,
 		)
+		print_list_footer("To apply changes, remove --dry-run flag")
 
 		return .OK
 	}

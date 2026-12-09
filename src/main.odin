@@ -464,71 +464,42 @@ handle_init_command :: proc() {
 		return
 	}
 
-	config_dir := fmt.aprintf("%s", wayu.config)
-	defer delete(config_dir)
-	data_dir := fmt.aprintf("%s", wayu.data)
-	defer delete(data_dir)
-
-	// Create config directory (~/.config/wayu)
-	if !os.exists(config_dir) {
-		err := make_directory_all(config_dir) // ~/.config may not exist yet
-
-		if err != nil {
-			print_error_simple("Error creating config directory: %v", err)
-			wayu_exit(EXIT_CANTCREAT)
-		}
-		print_success("Created directory: %s", config_dir)
-	} else {
-		_, _ = wayu_dir_tighten(config_dir)
-		print_info("Directory already exists: %s", config_dir)
+	report := Init_Report {
+		table = new_table([]string{"📁 Path", "Kind", "Status"}),
 	}
+	defer init_report_destroy(&report)
 
-	// Create data directory (defaults to ~/.local/share/wayu)
-	if !os.exists(data_dir) {
-		// Create parent directories if needed (may not exist in test envs)
-		err := make_directory_all(data_dir)
-
-		if err != nil {
-			print_error_simple("Error creating data directory: %v", err)
-			wayu_exit(EXIT_CANTCREAT)
-		}
-		print_success("Created directory: %s", data_dir)
-	} else {
-		_, _ = wayu_dir_tighten(data_dir)
-		print_info("Directory already exists: %s", data_dir)
-	}
-
-	// Create subdirectories, all in the data dir: wayu manages functions/
-	// (`wayu function`), scripts/ + bin/ (`wayu script`), completions/ and
-	// plugins/.
-	created_subdirs := 0
-
+	// The config directory (~/.config/wayu; ~/.config may not exist yet),
+	// the data directory (defaults to ~/.local/share/wayu) and the data
+	// subdirectories: wayu manages functions/ (`wayu function`), scripts/ +
+	// bin/ (`wayu script`), completions/ and plugins/.
+	dirs := make([dynamic]string, context.temp_allocator)
+	append(&dirs, wayu.config, wayu.data)
 	for subdir in DATA_SUBDIRS {
-		subdir_path := fmt.aprintf("%s/%s", wayu.data, subdir)
-		defer delete(subdir_path)
+		append(&dirs, fmt.tprintf("%s/%s", wayu.data, subdir))
+	}
 
-		if !os.exists(subdir_path) {
-			err := make_directory_all(subdir_path)
-
-			if err != nil {
-				print_error_simple("Error creating directory %s: %v", subdir, err)
-				wayu_exit(EXIT_CANTCREAT)
-			}
-			print_success("Created directory: %s", subdir_path)
-			created_subdirs += 1
-		} else {
-			_, _ = wayu_dir_tighten(subdir_path)
+	for dir in dirs {
+		if os.exists(dir) {
+			_, _ = wayu_dir_tighten(dir)
+			init_report_add(&report, dir, .Directory, .Exists)
+			continue
 		}
-	}
 
-	if created_subdirs == 0 {
-		print_info("All subdirectories already exist")
-	}
+		if err := make_directory_all(dir); err != nil {
+			init_report_add(&report, dir, .Directory, .Failed)
+			init_report_print(&report)
+			print_error_simple("Error creating directory %s: %v", dir, err)
+			wayu_exit(EXIT_CANTCREAT)
+		}
 
-	fmt.println()
+		init_report_add(&report, dir, .Directory, .Created)
+	}
 
 	// Initialize shell-specific config files
-	if !init_shell_configs(shell, ext) {
+	files_ok := init_shell_configs(shell, ext, &report)
+	init_report_print(&report)
+	if !files_ok {
 		wayu_exit(EXIT_IOERR)
 	}
 
@@ -537,10 +508,76 @@ handle_init_command :: proc() {
 	// Generate optimized init files with dynamic [env] exports
 	print_info("Generating optimized shell init files...")
 	publish_host_runtime()
-	fmt.println()
 
 	// Update shell RC file
 	update_shell_rc(shell, ext)
+}
+
+Init_Item_Kind :: enum {
+	Directory,
+	File,
+}
+
+Init_Item_Status :: enum {
+	Created,
+	Exists,
+	Failed,
+}
+
+// What `wayu init` created or found: one table row per directory and file.
+Init_Report :: struct {
+	table:   Table,
+	created: [Init_Item_Kind]int,
+	printed: bool,
+}
+
+init_report_destroy :: proc(r: ^Init_Report) {
+	table_destroy(&r.table)
+}
+
+init_report_add :: proc(
+	r: ^Init_Report,
+	path: string,
+	kind: Init_Item_Kind,
+	status: Init_Item_Status,
+) {
+	kind_word := "directory" if kind == .Directory else "file"
+	status_word: string
+	switch status {
+	case .Created:
+		status_word = "created"
+		r.created[kind] += 1
+	case .Exists:
+		status_word = "exists"
+	case .Failed:
+		status_word = "failed"
+	}
+
+	table_add_row(&r.table, []string{optimize_tilde(path), kind_word, status_word})
+}
+
+// The table, then " 7 directories created · 5 config files created" (or that
+// everything already existed) under it. Printed once.
+init_report_print :: proc(r: ^Init_Report) {
+	if r.printed || len(r.table.rows) == 0 {
+		return
+	}
+
+	r.printed = true
+	out := table_render(r.table, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
+	dirs, files := r.created[.Directory], r.created[.File]
+	if dirs == 0 && files == 0 {
+		print_list_footer("All directories and config files already exist")
+		return
+	}
+
+	print_list_footer(
+		fmt.tprintf("%s created", count_noun(dirs, "directory", "directories")),
+		fmt.tprintf("%s created", count_noun(files, "config file", "config files")),
+	)
 }
 
 // `wayu init --dry-run`: list what init would create/modify, touch nothing.
@@ -548,128 +585,117 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	print_header("DRY RUN - No changes will be made")
 	fmt.println()
 
-	would :: proc(path: string, what: string) {
+	t := new_table([]string{"📁 Would create", "Kind"})
+	defer table_destroy(&t)
+
+	would :: proc(t: ^Table, path: string, what: string) {
 		if !os.exists(path) {
-			fmt.printfln("  Would create %s: %s", what, path)
+			table_add_row(t, []string{optimize_tilde(path), what})
 		}
 	}
-	would(wayu.config, "directory")
-	would(wayu.data, "directory")
+
+	would(&t, wayu.config, "directory")
+	would(&t, wayu.data, "directory")
 	for sub in DATA_SUBDIRS {
-		would(fmt.tprintf("%s/%s", wayu.data, sub), "directory")
+		would(&t, fmt.tprintf("%s/%s", wayu.data, sub), "directory")
 	}
-	would(fmt.tprintf("%s/init.%s", wayu.data, ext), "file")
+
+	would(&t, fmt.tprintf("%s/init.%s", wayu.data, ext), "file")
 	for name in ([]string{"tools", "extra"}) {
-		would(fmt.tprintf("%s/%s.%s", wayu.config, name, ext), "file")
+		would(&t, fmt.tprintf("%s/%s.%s", wayu.config, name, ext), "file")
 	}
-	would(fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE), "file")
-	would(fmt.tprintf("%s/wayu.toml", wayu.config), "file")
-	fmt.printfln("  Would regenerate init files in %s", wayu.data)
+
+	would(&t, fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE), "file")
+	would(&t, fmt.tprintf("%s/wayu.toml", wayu.config), "file")
+	if len(t.rows) > 0 {
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+	}
+
+	notes := make([dynamic]string, context.temp_allocator)
+	append(&notes, fmt.tprintf("Would regenerate init files in %s", optimize_tilde(wayu.data)))
 
 	rc_file_path := get_rc_file_path(shell)
 	defer delete(rc_file_path)
+
 	if data, err := os.read_entire_file(rc_file_path, context.allocator); err == nil {
 		defer delete(data)
+
 		if !strings.contains(string(data), "wayu/init") {
-			fmt.printfln(
-				"  Would offer to append '%s' to %s (backup first)",
-				bootstrap_source_line(ext),
-				rc_file_path,
+			append(
+				&notes,
+				fmt.tprintf(
+					"Would offer to append '%s' to %s (backup first)",
+					bootstrap_source_line(ext),
+					optimize_tilde(rc_file_path),
+				),
 			)
 		}
 	}
-	fmt.println()
-	fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+
+	help_notes("Also", notes[:])
+	print_list_footer("To apply changes, remove --dry-run flag")
 }
 
-init_shell_configs :: proc(shell: ShellType, ext: string) -> bool {
+init_shell_configs :: proc(shell: ShellType, ext: string, report: ^Init_Report) -> bool {
 	ok := true
-	created_files := 0
 
-	config_files := []struct {
-		name:     string,
-		template: proc(_: ShellType) -> string,
-		dir:      string, // which base directory to use
-	} {
-		{"init", get_init_template, wayu.data},
-		{"tools", get_tools_template, wayu.config},
-		{"extra", get_extra_template, wayu.config},
+	Init_File :: struct {
+		path:     string,
+		template: proc(_: ShellType) -> string, // nil: content
+		content:  string,
 	}
 
-	for config in config_files {
-		config_file := fmt.aprintf("%s/%s.%s", config.dir, config.name, ext)
-		defer delete(config_file)
+	files := []Init_File {
+		{fmt.tprintf("%s/init.%s", wayu.data, ext), get_init_template, ""},
+		{fmt.tprintf("%s/tools.%s", wayu.config, ext), get_tools_template, ""},
+		{fmt.tprintf("%s/extra.%s", wayu.config, ext), get_extra_template, ""},
+		// alias-sources.conf is shell-agnostic: created once regardless of shell.
+		{fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE), nil, ALIAS_SOURCES_TEMPLATE},
+		// The wayu.toml scaffold (built below when there is none yet).
+		{fmt.tprintf("%s/wayu.toml", wayu.config), nil, ""},
+	}
 
-		if !os.exists(config_file) {
-			success := init_config_file(config_file, config.template(shell))
+	for f in files {
+		if !os.exists(f.path) {
+			content := f.content
+			toml_scaffold: string
+			if f.template != nil {
+				content = f.template(shell)
+			} else if strings.has_suffix(f.path, "/wayu.toml") {
+				toml_scaffold = wayu_toml_scaffold(shell)
+				content = toml_scaffold
+			}
 
-			if success {
-				print_success("Created config file: %s", config_file)
-				created_files += 1
+			created := init_config_file(f.path, content)
+			if len(toml_scaffold) > 0 {
+				delete(toml_scaffold)
+			}
+
+			if created {
+				init_report_add(report, f.path, .File, .Created)
 			} else {
 				ok = false
-				print_error_simple("Failed to create config file: %s", config_file)
+				init_report_add(report, f.path, .File, .Failed)
+				print_error_simple("Failed to create config file: %s", f.path)
 			}
-		} else if !os.is_file(config_file) {
-			print_error_simple("Expected a regular file at %s", config_file)
+		} else if !os.is_file(f.path) {
+			init_report_add(report, f.path, .File, .Failed)
+			print_error_simple("Expected a regular file at %s", f.path)
 			ok = false
 		} else {
-			print_info("Config file already exists: %s", config_file)
+			init_report_add(report, f.path, .File, .Exists)
 		}
-	}
-
-	// alias-sources.conf is shell-agnostic — create once regardless of shell
-	alias_sources_file := fmt.aprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE)
-	defer delete(alias_sources_file)
-
-	if !os.exists(alias_sources_file) {
-		success := init_config_file(alias_sources_file, ALIAS_SOURCES_TEMPLATE)
-		if success {
-			print_success("Created config file: %s", alias_sources_file)
-			created_files += 1
-		} else {
-			ok = false
-			print_error_simple("Failed to create config file: %s", alias_sources_file)
-		}
-	} else if !os.is_file(alias_sources_file) {
-		print_error_simple("Expected a regular file at %s", alias_sources_file)
-		ok = false
-	} else {
-		print_info("Config file already exists: %s", alias_sources_file)
-	}
-
-	// Create wayu.toml scaffold if it doesn't exist
-	toml_file := fmt.aprintf("%s/wayu.toml", wayu.config)
-	defer delete(toml_file)
-
-	if !os.exists(toml_file) {
-		toml_scaffold := wayu_toml_scaffold(shell)
-		defer delete(toml_scaffold)
-
-		success := init_config_file(toml_file, toml_scaffold)
-		if success {
-			print_success("Created config file: %s", toml_file)
-			created_files += 1
-		} else {
-			ok = false
-			print_error_simple("Failed to create config file: %s", toml_file)
-		}
-	} else if !os.is_file(toml_file) {
-		print_error_simple("Expected a regular file at %s", toml_file)
-		ok = false
-	} else {
-		print_info("Config file already exists: %s", toml_file)
-	}
-
-	// One summary after every file, counting them all (it said "Created 3"
-	// after five "Created" lines, OKAMI-357).
-	if created_files > 0 {
-		print_success("Created %d config file(s)", created_files)
-	} else if ok {
-		print_info("All config files already exist")
 	}
 
 	return ok
+}
+
+// The "add this line to your rc file" step, as a Next steps panel.
+print_init_next_step :: proc(comment: string, command: string) {
+	help_examples("Next steps", []Help_Example{{comment, command}})
 }
 
 update_shell_rc :: proc(shell: ShellType, ext: string) {
@@ -677,18 +703,22 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 	defer delete(rc_file_path)
 
 	source_line := bootstrap_source_line(ext)
+	rc_shown := optimize_tilde(rc_file_path)
+	manual := fmt.tprintf("To initialize wayu manually, add this line to your %s:", rc_shown)
 
 	// Check if RC file exists
 	if !os.exists(rc_file_path) {
-		fmt.printfln("\nNo %s found. Create one and add the following line:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(
+			fmt.tprintf("No %s found. Create one and add the following line:", rc_shown),
+			source_line,
+		)
 		return
 	}
 
 	// Read RC file
 	data, read_err := os.read_entire_file(rc_file_path, context.allocator)
 	if read_err != nil {
-		fmt.eprintfln("Error: Failed to read %s", rc_file_path)
+		print_error_simple("Failed to read %s", rc_file_path)
 		return
 	}
 	defer delete(data)
@@ -697,27 +727,25 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	// Check if wayu is already sourced
 	if strings.contains(content, "wayu/init") {
-		fmt.println("\n✓ Wayu is already initialized in your shell RC file")
+		print_success("Wayu is already initialized in your shell RC file")
 		return
 	}
 
 	// Ask user if they want to update (only if stdin is a TTY)
-	fmt.printfln("\nWayu setup is complete!")
+	print_success("Wayu setup is complete!")
 
 	// Only prompt if stdin is a TTY (interactive mode)
 	if !os.is_tty(os.stdin) {
-		fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(manual, source_line)
 		return
 	}
 
-	fmt.printfln("Would you like to add wayu to your %s? [Y/n]: ", rc_file_path)
+	fmt.printfln(" Would you like to add wayu to your %s? [Y/n]: ", rc_file_path)
 
 	input_buf: [10]byte
 	n, err := os.read(os.stdin, input_buf[:])
 	if err != nil {
-		fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(manual, source_line)
 		return
 	}
 
@@ -731,22 +759,23 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 		// The RC file is the user's, not ours: never modify it without a
 		// restorable copy.
 		if !create_backup_cli(rc_file_path) {
-			fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-			fmt.printfln("  %s", source_line)
+			print_init_next_step(manual, source_line)
 			return
 		}
 
 		write_err := write_file_atomic(rc_file_path, transmute([]byte)new_content)
 		if write_err != nil {
-			fmt.eprintfln("Error: Failed to write to %s", rc_file_path)
+			print_error_simple("Failed to write to %s", rc_file_path)
 			return
 		}
 
-		fmt.printfln("✓ Successfully added wayu to %s", rc_file_path)
-		fmt.printfln("Run 'source %s' or restart your shell to apply changes", rc_file_path)
+		print_success("Successfully added wayu to %s", rc_file_path)
+		print_init_next_step(
+			"Apply the changes now, or restart your shell",
+			fmt.tprintf("source %s", rc_file_path),
+		)
 	} else {
-		fmt.printfln("\nTo manually initialize wayu, add this line to your %s:", rc_file_path)
-		fmt.printfln("  %s", source_line)
+		print_init_next_step(manual, source_line)
 	}
 }
 

@@ -257,7 +257,7 @@ class InitIntegrationTest
          entries['paths'].any? { |e| e['dir'] == '/tmp' } &&
          entries['aliases'].any? { |e| e['name'] == 'reinit_ll' } &&
          entries['env'].any? { |e| e['name'] == 'REINIT_X' } &&
-         output.include?('All config files already exist') && !output.include?('Created config file')
+         output.include?('All directories and config files already exist') && !output.include?('created │')
     check_result(ok, "changed: #{before.keys.reject { |f| before[f] == after[f] }}\n#{output}")
   end
 
@@ -269,12 +269,14 @@ class InitIntegrationTest
     dry_ok = status.success? && output.include?('DRY RUN') &&
              !Dir.exist?(@config_dir) && !File.exist?("#{@data_dir}/init.zsh")
     real, = run_wayu('init --no-color')
-    # '✓ ' prefix: a -debug build (CI ASan) also logs "Created config file:".
-    created = real.scan('✓ Created config file:').size
-    summary = real[/Created (\d+) config file\(s\)/, 1].to_i
+    # One table row per file ("│ <path> │ file │ created │"), then the count
+    # under the table.
+    row = /│ file\s+│ created\s+│/
+    created = real.scan(row).size
+    summary = real[/(\d+) config files? created/, 1].to_i
     # OKAMI-357: the summary came before the last two files and said 3.
     count_ok = created >= 5 && summary == created &&
-               real.rindex('✓ Created config file:') < real.index(/✓ Created \d+ config file/)
+               real.rindex(row) < real.index(/\d+ config files? created/)
     check_result(dry_ok && count_ok, "dry_ok=#{dry_ok} created=#{created} summary=#{summary}\n#{output}")
   end
 

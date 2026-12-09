@@ -328,7 +328,7 @@ class ScriptIntegrationTest
     # Moved: originals of imported files are gone, skipped ones stay.
     moved_ok = imported.none? { |n| File.exist?("#{dir}/#{n}") || File.exist?("#{dir}/#{n}.swift") } &&
                skipped.keys.all? { |n| File.exist?("#{dir}/#{n}") || File.symlink?("#{dir}/#{n}") }
-    reasons_ok = skipped.all? { |n, why| out.lines.any? { |l| l.include?("#{dir}/#{n}:") && l.include?(why) } }
+    reasons_ok = skipped.all? { |n, why| out.lines.any? { |l| l.include?("#{dir}/#{n} ") && l.include?(why) } }
     shebangs_ok = File.readlines("#{scripts_dir}/rb.rb").first.strip == '#!/usr/bin/ruby' &&
                   File.readlines("#{scripts_dir}/zz.zsh").first.strip == '#!/usr/bin/env zsh' &&
                   File.readlines("#{scripts_dir}/tsy.ts").first.strip == '#!/Users/someone/.bun/bin/bun'

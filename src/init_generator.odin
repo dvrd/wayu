@@ -435,20 +435,25 @@ warn_customized_init :: proc(path, current: string) {
 }
 
 // Generate all optimized init files (v2 with all optimizations) for every
-// initialized shell (see shells_to_generate), printing what was written as
-// `#` comments (harmless if stdout is captured into a shell). `plugins`:
-// also regenerate plugins.<ext> from plugins.json.
+// initialized shell (see shells_to_generate), then list what was written in
+// a table. `plugins`: also regenerate plugins.<ext> from plugins.json.
 generate_optimized_init_all :: proc(plugins := true) -> bool {
 	failed: [ShellType]bool
 	shells, n := shells_to_generate()
 
 	if wayu.dry_run {
-		fmt.println("# [DRY RUN] No files written. Would generate:")
+		t := new_table([]string{"📄 Would generate", "Purpose"})
+		defer table_destroy(&t)
+
 		for s in shells[:n] {
-			for base in ([]string{"core", "path_sync"}) {
-				fmt.printfln("#   %s/%s.%s", wayu.data, base, get_shell_extension(s))
-			}
+			init_generated_rows(&t, s)
 		}
+
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		print_list_footer("DRY RUN: no files written")
 		return true
 	}
 
@@ -465,21 +470,28 @@ generate_optimized_init_all :: proc(plugins := true) -> bool {
 	clear_toml_content_cache()
 	flush_zcompile_batch()
 
+	t := new_table([]string{"📄 Init files generated", "Purpose"})
+	defer table_destroy(&t)
+
 	for s in shells[:n] {
 		if failed[s] {
 			continue
 		}
 
-		ext := get_shell_extension(s)
 		any_zsh = any_zsh || s == .ZSH
-		fmt.println("# Init files generated:")
-		fmt.printfln("#   %s/core.%s       (everything init.%s loads)", wayu.data, ext, ext)
-		fmt.printfln("#   %s/path_sync.%s  (live PATH sync)", wayu.data, ext)
+		init_generated_rows(&t, s)
 	}
-	if any_zsh {
-		fmt.println("#")
-		fmt.println("# core.zsh is compiled to bytecode (core.zsh.zwc) in the background.")
+
+	if len(t.rows) > 0 {
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		if any_zsh {
+			print_list_footer("core.zsh is compiled to bytecode (core.zsh.zwc) in the background")
+		}
 	}
+
 	for bad in failed {
 		if bad {
 			return false
@@ -487,6 +499,23 @@ generate_optimized_init_all :: proc(plugins := true) -> bool {
 	}
 
 	return true
+}
+
+// The two files a shell's init loads: core.<ext> and path_sync.<ext>.
+@(private = "file")
+init_generated_rows :: proc(t: ^Table, s: ShellType) {
+	ext := get_shell_extension(s)
+	table_add_row(
+		t,
+		[]string {
+			optimize_tilde(fmt.tprintf("%s/core.%s", wayu.data, ext)),
+			fmt.tprintf("everything init.%s loads", ext),
+		},
+	)
+	table_add_row(
+		t,
+		[]string{optimize_tilde(fmt.tprintf("%s/path_sync.%s", wayu.data, ext)), "live PATH sync"},
+	)
 }
 
 // Emit `export NAME="value"` lines for [env]. Values keep $VAR expansion,
@@ -2712,7 +2741,7 @@ validate_tools_args :: proc() -> bool {
 	}
 	if !ok {
 		fmt.println(
-			"  Write args as plain words, quoting with '...' where needed (no ; | & < > newlines, $(...), backticks or globs).",
+			" Write args as plain words, quoting with '...' where needed (no ; | & < > newlines, $(...), backticks or globs).",
 		)
 	}
 	return ok
@@ -3657,7 +3686,7 @@ clear_evalcache :: proc() {
 		return
 	}
 	if wayu.dry_run {
-		fmt.printfln("[DRY RUN] Would remove %s", dir)
+		print_info("[DRY RUN] Would remove %s", dir)
 		return
 	}
 	rm_err := os.remove(dir) if fi.type != .Directory else os.remove_all(dir)

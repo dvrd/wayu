@@ -160,6 +160,32 @@ Confirmations name the command to rerun in a &quot;Confirm&quot; panel, and the
 notes after <code class="nw">secrets recipient add</code>/<code class="nw">rm</code> and <code class="nw">secrets adopt</code> are panels.
 <code class="nw">data key fingerprint: …</code>, exit codes and <code class="nw">--json</code> are unchanged.</p>
 </li>
+<li><p><code class="nw">init</code>, <code class="nw">build</code>, <code class="nw">export</code>, <code class="nw">template apply</code>, <code class="nw">completions generate|add|rm</code>, <code>script import|new|edit|rm|build</code>, <code class="nw">function add|rm</code>
+and <code class="nw">path add|rm|clean|dedup</code> print in the same design. <code class="nw">init</code> lists the
+directories and config files in one table (path, kind, <code class="nw">created</code> /
+<code class="nw">exists</code>) with the counts under it, instead of a <code class="nw">✓ Created …</code> line per
+item and <code class="nw">Created N config file(s)</code>. The files a build writes are a table
+instead of <code class="nw"># Init files generated:</code> comment lines. <code class="nw">template apply</code>
+lists every entry in a table (entry, kind, value, <code class="nw">added</code> / <code class="nw">would add</code> /
+<code class="nw">kept (why)</code>) instead of <code class="nw">Adding …</code> / <code class="nw">Keeping …</code> lines. <code class="nw">script import</code>
+shows its results as a table (file, result, detail; <code class="nw">Imported N, skipped M</code> under it), <code class="nw">path clean</code>/<code class="nw">dedup</code> show the entries to remove as a table
+of key and directory, and the &quot;add this line to your rc file&quot; and other
+next steps are a <code class="nw">Next steps</code> panel. The dry-run previews of <code class="nw">init</code>,
+<code class="nw">path</code>, <code class="nw">script</code>, <code class="nw">function</code> and <code class="nw">completions</code> end with a muted
+<code>To apply changes, remove --dry-run flag</code>. Paths in the tables are
+shortened to <code class="nw">~/…</code>. Output that is eval&#39;d or parsed (<code class="nw">export --eval</code>,
+<code class="nw">completions zsh|bash|fish</code>, <code class="nw">get</code>, <code class="nw">--json</code>, <code class="nw">--plain</code>) is unchanged, as
+are exit codes and which lines go to stderr.</p>
+</li>
+<li><p><code class="nw">doctor</code>, <code class="nw">build profile</code>, <code class="nw">optimize</code> and <code class="nw">config scan</code> print in the same
+design. <code class="nw">doctor</code> shows its checks in one table (check, status, details)
+with the counts under it, instead of two lines per check and a &quot;Summary&quot;
+section; <code class="nw">doctor --fix</code> prints that table before and after the fixes.
+<code class="nw">build profile</code> shows the scenarios and the phase breakdown as tables, and
+<code class="nw">optimize</code> the lines that move into wayu. <code class="nw">config scan</code> shows each block
+in a panel. <code class="nw">optimize --check</code>, <code class="nw">--json</code>, exit codes and which lines go to
+stderr are unchanged.</p>
+</li>
 <li><p>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the
 managed aliases, <code class="nw">alias add NAME &#39;COMMAND&#39;</code> and <code class="nw">alias remove NAME --yes</code>
 change them, and <code class="nw">type alias</code> reports it as a builtin. Before, <code class="nw">alias</code> ran

@@ -6,6 +6,7 @@
 package wayu
 
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -1473,52 +1474,51 @@ handle_completions_generate :: proc() {
 		}
 	}
 
-	// Write zsh completion file
-	completion_path := fmt.aprintf("%s/_wayu", completions_dir)
-	defer delete(completion_path)
-
-	zsh_script := generate_wayu_completion_zsh()
-	defer delete(zsh_script)
-	write_ok := safe_write_file(completion_path, transmute([]byte)zsh_script)
-	if !write_ok {
-		print_error("Failed to write completion file")
-		wayu_exit(EXIT_IOERR)
+	// One file per shell, listed in a table once written.
+	files := []struct {
+		name:     string,
+		shell:    string,
+		generate: proc(allocator: mem.Allocator) -> string,
+	} {
+		{"_wayu", "zsh", generate_wayu_completion_zsh},
+		{"wayu.bash", "bash", generate_wayu_completion_bash},
+		{"wayu.fish", "fish", generate_wayu_completion_fish},
 	}
 
-	print_success("Generated: %s", completion_path)
+	t := new_table([]string{"📄 Generated", "Shell"})
+	defer table_destroy(&t)
 
-	// Write bash completion file
-	bash_completion_path := fmt.aprintf("%s/wayu.bash", completions_dir)
-	defer delete(bash_completion_path)
+	for f in files {
+		path := fmt.tprintf("%s/%s", completions_dir, f.name)
+		script := f.generate(context.allocator)
+		write_ok := safe_write_file(path, transmute([]byte)script)
+		delete(script)
+		if !write_ok {
+			completions_print_generated(t)
+			print_error("Failed to write %s completion file", f.shell)
+			wayu_exit(EXIT_IOERR)
+		}
 
-	bash_script := generate_wayu_completion_bash()
-	defer delete(bash_script)
-	write_ok = safe_write_file(bash_completion_path, transmute([]byte)bash_script)
-	if !write_ok {
-		print_error("Failed to write bash completion file")
-		wayu_exit(EXIT_IOERR)
+		table_add_row(&t, []string{optimize_tilde(path), f.shell})
 	}
 
-	print_success("Generated: %s", bash_completion_path)
-
-	// Write fish completion file
-	fish_completion_path := fmt.aprintf("%s/wayu.fish", completions_dir)
-	defer delete(fish_completion_path)
-
-	fish_script := generate_wayu_completion_fish()
-	defer delete(fish_script)
-	write_ok = safe_write_file(fish_completion_path, transmute([]byte)fish_script)
-	if !write_ok {
-		print_error("Failed to write fish completion file")
-		wayu_exit(EXIT_IOERR)
-	}
-
-	print_success("Generated: %s", fish_completion_path)
-	fmt.println()
+	completions_print_generated(t)
 
 	// Nothing to install: core.<ext> puts this dir on fpath (zsh), sources
 	// wayu.bash (bash) and adds it to fish_complete_path (fish).
-	print_info("Loaded by wayu's init in new shells (or now: exec $SHELL)")
+	print_list_footer("Loaded by wayu's init in new shells (or now: exec $SHELL)")
+}
+
+@(private = "file")
+completions_print_generated :: proc(t: Table) {
+	if len(t.rows) == 0 {
+		return
+	}
+
+	out := table_render(t, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
 }
 
 // Generate bash completions for wayu
@@ -1791,18 +1791,15 @@ handle_completions_command :: proc(action: Action, args: []string) {
 	case .ADD:
 		if len(args) < 2 {
 			print_error_simple("Usage: wayu completions add <name> <source-file>")
-			fmt.println("Example: wayu completions add jj /path/to/_jj")
+			help_examples("Example", {{"", "wayu completions add jj /path/to/_jj"}})
 			wayu_exit(EXIT_USAGE)
 		}
 		add_completion(args[0], args[1])
 	case .REMOVE:
 		if len(args) == 0 {
 			print_error("Missing required argument: completion name")
-			fmt.println()
-			fmt.println("Usage: wayu completions rm <name>")
-			fmt.println()
-			fmt.println("Example:")
-			fmt.println("  wayu completions rm jj")
+			help_usage("wayu completions rm <name>")
+			help_examples("Example", {{"", "wayu completions rm jj"}})
 			wayu_exit(EXIT_USAGE)
 		}
 		remove_completion(args[0])
@@ -1870,21 +1867,19 @@ add_completion :: proc(name: string, source_path: string) {
 	// Check if already exists
 	if os.exists(dest_path) {
 		fmt.printfln(
-			"%sWarning:%s Completion '%s' already exists. Overwriting.",
-			WARNING,
-			RESET,
+			"%s⚠ Completion '%s' already exists. Overwriting.%s",
+			get_warning(),
 			completion_name,
+			RESET,
 		)
 	}
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.println()
-		fmt.printfln("%sWould copy to completions directory:%s", BRIGHT_CYAN, RESET)
-		fmt.printfln("  %s -> %s", source_path, dest_path)
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		print_dry_run_lines(
+			"Would copy to completions directory:",
+			fmt.tprintf("  %s -> %s", source_path, dest_path),
+		)
 		return
 	}
 
@@ -1904,9 +1899,11 @@ add_completion :: proc(name: string, source_path: string) {
 
 	print_success("Added completion: %s", completion_name)
 	init_file := fmt.tprintf("%s/init.%s", wayu.data, wayu.shell_ext)
-	fmt.printfln("\n%sNext steps:%s", BRIGHT_CYAN, RESET)
-	fmt.printfln("  source %s", init_file)
-	fmt.printfln("  or restart your shell")
+	fmt.println()
+	help_examples(
+		"Next steps",
+		{{"Load it now, or restart your shell", fmt.tprintf("source %s", init_file)}},
+	)
 }
 
 // Remove completion file
@@ -1922,7 +1919,11 @@ remove_completion :: proc(name: string) {
 
 	if file_path == "" {
 		print_error_simple("Completion not found: %s", name)
-		fmt.printfln("\nRun %swayu completions list%s to see available completions", MUTED, RESET)
+		fmt.printfln(
+			"\n Run %swayu completions list%s to see available completions",
+			get_primary(),
+			RESET,
+		)
 		wayu_exit(EXIT_NOINPUT)
 	}
 
@@ -1934,12 +1935,7 @@ remove_completion :: proc(name: string) {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made")
-		fmt.println()
-		fmt.printfln("%sWould remove completion file:%s", BRIGHT_CYAN, RESET)
-		fmt.printfln("  %s", file_path)
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		print_dry_run_lines("Would remove completion file:", fmt.tprintf("  %s", file_path))
 		return
 	}
 
@@ -2006,8 +2002,8 @@ list_completions :: proc() {
 		if !wayu.plain_output {
 			print_info("No completions installed")
 			fmt.printfln(
-				"\nAdd completions with: %swayu completions add <name> <source-file>%s",
-				MUTED,
+				"\n Add completions with: %swayu completions add <name> <source-file>%s",
+				get_primary(),
 				RESET,
 			)
 		}

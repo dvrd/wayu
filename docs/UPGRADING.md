@@ -47,6 +47,34 @@ releases, so they are listed here too.
   notes after `secrets recipient add`/`rm` and `secrets adopt` are panels.
   `data key fingerprint: …`, exit codes and `--json` are unchanged.
 
+- `init`, `build`, `export`, `template apply`, `completions
+  generate|add|rm`, `script import|new|edit|rm|build`, `function add|rm`
+  and `path add|rm|clean|dedup` print in the same design. `init` lists the
+  directories and config files in one table (path, kind, `created` /
+  `exists`) with the counts under it, instead of a `✓ Created …` line per
+  item and `Created N config file(s)`. The files a build writes are a table
+  instead of `# Init files generated:` comment lines. `template apply`
+  lists every entry in a table (entry, kind, value, `added` / `would add` /
+  `kept (why)`) instead of `Adding …` / `Keeping …` lines. `script import`
+  shows its results as a table (file, result, detail; `Imported N, skipped
+  M` under it), `path clean`/`dedup` show the entries to remove as a table
+  of key and directory, and the "add this line to your rc file" and other
+  next steps are a `Next steps` panel. The dry-run previews of `init`,
+  `path`, `script`, `function` and `completions` end with a muted
+  `To apply changes, remove --dry-run flag`. Paths in the tables are
+  shortened to `~/…`. Output that is eval'd or parsed (`export --eval`,
+  `completions zsh|bash|fish`, `get`, `--json`, `--plain`) is unchanged, as
+  are exit codes and which lines go to stderr.
+
+- `doctor`, `build profile`, `optimize` and `config scan` print in the same
+  design. `doctor` shows its checks in one table (check, status, details)
+  with the counts under it, instead of two lines per check and a "Summary"
+  section; `doctor --fix` prints that table before and after the fixes.
+  `build profile` shows the scenarios and the phase breakdown as tables, and
+  `optimize` the lines that move into wayu. `config scan` shows each block
+  in a panel. `optimize --check`, `--json`, exit codes and which lines go to
+  stderr are unchanged.
+
 - In the native shell, `alias` now runs `wayu alias`: `alias` lists the
   managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`
   change them, and `type alias` reports it as a builtin. Before, `alias` ran

@@ -90,16 +90,11 @@ print_export_formats :: proc() {
 			{"--check", "", "Check if turbo file is up to date"},
 		},
 	)
-	fmt.println()
-	fmt.printfln(" %sTurbo file:%s %s/%s", get_muted(), RESET, wayu.data, turbo_export_file_name())
 
+	turbo_path := optimize_tilde(fmt.tprintf("%s/%s", wayu.data, turbo_export_file_name()))
 	exists, _ := check_turbo_status()
-	if exists {
-		fmt.printfln(" %s✓ Turbo file exists%s", get_success(), RESET)
-	} else {
-		fmt.printfln(" %s○ Turbo file not generated yet%s", get_warning(), RESET)
-		fmt.printfln(" %sRun: wayu export --turbo%s", get_primary(), RESET)
-	}
+	status := "exists" if exists else "not generated yet (run: wayu export --turbo)"
+	help_panel("Turbo file", {{turbo_path, "", status}})
 }
 
 // Generate the unified turbo export file
@@ -113,7 +108,8 @@ generate_turbo_export :: proc(dry_run: bool) {
 
 	if dry_run {
 		print_header("DRY RUN - No changes will be made")
-		fmt.printfln("%sWould generate:%s %s", BRIGHT_CYAN, RESET, output_path)
+		fmt.println()
+		fmt.printfln(" Would generate: %s%s%s", get_primary(), output_path, RESET)
 		fmt.println()
 	}
 
@@ -121,14 +117,14 @@ generate_turbo_export :: proc(dry_run: bool) {
 	defer delete(content)
 
 	if dry_run {
-		fmt.printfln("%sContent preview (first 500 chars):%s", get_muted(), RESET)
+		print_section("Content preview (first 500 chars)")
 		preview := content
 		if len(preview) > 500 {
 			preview = fmt.tprintf("%s...", preview[:500])
 		}
 		fmt.println(preview)
 		fmt.println()
-		fmt.printfln("%sTo apply, remove --dry-run flag%s", get_muted(), RESET)
+		print_list_footer("To apply, remove --dry-run flag")
 		return
 	}
 
@@ -150,21 +146,27 @@ generate_turbo_export :: proc(dry_run: bool) {
 
 	print_success("Turbo export generated: %s", output_path)
 	fmt.println()
-	fmt.printfln(
-		"turbo.%s has the same content as core.%s (what init.%s loads): every feature,",
-		get_shell_extension(wayu.shell),
-		get_shell_extension(wayu.shell),
-		get_shell_extension(wayu.shell),
+	ext := get_shell_extension(wayu.shell)
+	help_examples(
+		"Next steps",
+		{
+			{
+				fmt.tprintf(
+					"turbo.%s has the same content as core.%s (what init.%s loads): every feature, same speed. wayu keeps it up to date; sourcing init is equivalent:",
+					ext,
+					ext,
+					ext,
+				),
+				fmt.tprintf("source \"%s/init.%s\"", wayu.data, ext),
+			},
+			{
+				"Eval mode (env, PATH and aliases only):",
+				"wayu export --eval | source" if \
+					wayu.shell == .FISH else \
+					"eval \"$(wayu export --eval)\"",
+			},
+		},
 	)
-	fmt.println("same speed. wayu keeps it up to date; sourcing init is equivalent:")
-	fmt.printfln("  source \"%s/init.%s\"", wayu.data, get_shell_extension(wayu.shell))
-	fmt.println()
-	fmt.printfln("%sEval mode (env, PATH and aliases only):%s", get_secondary(), RESET)
-	if wayu.shell == .FISH {
-		fmt.println("  wayu export --eval | source")
-	} else {
-		fmt.printfln("  eval \"$(wayu export --eval)\"")
-	}
 }
 
 // Turbo content: since OKAMI-284 the same generated output as core.<ext>
@@ -301,13 +303,25 @@ handle_export_check :: proc() {
 
 	if !exists {
 		fmt.printfln("%s✗ Turbo file not found%s", get_warning(), RESET)
-		fmt.printfln("%sRun: wayu export --turbo%s", get_primary(), RESET)
+		fmt.printfln(
+			"  %sRun:%s %swayu export --turbo%s",
+			get_muted(),
+			RESET,
+			get_primary(),
+			RESET,
+		)
 		wayu_exit(EXIT_CONFIG)
 	}
 
 	if !current {
 		fmt.printfln("%s⚠ Turbo file is outdated%s", get_warning(), RESET)
-		fmt.printfln("%sRegenerate: wayu export --turbo%s", get_primary(), RESET)
+		fmt.printfln(
+			"  %sRegenerate:%s %swayu export --turbo%s",
+			get_muted(),
+			RESET,
+			get_primary(),
+			RESET,
+		)
 		wayu_exit(EXIT_CONFIG)
 	}
 
