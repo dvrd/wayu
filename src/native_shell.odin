@@ -487,6 +487,26 @@ NATIVE_BUILTINS :: [?]string {
 	"continue",
 }
 
+// `alias` runs `wayu alias`: it lists, adds and removes the managed aliases
+// the session loads (a change applies from the next line). It runs as a
+// child, like any program, so pipes, redirections and Ctrl-C work. A managed
+// function or an alias named `alias` takes precedence.
+native_is_wayu_alias :: proc(s: ^Native_Session, name: string) -> bool {
+	return name == "alias" && name not_in s.functions && name not_in s.definitions
+}
+
+native_wayu_alias_args :: proc(args: []string) -> []string {
+	exe, err := os.get_executable_path(context.temp_allocator)
+	if err != nil || exe == "" {
+		exe = "wayu"
+	}
+
+	launch := make([dynamic]string, 0, len(args) + 1, context.temp_allocator)
+	append(&launch, exe, "alias")
+	append(&launch, ..args[1:])
+	return launch[:]
+}
+
 native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 	if name in s.definitions || name != "" && name == s.jump_cmd {
 		return true
@@ -837,6 +857,8 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		launch := args[:]
 		if fn, found := s.functions[name]; found && !builtin {
 			launch = native_function_args(fn, args[:])
+		} else if !builtin && native_is_wayu_alias(s, name) {
+			launch = native_wayu_alias_args(args[:])
 		}
 
 		for arg in launch {append(&argv, strings.clone_to_cstring(arg, context.temp_allocator))}
