@@ -28,7 +28,9 @@ releases, so they are listed here too.
   and the full URL. A script that read `secrets list` (or any of these) as
   text should use the new `--plain` flag: the rows only, tab-separated when
   piped (aligned on a terminal), no frame, colors or counts (see docs/cli.md, "Plain output"). `--json` is
-  unchanged.
+  unchanged. Screen titles (doctor, init, build, dry-run previews, ...) are
+  drawn as a gray rule (`── Title ───`) instead of a colored line with an
+  icon.
 
 - In the native shell, `alias` now runs `wayu alias`: `alias` lists the
   managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`

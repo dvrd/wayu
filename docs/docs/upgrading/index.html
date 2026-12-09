@@ -142,7 +142,9 @@ were plain lines before; <code class="nw">plugin list</code> shows <code class="
 and the full URL. A script that read <code class="nw">secrets list</code> (or any of these) as
 text should use the new <code class="nw">--plain</code> flag: the rows only, tab-separated when
 piped (aligned on a terminal), no frame, colors or counts (see docs/cli.md, &quot;Plain output&quot;). <code class="nw">--json</code> is
-unchanged.</p>
+unchanged. Screen titles (doctor, init, build, dry-run previews, ...) are
+drawn as a gray rule (<code class="nw">── Title ───</code>) instead of a colored line with an
+icon.</p>
 </li>
 <li><p>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the
 managed aliases, <code class="nw">alias add NAME &#39;COMMAND&#39;</code> and <code class="nw">alias remove NAME --yes</code>

@@ -78,15 +78,14 @@ test_print_info :: proc(t: ^testing.T) {
 @(test)
 test_print_header :: proc(t: ^testing.T) {
 	// Test that print_header doesn't crash
-	wayu.print_header("Header", wayu.EMOJI_ROCKET)
-	wayu.print_header("Header with default emoji")
+	wayu.print_header("Header")
 	testing.expect(t, true, "print_header should not crash")
 }
 
 @(test)
 test_print_section :: proc(t: ^testing.T) {
 	// Test that print_section doesn't crash
-	wayu.print_section("Section", wayu.EMOJI_INFO)
+	wayu.print_section("Section")
 	testing.expect(t, true, "print_section should not crash")
 }
 
