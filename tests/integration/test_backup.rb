@@ -367,7 +367,7 @@ class BackupIntegrationTest
 
     output, status = run_wayu("backup help")
 
-    if output.include?("wayu backup") && output.include?("EXAMPLES")
+    if output.include?("wayu backup") && output.include?("Examples")
       puts "✓"
       @passed += 1
     else

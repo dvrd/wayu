@@ -1366,70 +1366,48 @@ startup_file_for_backup_name :: proc(name: string) -> string {
 
 // Help for backup command
 print_backup_help :: proc() {
-	// Title
-	fmt.printf(
-		"\n%s%swayu backup - Manage configuration backups%s\n\n",
-		BOLD,
-		get_primary(),
-		RESET,
+	help_usage(
+		"wayu backup list [config-type]",
+		"wayu backup restore <config-type> [N|file] --yes",
+		"wayu backup remove [config-type]",
+		"wayu backup help",
 	)
+	help_description(
+		"Manage configuration backups. 'restore' restores the newest backup, or #N / a file from 'wayu backup list'; 'remove' cleans up old backups.",
+	)
+	if spec := find_command_spec_by_name("backup"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec, {{"--yes", "-y", "Confirm restore and remove"}})
+	}
 
-	// Usage section
-	fmt.printf("%s%sUSAGE:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  wayu backup list [config-type]     List all backups (or for specific config)")
-	fmt.println("  wayu backup restore <config-type> [N|file] --yes")
-	fmt.println("                                     Restore the newest backup, or #N /")
-	fmt.println("                                     a file from 'wayu backup list'")
-	fmt.println("  wayu backup remove [config-type]   Clean up old backups (alias: rm)")
-	fmt.println("  wayu backup help                   Show this help")
-
-	// Config types section
-	fmt.printf("\n%s%sCONFIG TYPES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  toml       wayu.toml")
-	fmt.println("  entries    entries.json (path, alias and constants are the same file —")
-	fmt.println("             a restore reverts all PATH entries, aliases and constants)")
-
-	// Examples section
-	fmt.printf("\n%s%sEXAMPLES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf("  %s# List all backups%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup list%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# List path backups only%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup list path%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Restore path configuration from backup%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup restore path --yes%s\n", get_muted(), RESET)
-	fmt.printf(
-		"  %swayu backup restore path 3 --yes   # #3 from 'wayu backup list'%s\n",
-		get_muted(),
-		RESET,
+	help_panel(
+		"Config types",
+		{
+			{"toml", "", "wayu.toml"},
+			{
+				"entries",
+				"",
+				"entries.json (path, alias and constants are the same file: a restore reverts all PATH entries, aliases and constants)",
+			},
+		},
 	)
-	fmt.println()
-	fmt.printf("  %s# Clean up old backups%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu backup rm%s\n", get_muted(), RESET)
-
-	// Notes section
-	fmt.printf("\n%s%sNOTES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf(
-		"  %s• Backups are created automatically before modifications%s\n",
-		get_muted(),
-		RESET,
+	help_examples(
+		"Examples",
+		{
+			{"List all backups", "wayu backup list"},
+			{"List path backups only", "wayu backup list path"},
+			{"Restore path configuration from backup", "wayu backup restore path --yes"},
+			{"Restore #3 from 'wayu backup list'", "wayu backup restore path 3 --yes"},
+			{"Clean up old backups", "wayu backup rm"},
+		},
 	)
-	fmt.printf(
-		"  %s• Only the last 5 backups are kept per file; one backup per command%s\n",
-		get_muted(),
-		RESET,
+	help_notes(
+		"Notes",
+		{
+			"Backups are created automatically before modifications",
+			"Only the last 5 backups are kept per file; one backup per command",
+			fmt.tprintf("Backup files are stored in %s/backup/", wayu.data),
+			"Restore backs up the current file first ([pre-restore]); without N it uses the newest backup that is not a [pre-restore] one",
+		},
 	)
-	fmt.printf("  %s• Backup files are stored in %s/backup/%s\n", get_muted(), wayu.data, RESET)
-	fmt.printf(
-		"  %s• Restore backs up the current file first ([pre-restore]); without N it%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.printf(
-		"  %s  uses the newest backup that is not a [pre-restore] one%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.println()
 }

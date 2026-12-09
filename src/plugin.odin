@@ -727,105 +727,92 @@ handle_plugin_command :: proc(action: Action, args: []string) {
 // ============================================================================
 
 print_plugin_help :: proc() {
-	fmt.printf("\n%s%swayu plugin - Plugin management%s\n\n", BOLD, get_primary(), RESET)
-	fmt.printf("%s%sUSAGE:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  wayu plugin <action> [arguments]")
-	fmt.printf("\n%s%sACTIONS:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  add <name-or-url>       Install plugin (--use <glob>: files to load;")
-	fmt.println("                          see 'wayu plugin add help')")
-	fmt.println("  remove <name> --yes     Remove plugin (alias: rm)")
-	fmt.println("  list                    List installed plugins")
-	fmt.println("  enable <name>           Enable disabled plugin")
-	fmt.println("  disable <name>          Disable plugin without removing")
-	fmt.println("  priority <name> <num>   Set plugin load priority (lower = earlier)")
-	fmt.println("  get <name>              Show plugin info and copy URL to clipboard")
-	fmt.println("  check                   Check all plugins for updates")
-	fmt.println("  update <name|--all>     Update specific plugin or all plugins")
-	fmt.println("  restore                 Restore missing checkouts from plugins.json")
-	fmt.println("  search [query]          Browse popular plugins (filter by optional query)")
-	fmt.println("  help                    Show this help message")
-	fmt.println()
-	fmt.println("  <name> must match an installed plugin exactly; on a miss, similar")
-	fmt.println("  names are listed on stderr and the command exits 65.")
-	fmt.printf("\n%s%sEXAMPLES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf("  %s# Install popular plugin%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin add syntax-highlighting%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Install from URL%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin add https://github.com/user/plugin.git%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Show all plugins%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin list%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Get plugin info + copy URL%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin get syntax-highlighting%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Load a specific file of the repository%s\n", get_muted(), RESET)
-	fmt.printf(
-		"  %swayu plugin add https://github.com/user/theme.git --use 'theme.zsh'%s\n",
-		get_muted(),
-		RESET,
+	help_usage(
+		"wayu plugin <action> [arguments]",
+		"wayu plugin add <name-or-url> [--use <glob>]",
+		"wayu plugin remove <name> --yes",
+		"wayu plugin list",
+		"wayu plugin enable <name>",
+		"wayu plugin disable <name>",
+		"wayu plugin priority <name> <num>",
+		"wayu plugin get <name>",
+		"wayu plugin check",
+		"wayu plugin update <name|--all>",
+		"wayu plugin restore",
+		"wayu plugin search [query]",
 	)
-	fmt.println()
-	fmt.printf("  %s# Remove a plugin%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin remove syntax-highlighting --yes%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Check for plugin updates%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin check%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Update specific plugin%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin update zsh-autosuggestions%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Update all plugins%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin update --all%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Browse all popular plugins%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin search%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Search popular plugins by keyword%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin search syntax%s\n", get_muted(), RESET)
-	fmt.printf("\n%s%sPOPULAR PLUGINS:%s\n", BOLD, get_secondary(), RESET)
-	count := 0
-	for entry in POPULAR_PLUGINS {
-		if count >= 5 {
-			break
-		}
-		fmt.printf("  %s• %s - %s%s\n", get_muted(), entry.key, entry.info.description, RESET)
-		count += 1
+	help_description("Plugin management.")
+	if spec := find_command_spec_by_name("plugin"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec)
 	}
-	fmt.println()
+
+	help_notes(
+		"Notes",
+		{
+			"<name> must match an installed plugin exactly; on a miss, similar names are listed on stderr and the command exits 65.",
+			"add: --use <glob> names the files to load; see 'wayu plugin add help'.",
+			"priority: lower numbers load earlier.",
+			"get shows plugin info and copies its URL to the clipboard.",
+			"search browses popular plugins, filtered by the optional query.",
+			"update takes a plugin name or --all; disable keeps the plugin installed.",
+		},
+	)
+	help_examples(
+		"Examples",
+		{
+			{"Install popular plugin", "wayu plugin add syntax-highlighting"},
+			{"Install from URL", "wayu plugin add https://github.com/user/plugin.git"},
+			{"Show all plugins", "wayu plugin list"},
+			{"Get plugin info + copy URL", "wayu plugin get syntax-highlighting"},
+			{
+				"Load a specific file of the repository",
+				"wayu plugin add https://github.com/user/theme.git --use 'theme.zsh'",
+			},
+			{"Remove a plugin", "wayu plugin remove syntax-highlighting --yes"},
+			{"Check for plugin updates", "wayu plugin check"},
+			{"Update specific plugin", "wayu plugin update zsh-autosuggestions"},
+			{"Update all plugins", "wayu plugin update --all"},
+			{"Browse all popular plugins", "wayu plugin search"},
+			{"Search popular plugins by keyword", "wayu plugin search syntax"},
+		},
+	)
+
+	popular := make([dynamic]Help_Row, context.temp_allocator)
+	for entry in POPULAR_PLUGINS[:min(5, len(POPULAR_PLUGINS))] {
+		append(&popular, Help_Row{entry.key, "", entry.info.description})
+	}
+
+	help_panel("Popular plugins", popular[:])
 }
 
 print_plugin_add_help :: proc() {
-	fmt.printf("\n%s%swayu plugin add - Install plugin%s\n\n", BOLD, get_primary(), RESET)
-	fmt.printf("%s%sUSAGE:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  wayu plugin add <name-or-url>[@<commit>]")
-	fmt.println()
-	fmt.println("  URLs must use https://, ssh://, git@host: or file:// (http:// is refused).")
-	fmt.println("  Appending @<commit> (7-40 hex digits) pins the plugin to that commit;")
-	fmt.println("  pinned plugins are skipped by 'plugin update' and verified by 'plugin check'.")
-	fmt.println()
-	fmt.println("  Without --use, wayu loads the first of <name>.plugin.<ext>, <name>.<ext>,")
-	fmt.println("  <name>-init.<ext>, init.<ext>, plugin.<ext> (zsh: <name>.zsh-theme;")
-	fmt.println("  zsh/bash: <name>.plugin.sh, <name>.sh) at the repository root, else every")
-	fmt.println("  top-level *.<ext> (zsh: else *.zsh-theme); fish also loads conf.d/*.fish and")
-	fmt.println("  functions/*.fish. A plugin with nothing to load is not installed.")
-	fmt.printf("\n%s%sOPTIONS:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  --use <glob>   File(s) at the repository root to load instead (repeatable)")
-	fmt.printf("\n%s%sEXAMPLES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf("  %swayu plugin add syntax-highlighting%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu plugin add https://github.com/user/plugin.git%s\n", get_muted(), RESET)
-	fmt.printf(
-		"  %swayu plugin add https://github.com/user/plugin.git@1a2b3c4%s\n",
-		get_muted(),
-		RESET,
+	help_usage("wayu plugin add <name-or-url>[@<commit>]")
+	help_description("Install a plugin.")
+	help_notes(
+		"Notes",
+		{
+			"URLs must use https://, ssh://, git@host: or file:// (http:// is refused).",
+			"Appending @<commit> (7-40 hex digits) pins the plugin to that commit; pinned plugins are skipped by 'plugin update' and verified by 'plugin check'.",
+			"Without --use, wayu loads the first of <name>.plugin.<ext>, <name>.<ext>, <name>-init.<ext>, init.<ext>, plugin.<ext> (zsh: <name>.zsh-theme; zsh/bash: <name>.plugin.sh, <name>.sh) at the repository root, else every top-level *.<ext> (zsh: else *.zsh-theme); fish also loads conf.d/*.fish and functions/*.fish. A plugin with nothing to load is not installed.",
+		},
 	)
-	fmt.printf(
-		"  %swayu plugin add https://github.com/user/theme.git --use 'theme.zsh'%s\n",
-		get_muted(),
-		RESET,
+	help_panel(
+		"Options",
+		{
+			{"--use", "<glob>", "File(s) at the repository root to load instead (repeatable)"},
+			{"--help", "-h", "Show this help"},
+		},
 	)
-	fmt.println()
+	help_examples(
+		"Examples",
+		{
+			{"", "wayu plugin add syntax-highlighting"},
+			{"", "wayu plugin add https://github.com/user/plugin.git"},
+			{"", "wayu plugin add https://github.com/user/plugin.git@1a2b3c4"},
+			{"", "wayu plugin add https://github.com/user/theme.git --use 'theme.zsh'"},
+		},
+	)
 }
 
 // Explain (stderr) why `plugin add` refused a checkout with nothing to load.

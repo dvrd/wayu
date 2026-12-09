@@ -1570,41 +1570,51 @@ script_watch_paths :: proc(out: ^[dynamic]string) {
 }
 
 print_script_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu script - Manage standalone scripts on PATH%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.println(
-		"  wayu script new <name> [--lang <lang>]  Create a script, open it in $EDITOR, build it",
+	help_usage(
+		"wayu script new <name> [--lang <lang>]",
+		"wayu script edit <name>",
+		"wayu script list [--json]",
+		"wayu script remove <name> --yes",
+		"wayu script import <file>... [--copy]",
+		"wayu script build [<name>...]",
 	)
-	fmt.println("  wayu script edit <name>                 Open in $EDITOR, rebuild")
-	fmt.println("  wayu script list [--json]               List scripts")
-	fmt.println("  wayu script remove <name> --yes         Delete the source and its bin entry")
-	fmt.println(
-		"  wayu script import <file>... [--copy]   Import existing scripts (moved unless --copy)",
+	help_description("Manage standalone scripts on PATH (any language).")
+	if spec := find_command_spec_by_name("script"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec)
+	}
+
+	help_panel(
+		"Files",
+		{
+			{optimize_tilde(fmt.tprintf("%s/scripts/", wayu.data)), "", "Script sources"},
+			{
+				optimize_tilde(fmt.tprintf("%s/bin/", wayu.data)),
+				"",
+				"Executables (first on wayu's PATH entries)",
+			},
+		},
 	)
-	fmt.println(
-		"  wayu script build [<name>...]           Build stale scripts (or the ones named)",
+	help_notes(
+		"Notes",
+		{
+			"new creates a script, opens it in $EDITOR and builds it; edit opens it in $EDITOR and rebuilds it.",
+			"remove deletes the source and its bin entry.",
+			"import moves existing scripts in (unless --copy).",
+			"build builds the stale scripts, or the ones named.",
+			"Interpreted scripts are linked; swift is compiled with swiftc, and any source with a header comment line like  // wayu: build = cc -O2 -o {out} {src}  is built with that command.",
+			"Default language: [scripts] default_lang in wayu.toml, else swift.",
+			fmt.tprintf("Languages: %s", script_lang_names()),
+		},
 	)
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.printfln(
-		"  Sources live in %s/scripts/, executables in %s/bin/ (first on",
-		wayu.data,
-		wayu.data,
+	help_examples(
+		"Examples",
+		{
+			{"Create a Python script", "wayu script new hello --lang python"},
+			{"Preview importing every file in ~/bin", "wayu script import ~/bin/* --dry-run"},
+			{"Delete a script", "wayu script remove hello --yes"},
+		},
 	)
-	fmt.println("  wayu's PATH entries). Interpreted scripts are linked; swift is compiled")
-	fmt.println("  with swiftc, and any source with a header comment line like")
-	fmt.println("    // wayu: build = cc -O2 -o {out} {src}")
-	fmt.println("  is built with that command.")
-	fmt.println("  Default language: [scripts] default_lang in wayu.toml, else swift.")
-	fmt.printfln("  Languages: %s", script_lang_names())
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu script new hello --lang python")
-	fmt.println("  wayu script import ~/bin/* --dry-run")
-	fmt.println("  wayu script remove hello --yes")
-	fmt.println()
 }
 
 // Put <data>/bin (script_path_value) first in a PATH value list owned by

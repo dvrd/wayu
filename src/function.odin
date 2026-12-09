@@ -356,22 +356,28 @@ launch_editor :: proc(file: string) -> bool {
 }
 
 print_function_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu function - Manage custom shell functions%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.println("  wayu function add <name>     Create/edit a function file in $EDITOR")
-	fmt.println("  wayu function list           List defined functions")
-	fmt.println("  wayu function remove <name>  Delete a function file (needs --yes)")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.printfln("  Functions live as individual files in %s/functions/", wayu.data)
-	fmt.println("  and are sourced when your shell starts. 'add' seeds a skeleton")
-	fmt.println("  matching your shell and opens it in your editor.")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu function add mkcd")
-	fmt.println("  wayu function list")
-	fmt.println("  wayu function remove mkcd --yes")
-	fmt.println()
+	help_usage(
+		"wayu function add <name>",
+		"wayu function list",
+		"wayu function remove <name> --yes",
+	)
+	help_description(
+		fmt.tprintf(
+			"Manage custom shell functions. Functions live as individual files in %s/functions/ and are sourced when your shell starts. 'add' seeds a skeleton matching your shell and opens it in your editor; 'remove' deletes a function file (needs --yes).",
+			wayu.data,
+		),
+	)
+	if spec := find_command_spec_by_name("function"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec, {{"--yes", "-y", "Confirm remove"}})
+	}
+
+	help_examples(
+		"Examples",
+		{
+			{"", "wayu function add mkcd"},
+			{"", "wayu function list"},
+			{"", "wayu function remove mkcd --yes"},
+		},
+	)
 }

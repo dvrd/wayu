@@ -717,39 +717,36 @@ edit_hooks_config :: proc() {
 
 // Print hooks usage
 print_hooks_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu hooks - Pre/post action hooks%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu hooks              Show configured hooks")
-	fmt.printfln("  wayu hooks edit         Edit hooks configuration")
-	fmt.printfln("  wayu hooks help         Show this help")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Hooks allow running custom commands before/after wayu operations.")
-	fmt.println("  Useful for logging, notifications, or custom integrations.")
-	fmt.println()
-	fmt.printfln("%sCONFIG FILE:%s", get_primary(), RESET)
-	fmt.println("  ~/.config/wayu/hooks.conf")
-	fmt.println()
-	fmt.printfln("%sEXAMPLE HOOKS:%s", get_primary(), RESET)
-	fmt.println()
-	fmt.println("  # Log PATH changes")
-	fmt.println(`  pre_path_add = echo Adding {path} >> ~/wayu.log`)
-	fmt.println()
-	fmt.println("  # Keep a log of new aliases")
-	fmt.println(`  post_alias_add = echo {name}={value} >> ~/wayu-aliases.log`)
-	fmt.println()
-	fmt.println("  # Notify when plugins are installed")
-	fmt.println(
-		`  post_plugin_install = terminal-notifier -title wayu -message "Installed $WAYU_HOOK_NAME"`,
+	help_usage("wayu hooks", "wayu hooks edit", "wayu hooks help")
+	help_description(
+		"Pre/post action hooks. Hooks allow running custom commands before/after wayu's operations. Useful for logging, notifications, or custom integrations. Without an action, shows the configured hooks.",
 	)
-	fmt.println()
-	fmt.printfln("%sPLACEHOLDERS:%s", get_primary(), RESET)
-	fmt.println("  {path} {name} {value}: write them unquoted or inside '...' (for an")
-	fmt.println("  inner sh -c '...'). Inside \"...\" they are refused (exit 78): a nested")
-	fmt.println("  sh -c \"...\" / eval \"...\" would run the value as code. In double")
-	fmt.println("  quotes use \"$WAYU_HOOK_PATH\" / \"$WAYU_HOOK_NAME\" / \"$WAYU_HOOK_VALUE\".")
+	if spec := find_command_spec_by_name("hooks"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec)
+	}
+
+	help_notes("Config file", {"~/.config/wayu/hooks.conf"})
+	help_examples(
+		"Example hooks",
+		{
+			{"Log PATH changes", `pre_path_add = echo Adding {path} >> ~/wayu.log`},
+			{
+				"Keep a log of new aliases",
+				`post_alias_add = echo {name}={value} >> ~/wayu-aliases.log`,
+			},
+			{
+				"Notify when plugins are installed",
+				`post_plugin_install = terminal-notifier -title wayu -message "Installed $WAYU_HOOK_NAME"`,
+			},
+		},
+	)
+	help_notes(
+		"Placeholders",
+		{
+			`{path} {name} {value}: write them unquoted or inside '...' (for an inner sh -c '...'). Inside "..." they are refused (exit 78): a nested sh -c "..." / eval "..." would run the value as code. In double quotes use "$WAYU_HOOK_PATH" / "$WAYU_HOOK_NAME" / "$WAYU_HOOK_VALUE".`,
+		},
+	)
 }
 
 // Integration with existing commands - call hooks

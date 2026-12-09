@@ -48,7 +48,7 @@ _testcomp "$@"
 	out = checked_cli(t, cli, "completions", "help")
 	testing.expect(
 		t,
-		strings.contains(out, "wayu completions") && strings.contains(out, "EXAMPLES"),
+		strings.contains(out, "wayu completions") && strings.contains(out, "Examples"),
 	)
 	expect_exit(t, cli, 0, "completions", "rm", "mycomp")
 	testing.expect(t, !has_any(checked_cli(t, cli, "completions", "list"), "_testcomp", "_mycomp"))

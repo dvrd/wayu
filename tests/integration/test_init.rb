@@ -294,7 +294,7 @@ class InitIntegrationTest
 
     output, status = run_wayu("init --help")
 
-    if status.success? && output.include?("wayu init - Initialize")
+    if status.success? && output.include?("Usage: wayu init") && output.include?("Initialize wayu")
       puts "✓"
       @passed += 1
     else

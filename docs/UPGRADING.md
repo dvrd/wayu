@@ -8,6 +8,14 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- Help screens (`wayu --help`, `wayu <command> --help`) have a new layout:
+  a `Usage:` line, a short description, then titled boxed panels (Actions,
+  Options, Examples, ...). Names are in wayu's primary color, short forms
+  and aliases in yellow, the frame in gray. The old `USAGE:`/`EXAMPLES:`
+  headings are gone; a script that parses help text needs updating. The
+  information is the same, and `--no-color`/`NO_COLOR` still drop the
+  colors (the frames stay).
+
 - In the native shell, `alias` now runs `wayu alias`: `alias` lists the
   managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`
   change them, and `type alias` reports it as a builtin. Before, `alias` ran

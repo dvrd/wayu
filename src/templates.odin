@@ -396,24 +396,30 @@ apply_full_template :: proc() {
 
 // Print template usage
 print_template_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu template - Configuration presets%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu template list           List available templates")
-	fmt.printfln("  wayu template apply <name>   Apply a template to current config")
-	fmt.printfln("  wayu init --template <name>  Initialize, then apply a template")
-	fmt.println()
-	fmt.println("  Existing entries are kept: a template never overwrites an alias or")
-	fmt.println("  constant you already have. --dry-run shows what would be added.")
-	fmt.println()
-	fmt.printfln("%sAVAILABLE TEMPLATES:%s", get_primary(), RESET)
-	fmt.println("  developer     - Common dev tools (cargo, npm, go)")
-	fmt.println("  minimal       - Fastest startup, essential only")
-	fmt.println("  data-science  - Python, conda, jupyter")
-	fmt.println("  full          - Everything for power users")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu init --template developer")
-	fmt.println("  wayu template apply data-science")
+	help_usage("wayu template list", "wayu template apply <name>", "wayu init --template <name>")
+	help_description("Configuration presets.")
+	if spec := find_command_spec_by_name("template"); spec != nil {
+		help_actions_panel(spec)
+	}
+
+	help_notes(
+		"Notes",
+		{
+			"apply adds a template to the current config; init --template <name> initializes, then applies a template.",
+			"Existing entries are kept: a template never overwrites an alias or constant you already have. --dry-run shows what would be added.",
+		},
+	)
+	help_panel(
+		"Available templates",
+		{
+			{"developer", "", "Common dev tools (cargo, npm, go)"},
+			{"minimal", "", "Fastest startup, essential only"},
+			{"data-science", "", "Python, conda, jupyter"},
+			{"full", "", "Everything for power users"},
+		},
+	)
+	help_examples(
+		"Examples",
+		{{"", "wayu init --template developer"}, {"", "wayu template apply data-science"}},
+	)
 }

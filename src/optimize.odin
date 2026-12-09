@@ -1795,36 +1795,43 @@ optimize_print_plan :: proc(plan: ^OptimizePlan) {
 }
 
 print_optimize_help :: proc() {
-	fmt.println()
-	fmt.printfln(
-		"%swayu optimize - Move installer lines from your shell startup files into wayu%s",
-		BOLD,
-		RESET,
+	spec := find_command_spec_by_name("optimize")
+	help_usage("wayu optimize [--dry-run | --yes | --check]")
+	help_description("Move installer lines from your shell startup files into wayu.")
+	help_options_panel(
+		spec,
+		{
+			{"--dry-run", "-n", "Show the diff without writing (same as no option)"},
+			{"--yes", "-y", "Apply: back up and rewrite the startup files"},
+		},
 	)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.println("  wayu optimize              Show the diff and what moves into wayu")
-	fmt.println("  wayu optimize --dry-run    Same, explicitly without writing")
-	fmt.println("  wayu optimize --yes        Apply: back up and rewrite the startup files")
-	fmt.println("  wayu optimize --check      Exit 1 when lines can be optimized (no writes)")
-	fmt.println()
-	fmt.printfln(
-		"%sWHAT MOVES (lines after the one that loads wayu, outside blocks):%s",
-		get_primary(),
-		RESET,
+	help_examples(
+		"Examples",
+		{
+			{"Show the diff and what moves into wayu", "wayu optimize"},
+			{"Same, explicitly without writing", "wayu optimize --dry-run"},
+			{"Apply: back up and rewrite the startup files", "wayu optimize --yes"},
+			{"Exit 1 when lines can be optimized (no writes)", "wayu optimize --check"},
+		},
 	)
-	fmt.println("  source <(tool completion zsh), eval \"$(tool init zsh)\"   -> cached generator")
-	fmt.println("  fpath=(dir $fpath)                                       -> completion fpath")
-	fmt.println(
-		"  compinit / autoload -Uz compinit                         -> removed (wayu runs it)",
+	help_panel(
+		"What moves",
+		{
+			{`source <(tool completion zsh), eval "$(tool init zsh)"`, "", "cached generator"},
+			{"fpath=(dir $fpath)", "", "completion fpath"},
+			{"compinit / autoload -Uz compinit", "", "removed (wayu runs it)"},
+			{"export PATH=dir:$PATH, path=(dir $path)", "", "PATH entries"},
+			{"alias name=value, export NAME=value", "", "aliases, constants"},
+		},
 	)
-	fmt.println("  export PATH=dir:$PATH, path=(dir $path)                  -> PATH entries")
-	fmt.println("  alias name=value, export NAME=value                      -> aliases, constants")
-	fmt.println("  Secret-looking constants are stored encrypted. Anything else stays.")
-	fmt.println()
-	fmt.printfln("%sUNDO:%s", get_primary(), RESET)
-	fmt.println("  wayu backup restore <rc file key, e.g. .zshrc> --yes")
-	fmt.println()
+	help_notes(
+		"Notes",
+		{
+			"Only lines after the one that loads wayu, outside blocks, move. Anything else stays.",
+			"Secret-looking constants are stored encrypted.",
+		},
+	)
+	help_examples("Undo", {{"", "wayu backup restore <rc file key, e.g. .zshrc> --yes"}})
 }
 
 // ============================================================================

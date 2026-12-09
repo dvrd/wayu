@@ -193,10 +193,19 @@ cli_output :: proc(t: ^testing.T) {
 		listed := false
 		help_text := help
 		for h in strings.split_lines_iterator(&help_text) {
-			desc, _, _ := strings.partition(strings.trim_space(h), "  ")
-			for alias in strings.split(desc, ", ", context.temp_allocator) {
-				if alias == name {
-					listed = true
+			// A "Commands" panel row: "│ name  alias, alias  description │".
+			cells := make([dynamic]string, context.temp_allocator)
+			for cell in strings.split(unbox(h), "  ", context.temp_allocator) {
+				if trimmed := strings.trim_space(cell); trimmed != "" {
+					append(&cells, trimmed)
+				}
+			}
+
+			for cell in cells[:min(len(cells), 2)] {
+				for alias in strings.split(cell, ", ", context.temp_allocator) {
+					if alias == name {
+						listed = true
+					}
 				}
 			}
 		}
@@ -207,7 +216,7 @@ cli_output :: proc(t: ^testing.T) {
 	doc := read_fixture(t, "docs/cli.md")
 	_, _, section := strings.partition(doc, "## Exit codes\n")
 	table, _, _ := strings.partition(section, "\n#")
-	_, _, codes := strings.partition(help, "EXIT CODES:")
+	_, _, codes := strings.partition(help, "Exit codes")
 	count = 0
 	for line in strings.split_lines_iterator(&table) {
 		if !strings.contains(line, "| `EXIT_") {
@@ -217,7 +226,7 @@ cli_output :: proc(t: ^testing.T) {
 		listed := false
 		rows := codes
 		for h in strings.split_lines_iterator(&rows) {
-			words := strings.fields(h, context.temp_allocator)
+			words := strings.fields(unbox(h), context.temp_allocator)
 			if len(words) > 0 && words[0] == fields[1] {
 				listed = true
 			}
@@ -286,4 +295,13 @@ cli_control_chars :: proc(t: ^testing.T) {
 		checked_cli(t, cli, "const", "get", "PWN_TITLE"),
 		fmt.tprintf("%s\n", value),
 	)
+}
+
+// A help panel row without its frame: " │ text │" -> "text".
+@(private = "file")
+unbox :: proc(line: string) -> string {
+	row := strings.trim_space(line)
+	row = strings.trim_prefix(row, "│")
+	row = strings.trim_suffix(row, "│")
+	return strings.trim_space(row)
 }

@@ -231,38 +231,51 @@ build_eval_content :: proc() -> string {
 
 // Print export usage
 print_export_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu export - High-performance shell configuration export%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu export              Generate turbo export file")
-	fmt.printfln("  wayu export --turbo      Same as above (explicit)")
-	fmt.printfln("  wayu export --eval       Print env/PATH/aliases for eval (no writes)")
-	fmt.printfln("  wayu export --check      Exit 0 if the turbo file is current, 78 if not")
-	fmt.printfln("  wayu export --dry-run    Preview without writing")
-	fmt.printfln("  wayu export list         Show available formats")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Writes turbo.<ext>: the same single precomputed file init.<ext> loads")
-	fmt.println("  (core.<ext>), kept up to date by wayu. Sourcing init.<ext> is just")
-	fmt.println(
-		"  as fast; turbo stays for rc files that already use it. fish: wayu export --eval | source.",
+	help_usage(
+		"wayu export",
+		"wayu export --turbo",
+		"wayu export --eval",
+		"wayu export --check",
+		"wayu export --dry-run",
+		"wayu export list",
 	)
-	fmt.println("  --eval prints only constants, PATH entries and aliases (for eval contexts).")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  # Generate turbo file")
-	fmt.println("  wayu export --turbo")
-	fmt.println()
-	fmt.println("  # Use in .zshrc (equivalent to sourcing init.zsh)")
-	fmt.println(
-		"  source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/turbo.zsh\"",
+	help_description("High-performance shell configuration export.")
+	if spec := find_command_spec_by_name("export"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec, {{"--dry-run", "-n", "Preview without writing"}})
+	}
+
+	help_notes(
+		"Notes",
+		{
+			"With no action (or --turbo), export generates the turbo export file.",
+			"--check exits 0 if the turbo file is current, 78 if not.",
+			"Writes turbo.<ext>: the same single precomputed file init.<ext> loads (core.<ext>), kept up to date by wayu. Sourcing init.<ext> is just as fast; turbo stays for rc files that already use it.",
+			"fish: pipe the eval output to source (wayu export --eval | source).",
+			"--eval prints only constants, PATH entries and aliases, for eval contexts (no writes).",
+		},
 	)
-	fmt.println()
-	fmt.println("  # Or eval mode (env, PATH and aliases only)")
-	fmt.println("  eval \"$(wayu export --eval)\"")
-	fmt.println()
-	fmt.printfln("%sTURBO FILE:%s %s/%s", get_muted(), RESET, wayu.data, turbo_export_file_name())
+	help_panel(
+		"Files",
+		{
+			{
+				optimize_tilde(fmt.tprintf("%s/%s", wayu.data, turbo_export_file_name())),
+				"",
+				"Turbo file",
+			},
+		},
+	)
+	help_examples(
+		"Examples",
+		{
+			{"Generate turbo file", "wayu export --turbo"},
+			{
+				"Use in .zshrc (equivalent to sourcing init.zsh)",
+				"source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/turbo.zsh\"",
+			},
+			{"Or eval mode (env, PATH and aliases only)", "eval \"$(wayu export --eval)\""},
+		},
+	)
 }
 
 // Check if the turbo file for the active shell exists and is current: its
