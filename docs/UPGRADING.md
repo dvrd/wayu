@@ -8,6 +8,12 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- The developer component modes are gone: `wayu -c=<component>`,
+  `--snapshot` and `--test` rendered the old dashboard's widgets for golden
+  file tests and have no use since the dashboard was removed. `-c=...` is now
+  an unknown command and `--snapshot` / `--test` unknown options (exit `64`),
+  and the global help no longer lists them. `wayu -c COMMAND` (the native
+  shell) is unchanged.
 - Help screens (`wayu --help`, `wayu <command> --help`) have a new layout:
   a `Usage:` line, a short description, then titled boxed panels (Actions,
   Options, Examples, ...). Names are in wayu's primary color, short forms

@@ -171,31 +171,6 @@ render_text :: proc(screen: ^Screen, x, y: int, text: string) {
 	render_text_styled(screen, x, y, text)
 }
 
-// Render box at position
-tui_render_box :: proc(screen: ^Screen, x, y, width, height: int) {
-	if width < 2 || height < 2 do return
-
-	// Top border
-	screen_set_cell(screen, x, y, Cell{char = '┌'})
-	for i in 1 ..< width - 1 {
-		screen_set_cell(screen, x + i, y, Cell{char = '─'})
-	}
-	screen_set_cell(screen, x + width - 1, y, Cell{char = '┐'})
-
-	// Sides
-	for j in 1 ..< height - 1 {
-		screen_set_cell(screen, x, y + j, Cell{char = '│'})
-		screen_set_cell(screen, x + width - 1, y + j, Cell{char = '│'})
-	}
-
-	// Bottom border
-	screen_set_cell(screen, x, y + height - 1, Cell{char = '└'})
-	for i in 1 ..< width - 1 {
-		screen_set_cell(screen, x + i, y + height - 1, Cell{char = '─'})
-	}
-	screen_set_cell(screen, x + width - 1, y + height - 1, Cell{char = '┘'})
-}
-
 // ============================================================================
 // Styled Rendering Functions (Phase 1: Color System Foundation)
 // ============================================================================

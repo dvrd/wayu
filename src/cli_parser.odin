@@ -3,7 +3,7 @@
 // Extracted from main.odin (2026-04-24) per code review L1. Owns CLI
 // argument parsing: global flags (--dry-run, --yes, --json, --no-color,
 // --shell, --source, --version, --help), command + action
-// resolution, and doctor/component-test option flags.
+// resolution, and doctor option flags.
 //
 // Pure parsing: `parse_args` returns a fully-populated `ParsedArgs` struct.
 // The dispatch logic lives in main.odin's `main()` which interprets the
@@ -22,10 +22,6 @@ ParsedArgs :: struct {
 	path_portable:       bool, // path add --portable, never a literal after --
 
 	// Component testing (PRP-13)
-	component_test:      bool,
-	component_name:      string,
-	component_snapshot:  bool,
-	component_verify:    bool,
 
 	// Doctor options
 	doctor_fix:          bool,
@@ -51,30 +47,26 @@ ParsedArgs :: struct {
 
 // Flag parsing state returned by parse_global_flags.
 GlobalFlags :: struct {
-	component_test:     bool,
-	component_name:     string,
-	component_snapshot: bool,
-	component_verify:   bool,
-	json:               bool,
-	plain:              bool,
-	path_portable:      bool,
+	json:           bool,
+	plain:          bool,
+	path_portable:  bool,
 	// --reveal: position-independent like --full, but only commands whose
 	// command_accepts_flag lists it (list views that mask secrets) take it.
-	reveal:             bool,
+	reveal:         bool,
 	// --secret: `const add` only; like the trailing global long flags it
 	// stays a flag at the end of an add value (`const add K v --secret`).
-	secret:             bool,
-	run_only:           bool, // --run-only (implies --secret)
-	host_only:          bool, // --host-only: `alias add` only, like --secret
-	source_filter:      string,
+	secret:         bool,
+	run_only:       bool, // --run-only (implies --secret)
+	host_only:      bool, // --host-only: `alias add` only, like --secret
+	source_filter:  string,
 	// The --full / -f / --source token given ("" if none), checked once the
 	// command is known: only list views filter by source (OKAMI-353).
-	source_flag:        string,
+	source_flag:    string,
 	// Indexes into filtered_args of dash tokens that were not consumed as
 	// global flags and are not literal (after `--`, add value). Validated
 	// against the command's own flags once the command is known.
-	flag_like:          [dynamic]int,
-	ambiguous_tail:     string,
+	flag_like:      [dynamic]int,
+	ambiguous_tail: string,
 }
 
 // Where global flags are recognised (documented in `wayu help` → FLAGS):
@@ -303,15 +295,6 @@ parse_global_flags :: proc(
 			wayu.dry_run = true
 		case arg == "--yes" || arg == "-y":
 			wayu.yes_flag = true
-		case strings.has_prefix(arg, "-c=") && len(filtered_args) == 0:
-			// The dev component flag only before a command word:
-			// `plugin search -c=dev` is the command's (OKAMI-351).
-			flags.component_test = true
-			flags.component_name = strings.trim_prefix(arg, "-c=")
-		case arg == "--snapshot":
-			flags.component_snapshot = true
-		case arg == "--test":
-			flags.component_verify = true
 		case arg == "--json":
 			flags.json = true
 			wayu.json_output = true
@@ -490,21 +473,9 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	flags := parse_global_flags(args, &parsed, &filtered_args)
 	defer delete(flags.flag_like)
 
-	parsed.component_test = flags.component_test
-	parsed.component_name = flags.component_name
-	parsed.component_snapshot = flags.component_snapshot
-	parsed.component_verify = flags.component_verify
 	parsed.json_output = flags.json
 	parsed.source_filter = flags.source_filter
 	wayu.source_filter = flags.source_filter
-
-	if flags.component_test {
-		if len(filtered_args) > 0 {
-			parsed.args = make([]string, len(filtered_args))
-			copy(parsed.args, filtered_args[:])
-		}
-		return parsed
-	}
 
 	parse_command_and_action(filtered_args[:], &parsed)
 	if flags.path_portable {
@@ -516,13 +487,9 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	}
 	parsed.ambiguous_tail_flag = flags.ambiguous_tail
 	// Flags that mean nothing for this command are usage errors, not
-	// silently ignored (OKAMI-353): --snapshot/--test only go with -c=,
-	// --full/--source only with the PATH/alias/const lists.
-	if flags.component_snapshot {
-		parsed.unknown_flag = "--snapshot"
-	} else if flags.component_verify {
-		parsed.unknown_flag = "--test"
-	} else if len(flags.source_flag) > 0 && !source_filter_applies(parsed.command, parsed.action) {
+	// silently ignored (OKAMI-353): --full/--source only with the
+	// PATH/alias/const lists.
+	if len(flags.source_flag) > 0 && !source_filter_applies(parsed.command, parsed.action) {
 		parsed.unknown_flag = flags.source_flag
 	}
 	for idx in flags.flag_like {

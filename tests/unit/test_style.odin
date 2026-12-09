@@ -7,48 +7,6 @@ import "core:testing"
 // Basic style tests
 // ============================================================================
 
-@(test)
-test_style_creation :: proc(t: ^testing.T) {
-	style := wayu.new_style()
-	testing.expect_value(t, style.foreground, "")
-	testing.expect_value(t, style.background, "")
-	testing.expect_value(t, style.bold, false)
-	testing.expect_value(t, style.italic, false)
-	testing.expect_value(t, style.underline, false)
-}
-
-@(test)
-test_style_render :: proc(t: ^testing.T) {
-	style := wayu.new_style()
-	result := wayu.render(style, "Hello")
-	testing.expect(t, len(result) >= 5, "Result should contain at least the text")
-	defer delete(result)
-
-	bold_style := wayu.Style {
-		bold = true,
-	}
-	bold_result := wayu.render(bold_style, "Bold")
-	testing.expect(t, len(bold_result) > 4, "Bold text should have ANSI codes")
-	defer delete(bold_result)
-}
-
-@(test)
-test_style_builders :: proc(t: ^testing.T) {
-	base := wayu.new_style()
-
-	fg_style := wayu.style_foreground(base, "red")
-	testing.expect_value(t, fg_style.foreground, "red")
-
-	bold_style := wayu.style_bold(base, true)
-	testing.expect_value(t, bold_style.bold, true)
-
-	// Builder chaining
-	styled := wayu.style_foreground(base, "blue")
-	styled = wayu.style_bold(styled, true)
-	testing.expect_value(t, styled.foreground, "blue")
-	testing.expect_value(t, styled.bold, true)
-}
-
 // ============================================================================
 // Width / layout tests
 // ============================================================================
@@ -190,14 +148,3 @@ test_is_wide_character :: proc(t: ^testing.T) {
 // ============================================================================
 // apply_text_only_style test
 // ============================================================================
-
-@(test)
-test_apply_text_only_style :: proc(t: ^testing.T) {
-	style := wayu.Style {
-		bold       = true,
-		foreground = "red",
-	}
-	result := wayu.apply_text_only_style(style, "Test")
-	defer delete(result)
-	testing.expect(t, len(result) > 4, "Styled text should have ANSI codes")
-}

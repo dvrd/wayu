@@ -357,49 +357,6 @@ apply_text_styles :: proc(s: Style, text: string, width: int) -> string {
 	return strings.clone(strings.to_string(builder))
 }
 
-// Apply only text styles (colors, bold, italic) without layout (borders, padding, margins)
-// This is used by table rendering to style individual cells without adding structure
-apply_text_only_style :: proc(s: Style, text: string) -> string {
-	if text == "" {
-		return ""
-	}
-
-	builder: strings.Builder
-	strings.builder_init(&builder)
-	defer strings.builder_destroy(&builder)
-
-	// Apply text formatting
-	if s.bold {
-		strings.write_string(&builder, BOLD)
-	}
-	if s.italic {
-		strings.write_string(&builder, ITALIC)
-	}
-	if s.underline {
-		strings.write_string(&builder, UNDERLINE)
-	}
-	if s.dim {
-		strings.write_string(&builder, DIM)
-	}
-	// Note: strikethrough not currently supported (no constant defined)
-
-	// Apply colors
-	if s.foreground != "" {
-		apply_color(&builder, s.foreground, true)
-	}
-	if s.background != "" {
-		apply_color(&builder, s.background, false)
-	}
-
-	// Write text as-is (no alignment or padding)
-	strings.write_string(&builder, text)
-
-	// Reset formatting
-	strings.write_string(&builder, RESET)
-
-	return strings.clone(strings.to_string(builder))
-}
-
 // Apply color (foreground or background)
 apply_color :: proc(builder: ^strings.Builder, color: string, is_foreground: bool) {
 	// NO_COLOR / --no-color / non-TTY: styles keep their text, drop colors.
@@ -638,24 +595,6 @@ write_spaces :: proc(builder: ^strings.Builder, count: int) {
 // ============================================================================
 // STYLE CREATION AND BUILDERS
 // ============================================================================
-
-// Basic style creation
-new_style :: proc() -> Style {
-	return Style{}
-}
-
-// Style builder methods
-style_foreground :: proc(s: Style, color: string) -> Style {
-	result := s
-	result.foreground = color
-	return result
-}
-
-style_bold :: proc(s: Style, enable: bool = true) -> Style {
-	result := s
-	result.bold = enable
-	return result
-}
 
 // ============================================================================
 // UNICODE WIDTH UTILITIES (moved from layout.odin)

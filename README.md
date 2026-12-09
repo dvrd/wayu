@@ -645,7 +645,7 @@ Releases are **automatic**. Every push to `main` runs
 [`.github/workflows/bump.yml`](.github/workflows/bump.yml), which:
 
 1. Runs full CI and startup budgets: unit/memory tracking, integration,
-   AddressSanitizer, golden, strict compiler, compatibility, previous-binary
+   AddressSanitizer, strict compiler, compatibility, previous-binary
    upgrades, failure campaign, fresh installs and candidate session trials.
    Nothing is released unless the automated gates pass.
 2. Derives the next version from [Conventional Commits](https://www.conventionalcommits.org/)

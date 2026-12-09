@@ -207,9 +207,6 @@ behavior changes between releases in <a href="/docs/upgrading/">UPGRADING.md</a>
 <code class="nw">config scan --fix</code>
 whenever they would change something, and always by <code class="nw">doctor --fix</code> (unless
 <code class="nw">--dry-run</code>); without it they print what would happen and exit <code class="nw">64</code>.</p>
-<p>Developer flags (golden-file tests, see AGENTS.md): <code class="nw">-c=&lt;component&gt;</code> (only
-before any command word), <code class="nw">--test</code>, <code class="nw">--snapshot</code> (only with <code class="nw">-c=</code>; else exit
-<code class="nw">64</code>). Their <code class="nw">width=N</code> / <code class="nw">height=N</code> must be 1-1000 (else exit <code class="nw">64</code>).</p>
 <p>Human-readable output never prints a control character from your data raw:
 in <code class="nw">path</code>/<code class="nw">alias</code>/<code class="nw">const list</code>, <code class="nw">plugin list</code>/<code class="nw">get</code>/<code class="nw">search</code>, <code class="nw">script list</code>,
 <code class="nw">search</code> and <code class="nw">doctor</code>, a tab is shown as <code class="nw">\t</code>, a newline as <code class="nw">\n</code>, other

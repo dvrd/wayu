@@ -26,8 +26,7 @@ such change is listed under "⚠ Upgrade notes" in the release and in
   data files above: caches, backups, the lock, `.zwc` digests. Never edit
   them; `wayu build` regenerates them.
 - Startup timings and `wayu build profile` output.
-- Hidden or internal commands (`completions names`, `--test`/`--snapshot`
-  component modes).
+- Hidden or internal commands (`completions names`).
 
 ## Experimental
 

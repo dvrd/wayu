@@ -12,7 +12,7 @@ The release workflow calls that same CI and the startup-budget workflow before
 bumping a version or creating a tag. The gates include:
 
 - Odin unit tests with leak and invalid-free tracking, strict compiler checks,
-  CLI integration, terminal interaction, and golden tests.
+  CLI integration and terminal interaction tests.
 - Linux AddressSanitizer integration tests and native smoke tests of all four
   prebuilt targets.
 - A verified previous published binary upgraded to the candidate in Zsh,

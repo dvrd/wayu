@@ -241,7 +241,6 @@ test_parse_args_unknown_flag_rejected :: proc(t: ^testing.T) {
 		{{"const", "add", "OFF", "-5"}, ""},
 		{{"plugin", "priority", "foo", "-1"}, ""},
 		{{"alias", "add", "g", "grep", "-n", "--bogus"}, ""},
-		{{"-c=header", "--weird"}, ""},
 	}
 	for c in cases {
 		parsed := wayu.parse_args(c.args)
