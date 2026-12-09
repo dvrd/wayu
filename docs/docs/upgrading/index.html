@@ -146,6 +146,20 @@ unchanged. Screen titles (doctor, init, build, dry-run previews, ...) are
 drawn as a gray rule (<code class="nw">── Title ───</code>) instead of a colored line with an
 icon.</p>
 </li>
+<li><p>Plugin, backup and multi-machine secrets screens use the same design.
+<code class="nw">plugin check</code> and <code class="nw">plugin update</code> print one table (plugin, status,
+details) instead of a &quot;Checking …&quot;/&quot;Updating …&quot; line per plugin; git&#39;s
+output for a failed update still goes to stderr, under the table. Plugin
+conflicts (<code class="nw">plugin list</code>, and the warning after <code class="nw">plugin add</code>/<code class="nw">enable</code>) are
+a table (plugin, kind, name, also defined by) instead of
+<code>cfa: function dup (also defined by cfb)</code> lines. <code class="nw">plugin get</code> and the
+<code class="nw">plugin add</code> summary show the plugin in a panel (<code class="nw">Name  git</code> instead of
+<code class="nw">Name: git</code>); <code class="nw">plugin restore --dry-run</code> lists the plugins in a table. The
+<code class="nw">backup rm</code> previews list the old backups in a table, and the <code class="nw">backup restore</code> preview and confirmation show the file and backup in a panel.
+Confirmations name the command to rerun in a &quot;Confirm&quot; panel, and the
+notes after <code class="nw">secrets recipient add</code>/<code class="nw">rm</code> and <code class="nw">secrets adopt</code> are panels.
+<code class="nw">data key fingerprint: …</code>, exit codes and <code class="nw">--json</code> are unchanged.</p>
+</li>
 <li><p>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the
 managed aliases, <code class="nw">alias add NAME &#39;COMMAND&#39;</code> and <code class="nw">alias remove NAME --yes</code>
 change them, and <code class="nw">type alias</code> reports it as a builtin. Before, <code class="nw">alias</code> ran

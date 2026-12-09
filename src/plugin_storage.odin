@@ -20,7 +20,7 @@ handle_plugin_check :: proc(args: []string) {
 	if len(config.plugins) == 0 {
 		print_info("No plugins installed")
 		fmt.println()
-		fmt.println("Run 'wayu plugin add <name>' to install a plugin")
+		fmt.println(" Run 'wayu plugin add <name>' to install a plugin")
 		return
 	}
 
@@ -28,9 +28,13 @@ handle_plugin_check :: proc(args: []string) {
 	print_header("Checking Plugin Updates")
 	fmt.println()
 
-	updates_available := false
+	update_count := 0
 	check_count := 0
 	failed_count := 0
+
+	// One row per enabled plugin: name, status, details.
+	table := new_table([]string{"🧩 Plugin", "Status", "Details"})
+	defer table_destroy(&table)
 
 	// Check each enabled plugin
 	for &plugin in config.plugins {
@@ -40,17 +44,20 @@ handle_plugin_check :: proc(args: []string) {
 		}
 
 		check_count += 1
-		fmt.printfln("Checking %s...", plugin.name)
 
 		if pinned, ref := plugin_pinned_ref(&plugin); pinned {
 			// A commit pin is an integrity claim: verify the checkout still
 			// sits on it (someone may have pulled/checked out by hand).
 			if problem := plugin_pinned_commit_problem(&plugin); problem != "" {
-				print_warning_at("  ", "%s", problem)
+				table_add_row(&table, []string{plugin.name, "✗ Failed", problem})
 				failed_count += 1
 				continue
 			}
-			print_info_at("  ", "Pinned to %s (skipped)", ref)
+
+			table_add_row(
+				&table,
+				[]string{plugin.name, "⚓ Pinned", fmt.tprintf("%s (skipped)", ref)},
+			)
 			continue
 		}
 
@@ -60,9 +67,13 @@ handle_plugin_check :: proc(args: []string) {
 		// a plain delete at the bottom of the loop body instead.
 		remote_commit := get_remote_commit(plugin.url, plugin.git.branch)
 		if remote_commit == "" {
-			print_warning_at(
-				"  ",
-				"Failed to check remote (network error, invalid URL or missing branch)",
+			table_add_row(
+				&table,
+				[]string {
+					plugin.name,
+					"✗ Failed",
+					"Failed to check remote (network error, invalid URL or missing branch)",
+				},
 			)
 			failed_count += 1
 			continue
@@ -75,22 +86,25 @@ handle_plugin_check :: proc(args: []string) {
 		delete(plugin.git.last_checked) // Clean up old timestamp
 		plugin.git.last_checked = get_iso8601_timestamp() // ALLOCATED
 
-		// Compare local vs remote commits
+		// Compare local vs remote commits (7 chars for display)
+		local_short := plugin.git.commit[0:min(7, len(plugin.git.commit))]
 		if !git_commits_match(plugin.git.commit, remote_commit) {
-			// Truncate to 7 chars for display
-			local_short := plugin.git.commit[0:min(7, len(plugin.git.commit))]
 			remote_short := remote_commit[0:min(7, len(remote_commit))]
-
-			print_info_at("  ", "Update available: %s → %s", local_short, remote_short)
-			updates_available = true
+			table_add_row(
+				&table,
+				[]string {
+					plugin.name,
+					"↑ Update available",
+					fmt.tprintf("%s → %s", local_short, remote_short),
+				},
+			)
+			update_count += 1
 		} else {
-			print_success_at("  ", "Up to date")
+			table_add_row(&table, []string{plugin.name, "✓ Up to date", local_short})
 		}
 
 		delete(remote_commit) // Free per-iteration — not deferred (see note above)
 	}
-
-	fmt.println()
 
 	// No enabled plugins to check
 	if check_count == 0 {
@@ -99,6 +113,18 @@ handle_plugin_check :: proc(args: []string) {
 		print_info("Enable a plugin with: wayu plugin enable <name>")
 		return
 	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(check_count, "plugin checked", "plugins checked"),
+		count_noun(update_count, "update available", "updates available") if \
+			update_count > 0 else \
+			"",
+		fmt.tprintf("%d failed", failed_count) if failed_count > 0 else "",
+	)
+	fmt.println()
 
 	// Save updated metadata (last_checked timestamps)
 	if !wayu.dry_run {
@@ -111,11 +137,14 @@ handle_plugin_check :: proc(args: []string) {
 	}
 
 	// Display summary
-	if updates_available {
-		fmt.println()
-		print_info("Updates available! Run one of:")
-		fmt.println("  wayu plugin update <name>      # Update specific plugin")
-		fmt.println("  wayu plugin update --all       # Update all plugins")
+	if update_count > 0 {
+		help_examples(
+			"Updates available",
+			{
+				{"Update specific plugin", "wayu plugin update <name>"},
+				{"Update all plugins", "wayu plugin update --all"},
+			},
+		)
 	}
 
 	// Never print the all-clear when some plugins could not be checked:
@@ -126,7 +155,7 @@ handle_plugin_check :: proc(args: []string) {
 		wayu_exit(EXIT_IOERR)
 	}
 
-	if !updates_available {
+	if update_count == 0 {
 		print_success("All plugins are up to date!")
 	}
 }
@@ -207,39 +236,83 @@ plugin_config_save :: proc(config: ^PluginConfigJSON) -> string {
 	return ""
 }
 
-// Update one plugin checkout and refresh its metadata. Prints progress with
-// `indent` (git's stderr on failure). In dry-run nothing is executed and the
-// caller must not count it as updated.
-plugin_update_one :: proc(plugin: ^PluginMetadata, indent: string) -> PluginUpdateStatus {
+// A plugin `plugin update` could not update and git's stderr (temp).
+PluginUpdateFailure :: struct {
+	name: string,
+	err:  string,
+}
+
+// Update one plugin checkout and refresh its metadata, adding its row
+// (plugin, status, details) to `table`. A failure is also appended to
+// `failures`, so git's stderr goes to stderr under the table. Not called in
+// dry-run.
+plugin_update_one :: proc(
+	plugin: ^PluginMetadata,
+	table: ^Table,
+	failures: ^[dynamic]PluginUpdateFailure,
+) -> PluginUpdateStatus {
 	status, reset, old_commit, err_text := plugin_update_core(plugin)
 	defer delete(old_commit)
+
 	defer delete(err_text)
 
 	if status == .Failed {
-		print_warning_at(indent, "Failed to update %s", plugin.name)
-		for line in strings.split_lines(err_text, context.temp_allocator) {
-			if len(strings.trim_space(line)) > 0 {
-				fmt.eprintfln("%s  %s", indent, line)
-			}
-		}
+		table_add_row(table, []string{plugin.name, "✗ Failed", "git output below"})
+		append(
+			failures,
+			PluginUpdateFailure {
+				strings.clone(plugin.name, context.temp_allocator),
+				strings.clone(err_text, context.temp_allocator),
+			},
+		)
 		return .Failed
 	}
 
 	old_short := old_commit[:min(7, len(old_commit))]
 	new_short := plugin.git.commit[:min(7, len(plugin.git.commit))]
 	if status == .Up_To_Date {
-		print_success_at(indent, "Already up to date (%s)", new_short)
+		table_add_row(table, []string{plugin.name, "✓ Already up to date", new_short})
 	} else if reset {
-		print_success_at(
-			indent,
-			"Updated %s → %s (upstream history was rewritten; reset to remote)",
-			old_short,
-			new_short,
+		table_add_row(
+			table,
+			[]string {
+				plugin.name,
+				"✓ Updated",
+				fmt.tprintf(
+					"%s → %s (upstream history was rewritten; reset to remote)",
+					old_short,
+					new_short,
+				),
+			},
 		)
 	} else {
-		print_success_at(indent, "Updated %s → %s", old_short, new_short)
+		table_add_row(
+			table,
+			[]string{plugin.name, "✓ Updated", fmt.tprintf("%s → %s", old_short, new_short)},
+		)
 	}
+
 	return status
+}
+
+// The update table, then each failure's warning and git output on stderr.
+@(private = "file")
+plugin_update_report :: proc(table: Table, failures: []PluginUpdateFailure) {
+	if len(table.rows) > 0 {
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+
+		fmt.print(output)
+	}
+
+	for f in failures {
+		print_warning("Failed to update %s", f.name)
+		for line in strings.split_lines(f.err, context.temp_allocator) {
+			if len(strings.trim_space(line)) > 0 {
+				fmt.eprintfln("   %s", line)
+			}
+		}
+	}
 }
 
 // Handle plugin update command - update plugins
@@ -249,13 +322,14 @@ handle_plugin_update :: proc(args: []string) {
 	// Require explicit argument (plugin name or --all)
 	if len(args) == 0 {
 		print_error("Missing required argument: plugin name or --all")
-		fmt.println()
-		fmt.println("Usage:")
-		fmt.println("  wayu plugin update <name>      # Update specific plugin")
-		fmt.println("  wayu plugin update --all       # Update all plugins")
-		fmt.println()
-		fmt.printfln("%sExample:%s", get_muted(), RESET)
-		fmt.printfln("  %swayu plugin update zsh-autosuggestions%s", get_muted(), RESET)
+		help_usage("wayu plugin update <name>", "wayu plugin update --all")
+		help_examples(
+			"Examples",
+			{
+				{"Update specific plugin", "wayu plugin update zsh-autosuggestions"},
+				{"Update all plugins", "wayu plugin update --all"},
+			},
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -277,7 +351,7 @@ handle_plugin_update :: proc(args: []string) {
 	if len(config.plugins) == 0 && update_all {
 		print_info("No plugins installed")
 		fmt.println()
-		fmt.println("Run 'wayu plugin add <name>' to install a plugin")
+		fmt.println(" Run 'wayu plugin add <name>' to install a plugin")
 		return
 	}
 
@@ -300,11 +374,17 @@ handle_plugin_update :: proc(args: []string) {
 	current_count := 0
 	failed_count := 0
 
+	// One row per plugin: name, status, details.
+	table := new_table([]string{"🧩 Plugin", "Status", "Details"})
+	defer table_destroy(&table)
+
+	failures := make([dynamic]PluginUpdateFailure, context.temp_allocator)
+
 	// Update specific plugin
 	if !update_all {
 		if pinned, ref := plugin_pinned_ref(plugin_ptr); pinned {
 			print_info("Plugin '%s' is pinned to %s — not updating", plugin_ptr.name, ref)
-			fmt.println("Unpin it in plugins.json to follow a branch again")
+			fmt.println(" Unpin it in plugins.json to follow a branch again")
 			return
 		}
 
@@ -317,8 +397,9 @@ handle_plugin_update :: proc(args: []string) {
 			return
 		}
 
-		print_info("Updating %s...", plugin_ptr.name)
-		switch plugin_update_one(plugin_ptr, "  ") {
+		status := plugin_update_one(plugin_ptr, &table, &failures)
+		plugin_update_report(table, failures[:])
+		switch status {
 		case .Failed:
 			print_error_simple("Failed to update plugin '%s'", plugin_ptr.name)
 			wayu_exit(EXIT_IOERR)
@@ -338,18 +419,20 @@ handle_plugin_update :: proc(args: []string) {
 			}
 
 			if pinned, ref := plugin_pinned_ref(&plugin); pinned {
-				print_info("%s: ⚓ pinned to %s (skipped)", plugin.name, ref)
+				table_add_row(
+					&table,
+					[]string{plugin.name, "⚓ Pinned", fmt.tprintf("%s (skipped)", ref)},
+				)
 				continue
 			}
 
 			if wayu.dry_run {
-				print_info("[DRY RUN] Would update %s", plugin.name)
+				table_add_row(&table, []string{plugin.name, "Would update", "dry run"})
 				would_update += 1
 				continue
 			}
 
-			print_info("Updating %s...", plugin.name)
-			switch plugin_update_one(&plugin, "  ") {
+			switch plugin_update_one(&plugin, &table, &failures) {
 			case .Failed:
 				failed_count += 1
 			case .Up_To_Date:
@@ -359,6 +442,7 @@ handle_plugin_update :: proc(args: []string) {
 			}
 		}
 
+		plugin_update_report(table, failures[:])
 		if wayu.dry_run {
 			fmt.println()
 			print_info("[DRY RUN] Would update %d plugin(s); nothing was changed", would_update)
@@ -472,11 +556,11 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 	// 1. Validate arguments
 	if len(args) == 0 {
 		print_error("Missing required argument: plugin name")
-		fmt.println()
-		fmt.printfln("Usage: wayu plugin %s <name>", action_word)
-		fmt.println()
-		fmt.println("Example:")
-		fmt.printfln("  wayu plugin %s zsh-autosuggestions", action_word)
+		help_usage(fmt.tprintf("wayu plugin %s <name>", action_word))
+		help_examples(
+			"Example",
+			{{"", fmt.tprintf("wayu plugin %s zsh-autosuggestions", action_word)}},
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -542,19 +626,16 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 	fmt.println()
 
 	if enable {
-		fmt.printfln("%sThe plugin will be loaded in new shell sessions.%s", BRIGHT_CYAN, RESET)
+		fmt.println(" The plugin will be loaded in new shell sessions.")
 	} else {
-		fmt.printfln(
-			"%sThe plugin will not be loaded in new shell sessions.%s",
-			BRIGHT_CYAN,
-			RESET,
-		)
+		fmt.println(" The plugin will not be loaded in new shell sessions.")
 	}
-	fmt.printfln("Restart your shell or run 'source ~/.%src' to apply changes.", wayu.shell_ext)
+
+	fmt.printfln(" Restart your shell or run 'source ~/.%src' to apply changes.", wayu.shell_ext)
 
 	if !enable {
 		fmt.println()
-		fmt.printfln("%sTo re-enable:%s wayu plugin enable %s", get_muted(), RESET, plugin_name)
+		fmt.printfln(" %sTo re-enable:%s wayu plugin enable %s", get_muted(), RESET, plugin_name)
 	} else if !wayu.dry_run {
 		warn_plugin_conflicts(plugin_name)
 	}
@@ -586,13 +667,9 @@ handle_plugin_priority :: proc(args: []string) {
 	// 1. Validate arguments
 	if len(args) < 2 {
 		print_error("Missing required arguments: plugin name and priority")
-		fmt.println()
-		fmt.println("Usage: wayu plugin priority <name> <number>")
-		fmt.println()
-		fmt.println("  Lower numbers load first (default: 100)")
-		fmt.println()
-		fmt.println("Example:")
-		fmt.println("  wayu plugin priority zsh-autosuggestions 50")
+		help_usage("wayu plugin priority <name> <number>")
+		help_description("Lower numbers load first (default: 100).")
+		help_examples("Example", {{"", "wayu plugin priority zsh-autosuggestions 50"}})
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -604,7 +681,7 @@ handle_plugin_priority :: proc(args: []string) {
 	if !ok {
 		print_error_simple("Invalid priority number '%s'", priority_str)
 		fmt.println()
-		fmt.println("Priority must be a valid integer")
+		fmt.println(" Priority must be a valid integer")
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -657,7 +734,7 @@ handle_plugin_priority :: proc(args: []string) {
 	// 8. Success
 	print_success("Updated priority for '%s': %d → %d", plugin_name, old_priority, priority)
 	fmt.println()
-	fmt.println("Restart your shell for changes to take effect")
+	fmt.println(" Restart your shell for changes to take effect")
 }
 
 // Command handlers
@@ -712,7 +789,7 @@ handle_plugin_add :: proc(args: []string) {
 	if is_insecure_git_url(name_or_url) {
 		print_error_simple("Refusing insecure plugin URL '%s'", name_or_url)
 		fmt.println(
-			"Plaintext http:// and git:// can be tampered with in transit; use https:// or ssh instead.",
+			" Plaintext http:// and git:// can be tampered with in transit; use https:// or ssh instead.",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -724,7 +801,7 @@ handle_plugin_add :: proc(args: []string) {
 			print_error_simple("Cannot derive a valid plugin name from URL '%s'", name_or_url)
 		} else {
 			print_error_simple("Unknown plugin '%s'", name_or_url)
-			fmt.println("\nRun 'wayu plugin search' to see available plugins")
+			fmt.println("\n Run 'wayu plugin search' to see available plugins")
 		}
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -772,17 +849,24 @@ handle_plugin_add :: proc(args: []string) {
 	plugin_add_exit_if_installed(&config, info.name)
 
 	print_header("Installing Plugin")
-	print_info("Name: %s", info.name)
-	print_info("URL: %s", info.url)
+	rows := make([dynamic]Help_Row, context.temp_allocator)
+	append(&rows, Help_Row{"Name", "", info.name}, Help_Row{"URL", "", term_safe(info.url)})
 	if !from_url {
-		print_info("Shell: %s", shell_compat_to_string(info.shell))
+		append(&rows, Help_Row{"Shell", "", shell_compat_to_string(info.shell)})
 	}
+
 	if pin_commit != "" {
-		print_info("Pinned commit: %s", pin_commit)
+		append(&rows, Help_Row{"Pinned commit", "", pin_commit})
 	}
+
 	if len(use_globs) > 0 {
-		print_info("Load: %s", strings.join(use_globs[:], " ", context.temp_allocator))
+		append(
+			&rows,
+			Help_Row{"Load", "", strings.join(use_globs[:], " ", context.temp_allocator)},
+		)
 	}
+
+	value_panel("Plugin", rows[:])
 	fmt.println()
 
 	// Create plugins directory if it doesn't exist
@@ -1076,7 +1160,7 @@ handle_plugin_list :: proc(args: []string) {
 	if len(config.plugins) == 0 {
 		if !wayu.plain_output {
 			print_info("No plugins installed")
-			fmt.println("\nRun 'wayu plugin add <name>' to install a plugin")
+			fmt.println("\n Run 'wayu plugin add <name>' to install a plugin")
 		}
 		return
 	}
@@ -1119,15 +1203,7 @@ handle_plugin_list :: proc(args: []string) {
 	if len(conflicts) > 0 {
 		fmt.println()
 		print_warning("%d conflict(s); the definition loaded last wins:", len(conflicts))
-		for c in conflicts {
-			fmt.eprintfln(
-				"    %s: %s %s (also defined by %s)",
-				term_safe(c.plugin),
-				c.kind,
-				term_safe(c.name),
-				term_safe(c.other),
-			)
-		}
+		print_plugin_conflicts(conflicts[:])
 	}
 }
 
@@ -1155,11 +1231,8 @@ handle_plugin_remove :: proc(args: []string) {
 	// Require explicit plugin name (no interactive selection in CLI)
 	if len(args) == 0 {
 		print_error("Missing required argument: plugin name")
-		fmt.println()
-		fmt.println("Usage: wayu plugin rm <name>")
-		fmt.println()
-		fmt.println("Example:")
-		fmt.println("  wayu plugin rm syntax-highlighting")
+		help_usage("wayu plugin rm <name>")
+		help_examples("Example", {{"", "wayu plugin rm syntax-highlighting"}})
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1178,29 +1251,26 @@ handle_plugin_remove :: proc(args: []string) {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		print_info("Plugin to remove: %s", plugin_name)
-		fmt.printfln("  Path: %s", plugin_ptr.installed_path)
-		fmt.println()
+		value_panel(
+			"Plugin to remove",
+			{
+				{"Name", "", term_safe(plugin_name)},
+				{"Path", "", term_safe(plugin_ptr.installed_path)},
+			},
+		)
 
 		// Phase 2: Check if other plugins depend on this one
 		dependents := check_plugin_dependents(plugin_name, &config)
-
-		if len(dependents) > 0 {
-			print_warning("Warning: The following plugins depend on '%s':", plugin_name)
-			for dep in dependents {
-				fmt.printfln("  - %s", dep)
-			}
-			fmt.println()
-			print_warning("Removing this plugin may break these plugins.")
-			fmt.println()
-		}
-
+		print_plugin_dependents(plugin_name, dependents)
 		for dep in dependents {
 			delete(dep)
 		}
+
 		delete(dependents)
-		fmt.printfln("Add --yes flag to proceed:")
-		fmt.printfln("  wayu plugin rm %s --yes", plugin_name)
+		help_examples(
+			"Confirm",
+			{{"Add --yes to proceed", fmt.tprintf("wayu plugin rm %s --yes", plugin_name)}},
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1213,15 +1283,7 @@ handle_plugin_remove :: proc(args: []string) {
 		delete(dependents)
 	}
 
-	if len(dependents) > 0 {
-		print_warning("Warning: The following plugins depend on '%s':", plugin_name)
-		for dep in dependents {
-			fmt.printfln("  - %s", dep)
-		}
-		fmt.println()
-		print_warning("Removing this plugin may break these plugins.")
-		fmt.println()
-	}
+	print_plugin_dependents(plugin_name, dependents)
 
 	print_header("Removing Plugin")
 	print_info("Name: %s", plugin_name)
@@ -1272,6 +1334,25 @@ handle_plugin_remove :: proc(args: []string) {
 		wayu_exit(EXIT_IOERR)
 	}
 	print_success("Plugin '%s' removed successfully", plugin_name)
+}
+
+// The plugins that depend on `plugin_name`: warnings on stderr, the names in
+// a panel. Nothing when there are none.
+@(private = "file")
+print_plugin_dependents :: proc(plugin_name: string, dependents: [dynamic]string) {
+	if len(dependents) == 0 {
+		return
+	}
+
+	print_warning("Warning: The following plugins depend on '%s':", plugin_name)
+	names := make([]string, len(dependents), context.temp_allocator)
+	for dep, i in dependents {
+		names[i] = term_safe(dep)
+	}
+
+	help_notes("Dependents", names)
+	print_warning("Removing this plugin may break these plugins.")
+	fmt.println()
 }
 
 // What plugin_remove_core did. `err` (static/temp, "" on success) says why
@@ -1339,7 +1420,7 @@ plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: Plu
 handle_plugin_get :: proc(args: []string) {
 	if len(args) == 0 {
 		print_error_simple("Plugin name required")
-		fmt.println("\nUsage: wayu plugin get <name>")
+		help_usage("wayu plugin get <name>")
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1356,19 +1437,16 @@ handle_plugin_get :: proc(args: []string) {
 	// Find plugin by exact name (miss: suggestions on stderr, exit 65)
 	plugin_ptr := find_plugin_or_exit(&config, plugin_name)
 
-	table := new_table([]string{"🧩 Property", "Value"})
-	defer table_destroy(&table)
-
-	table_add_row(&table, []string{"Name", plugin_ptr.name})
-	table_add_row(&table, []string{"URL", plugin_ptr.url})
-	table_add_row(&table, []string{"Status", plugin_ptr.enabled ? "✓ enabled" : "○ disabled"})
-	table_add_row(&table, []string{"Shell", shell_compat_to_string(plugin_ptr.shell)})
-	table_add_row(&table, []string{"Path", plugin_ptr.installed_path})
-
-	output := table_render(table, get_cli_terminal_width())
-	defer delete(output)
-	fmt.print(output)
-
+	value_panel(
+		"Plugin",
+		{
+			{"Name", "", term_safe(plugin_ptr.name)},
+			{"URL", "", term_safe(plugin_ptr.url)},
+			{"Status", "", plugin_ptr.enabled ? "✓ enabled" : "○ disabled"},
+			{"Shell", "", shell_compat_to_string(plugin_ptr.shell)},
+			{"Path", "", term_safe(plugin_ptr.installed_path)},
+		},
+	)
 	fmt.println()
 
 	// Copy URL to clipboard — write URL to stdin of clipboard command (no shell)
@@ -1487,15 +1565,15 @@ handle_plugin_search :: proc(args: []string) {
 
 	if matched == 0 {
 		if len(category) > 0 {
-			fmt.printfln("No plugins found in category %q", category)
+			fmt.printfln(" No plugins found in category %q", category)
 			fmt.println()
 			fmt.println(
-				"Categories: syntax, completion, navigation, git, history, prompt, productivity, tools, utility",
+				" Categories: syntax, completion, navigation, git, history, prompt, productivity, tools, utility",
 			)
 		} else {
-			fmt.printfln("No plugins found matching %q", query)
+			fmt.printfln(" No plugins found matching %q", query)
 			fmt.println()
-			fmt.println("Run 'wayu plugin search' to list all popular plugins.")
+			fmt.println(" Run 'wayu plugin search' to list all popular plugins.")
 		}
 		return
 	}

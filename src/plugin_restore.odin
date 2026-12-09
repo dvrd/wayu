@@ -66,19 +66,34 @@ plugin_restore :: proc() -> (int, string) {
 	}
 
 	if wayu.dry_run {
+		// What each plugin would get: its checkout kept, or cloned at a revision.
+		table := new_table([]string{"🧩 Plugin", "Action", "Revision", "Path"})
+		defer table_destroy(&table)
+
 		for &p in config.plugins {
 			if os.exists(p.installed_path) {
-				print_info("[DRY RUN] Keep existing checkout: %s", p.name)
+				table_add_row(
+					&table,
+					[]string{p.name, "Keep existing checkout", "", p.installed_path},
+				)
 			} else {
 				revision, _ := plugin_restore_revision(&p)
-				print_info(
-					"[DRY RUN] Restore %s at %s into %s",
-					p.name,
-					revision == "" ? "remote HEAD" : revision,
-					p.installed_path,
+				table_add_row(
+					&table,
+					[]string {
+						p.name,
+						"Restore",
+						revision == "" ? "remote HEAD" : revision,
+						p.installed_path,
+					},
 				)
 			}
 		}
+
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+
+		fmt.print(output)
 		print_info(
 			"[DRY RUN] Would back up plugins.json, save local paths and regenerate shell files",
 		)

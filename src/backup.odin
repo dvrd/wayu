@@ -361,7 +361,7 @@ create_backup_cli :: proc(file_path: string) -> bool {
 	if !ok && file_existed {
 		// File was present but backup failed — abort to prevent data loss.
 		print_error("Failed to create backup for %s", file_path)
-		fmt.println("Aborting operation to prevent data loss.")
+		fmt.println(" Aborting operation to prevent data loss.")
 
 		return false
 	}
@@ -481,7 +481,13 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	if len(backups) == 0 {
 		if wayu.dry_run {
 			print_header("DRY RUN - No changes will be made")
-			fmt.printfln("  Backup: (none found — restore would fail)")
+			value_panel(
+				"Would restore from backup",
+				{
+					{"File", "", term_safe(file_path)},
+					{"Backup", "", "(none found — restore would fail)"},
+				},
+			)
 			return true
 		}
 		print_error_simple("No backups found for: %s", file_path)
@@ -497,16 +503,19 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 
 	if wayu.dry_run {
 		print_header("DRY RUN - No changes will be made")
-		fmt.println()
-		fmt.printfln("%sWould restore from backup:%s", BRIGHT_CYAN, RESET)
-		fmt.printfln("  File:   %s", file_path)
-		fmt.printfln("  Backup: %s", chosen.backup_file)
+		rows := make([dynamic]Help_Row, context.temp_allocator)
+		append(
+			&rows,
+			Help_Row{"File", "", term_safe(file_path)},
+			Help_Row{"Backup", "", term_safe(chosen.backup_file)},
+		)
 		if file_path == entries_file_path() &&
 		   is_regular_file_nofollow(backup_secrets_companion(chosen.backup_file)) {
-			fmt.printfln("  Also:   secrets.json (the copy taken with this backup)")
+			append(&rows, Help_Row{"Also", "", "secrets.json (the copy taken with this backup)"})
 		}
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+
+		value_panel("Would restore from backup", rows[:])
+		fmt.printfln(" %sTo apply changes, remove --dry-run flag%s", get_muted(), RESET)
 		return true
 	}
 
@@ -928,10 +937,16 @@ handle_backup_command :: proc(action: Action, args: []string) {
 	case .RESTORE:
 		if len(args) == 0 || len(args) > 2 {
 			print_error_simple("Usage: wayu backup restore <config-type> [N|backup-file]")
-			fmt.println("Example: wayu backup restore path        # newest backup")
-			fmt.println("         wayu backup restore path 3      # #3 in 'wayu backup list'")
+			help_examples(
+				"Examples",
+				{
+					{"Newest backup", "wayu backup restore path"},
+					{"Backup #3 from 'wayu backup list'", "wayu backup restore path 3"},
+				},
+			)
 			wayu_exit(EXIT_USAGE)
 		}
+
 		restore_config_backup(args[0], args[1] if len(args) == 2 else "")
 	case .REMOVE:
 		if len(args) == 0 {
@@ -940,8 +955,8 @@ handle_backup_command :: proc(action: Action, args: []string) {
 			cleanup_config_backups(args[0])
 		}
 	case .GET:
-		fmt.eprintln("ERROR: get action not supported for backup command")
-		fmt.println("The get action only applies to plugins")
+		print_error_simple("get action not supported for backup command")
+		fmt.println(" The get action only applies to plugins")
 		wayu_exit(EXIT_USAGE)
 	case .HELP:
 		print_backup_help()
@@ -951,15 +966,15 @@ handle_backup_command :: proc(action: Action, args: []string) {
 		wayu_exit(EXIT_USAGE)
 	case .ADD:
 		print_error_simple("Backups are created automatically when modifying files")
-		fmt.println("Use 'wayu backup list' to see existing backups")
+		fmt.println(" Use 'wayu backup list' to see existing backups")
 		wayu_exit(EXIT_USAGE)
 	case .CLEAN:
-		fmt.eprintln("ERROR: clean action not supported for backup command")
-		fmt.println("The clean action only applies to path entries")
+		print_error_simple("clean action not supported for backup command")
+		fmt.println(" The clean action only applies to path entries")
 		wayu_exit(EXIT_USAGE)
 	case .DEDUP:
-		fmt.eprintln("ERROR: dedup action not supported for backup command")
-		fmt.println("The dedup action only applies to path entries")
+		print_error_simple("dedup action not supported for backup command")
+		fmt.println(" The dedup action only applies to path entries")
 		wayu_exit(EXIT_USAGE)
 	}
 }
@@ -1136,7 +1151,7 @@ list_backups_for_config :: proc(config_type: string) {
 	if config_file == "" {
 		print_error_simple("Unknown config type: %s", config_type)
 		fmt.println(
-			"Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
+			" Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1151,7 +1166,7 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	if config_file == "" {
 		print_error_simple("Unknown config type: %s", config_type)
 		fmt.println(
-			"Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
+			" Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1184,7 +1199,7 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	}
 
 	if wayu.dry_run {
-		fmt.printfln("%sNote:%s %s", BRIGHT_YELLOW, RESET, shared_note)
+		print_backup_note(shared_note)
 		restore_from_backup(config_file, selector)
 		return
 	}
@@ -1192,24 +1207,28 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.println(shared_note)
+		name := get_base_name(config_file)
 		if idx >= 0 {
-			fmt.printfln(
-				"Would restore %s from: %s",
-				get_base_name(config_file),
-				backups[idx].backup_file,
+			value_panel(
+				"Restore",
+				{
+					{"File", "", term_safe(name)},
+					{"Backup", "", term_safe(backups[idx].backup_file)},
+					{"Before", "", fmt.tprintf("the current %s will be backed up first", name)},
+				},
 			)
-			fmt.printfln("The current %s will be backed up first.", get_base_name(config_file))
 		} else {
-			fmt.printfln("No backups found for %s.", get_base_name(config_file))
+			value_panel("Restore", {{"File", "", term_safe(name)}, {"Backup", "", "none found"}})
 		}
+
+		print_backup_note(shared_note)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
+		command := fmt.tprintf("wayu backup restore %s --yes", config_type)
 		if len(selector) > 0 {
-			fmt.printfln("  wayu backup restore %s %s --yes", config_type, selector)
-		} else {
-			fmt.printfln("  wayu backup restore %s --yes", config_type)
+			command = fmt.tprintf("wayu backup restore %s %s --yes", config_type, selector)
 		}
+
+		help_examples("Confirm", {{"Add --yes to proceed", command}})
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1220,10 +1239,44 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
 
-	fmt.printfln("%sNote:%s %s", BRIGHT_YELLOW, RESET, shared_note)
+	print_backup_note(shared_note)
 	if !restore_from_backup(config_file, selector) {
 		wayu_exit(EXIT_IOERR)
 	}
+}
+
+// " Note: entries.json holds …" above a restore.
+@(private = "file")
+print_backup_note :: proc(note: string) {
+	fmt.printfln(" %sNote:%s %s", get_help_accent(), RESET, note)
+}
+
+// The old backups `backup rm FILE` would remove, as a table: backup file,
+// its number in 'wayu backup list FILE' (`first` for the first one), and
+// when it was taken.
+@(private = "file")
+print_old_backups :: proc(backups: []BackupInfo, first: int) {
+	table := new_table([]string{"⏪ Backup", "#", "Created"})
+	defer table_destroy(&table)
+
+	for backup, i in backups {
+		time_str := format_backup_time(backup.timestamp)
+		defer delete(time_str)
+
+		table_add_row(
+			&table,
+			[]string {
+				get_base_name(backup.backup_file),
+				fmt.tprintf("%d", first + i),
+				strings.clone(time_str, context.temp_allocator),
+			},
+		)
+	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+
+	fmt.print(output)
 }
 
 // Clean up old backups for all config files
@@ -1247,18 +1300,33 @@ cleanup_all_old_backups :: proc() {
 		return
 	}
 
-	print_excess :: proc(keys: []string, excess: []int, bullet: string) {
+	// One row per file with old backups: the file and how many go.
+	print_excess :: proc(keys: []string, excess: []int, total: int) {
+		table := new_table([]string{"⏪ File", "Old backups"})
+		defer table_destroy(&table)
+
 		for key, i in keys {
 			if excess[i] == 0 {
 				continue
 			}
-			fmt.printfln(
-				"  %s%s: %d backup(s)",
-				bullet,
-				backup_key_display(key, context.temp_allocator),
-				excess[i],
+
+			table_add_row(
+				&table,
+				[]string {
+					backup_key_display(key, context.temp_allocator),
+					fmt.tprintf("%d", excess[i]),
+				},
 			)
 		}
+
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+
+		fmt.print(output)
+		print_list_footer(
+			count_noun(total, "old backup", "old backups"),
+			fmt.tprintf("the newest %d of each file are kept", BACKUP_KEEP_COUNT),
+		)
 	}
 
 	// Dry-run mode check
@@ -1266,9 +1334,9 @@ cleanup_all_old_backups :: proc() {
 		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d old backup(s):", total_to_remove)
-		print_excess(keys, excess, "")
+		print_excess(keys, excess, total_to_remove)
 		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		fmt.printfln(" %sTo apply changes, remove --dry-run flag%s", get_muted(), RESET)
 		return
 	}
 
@@ -1276,11 +1344,10 @@ cleanup_all_old_backups :: proc() {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.printfln("Found %d old backup(s) to remove:", total_to_remove)
-		print_excess(keys, excess, "- ")
+		fmt.printfln(" Found %d old backup(s) to remove:", total_to_remove)
+		print_excess(keys, excess, total_to_remove)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
-		fmt.printfln("  wayu backup rm --yes")
+		help_examples("Confirm", {{"Add --yes to proceed", "wayu backup rm --yes"}})
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1303,7 +1370,7 @@ cleanup_config_backups :: proc(config_type: string) {
 	if config_file == "" {
 		print_error_simple("Unknown config type: %s", config_type)
 		fmt.println(
-			"Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
+			" Valid types: toml, entries (or path, alias, constants), or a shell startup file (.zshrc, .bashrc, ...)",
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
@@ -1331,12 +1398,9 @@ cleanup_config_backups :: proc(config_type: string) {
 		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d old backup(s) for %s:", to_remove, config_type)
-		for i in 5 ..< len(backups) {
-			backup_name := get_base_name(backups[i].backup_file)
-			fmt.printfln("  - %s", backup_name)
-		}
+		print_old_backups(backups[5:], 6)
 		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		fmt.printfln(" %sTo apply changes, remove --dry-run flag%s", get_muted(), RESET)
 		return
 	}
 
@@ -1344,14 +1408,13 @@ cleanup_config_backups :: proc(config_type: string) {
 	if !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
-		fmt.printfln("Found %d old backup(s) to remove for %s:", to_remove, config_type)
-		for i in 5 ..< len(backups) {
-			backup_name := get_base_name(backups[i].backup_file)
-			fmt.printfln("  - %s", backup_name)
-		}
+		fmt.printfln(" Found %d old backup(s) to remove for %s:", to_remove, config_type)
+		print_old_backups(backups[5:], 6)
 		fmt.println()
-		fmt.printfln("Add --yes flag to proceed:")
-		fmt.printfln("  wayu backup rm %s --yes", config_type)
+		help_examples(
+			"Confirm",
+			{{"Add --yes to proceed", fmt.tprintf("wayu backup rm %s --yes", config_type)}},
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 
@@ -1361,6 +1424,31 @@ cleanup_config_backups :: proc(config_type: string) {
 	} else {
 		print_info("No old backups to clean up for %s", config_type)
 	}
+}
+
+// A panel of label/value rows (plugin info, a restore preview). Unlike
+// help_panel the values are never wrapped: a path or URL wider than the
+// panel stays whole on its line, so it can be copied. Values must already be
+// terminal-safe.
+value_panel :: proc(title: string, rows: []Help_Row) {
+	label_w := 0
+	for row in rows {
+		label_w = max(label_w, visual_width(row.name))
+	}
+
+	lines := make([]string, len(rows), context.temp_allocator)
+	for row, i in rows {
+		lines[i] = fmt.tprintf(
+			"%s%s%s%s%s",
+			get_primary(),
+			row.name,
+			RESET,
+			strings.repeat(" ", label_w - visual_width(row.name) + 2, context.temp_allocator),
+			row.desc,
+		)
+	}
+
+	help_box(title, lines)
 }
 
 // Get config file path for backup operations

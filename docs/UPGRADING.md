@@ -32,6 +32,21 @@ releases, so they are listed here too.
   drawn as a gray rule (`── Title ───`) instead of a colored line with an
   icon.
 
+- Plugin, backup and multi-machine secrets screens use the same design.
+  `plugin check` and `plugin update` print one table (plugin, status,
+  details) instead of a "Checking …"/"Updating …" line per plugin; git's
+  output for a failed update still goes to stderr, under the table. Plugin
+  conflicts (`plugin list`, and the warning after `plugin add`/`enable`) are
+  a table (plugin, kind, name, also defined by) instead of
+  `cfa: function dup (also defined by cfb)` lines. `plugin get` and the
+  `plugin add` summary show the plugin in a panel (`Name  git` instead of
+  `Name: git`); `plugin restore --dry-run` lists the plugins in a table. The
+  `backup rm` previews list the old backups in a table, and the `backup
+  restore` preview and confirmation show the file and backup in a panel.
+  Confirmations name the command to rerun in a "Confirm" panel, and the
+  notes after `secrets recipient add`/`rm` and `secrets adopt` are panels.
+  `data key fingerprint: …`, exit codes and `--json` are unchanged.
+
 - In the native shell, `alias` now runs `wayu alias`: `alias` lists the
   managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`
   change them, and `type alias` reports it as a builtin. Before, `alias` ran
