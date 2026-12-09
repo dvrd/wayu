@@ -123,7 +123,7 @@ class OptimizeIntegrationTest
             File.read("#{home}/.zshrc") == ZSHRC, "exit=#{st.exitstatus} out=#{out[0, 600]}")
     out, st = wayu(env, 'optimize', '--dry-run')
     check('Test 2: --dry-run prints the plan, exits 0, writes nothing',
-          st.success? && out.include?('generator  fakegen init zsh') && out.include?('compinit   removed') &&
+          st.success? && out.match?(/generator\s*│\s*fakegen init zsh/) && out.match?(/compinit\s*│\s*removed/) &&
             File.read("#{home}/.zshrc") == ZSHRC && !File.exist?("#{home}/.local/share/wayu/entries.json") ||
             (st.success? && File.read("#{home}/.zshrc") == ZSHRC && !File.read("#{home}/.local/share/wayu/entries.json").include?('fakegen')),
           "exit=#{st.exitstatus} out=#{out[0, 600]}")
