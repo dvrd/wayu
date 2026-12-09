@@ -344,7 +344,7 @@ class HelpExamplesIntegrationTest
       found = out.lines.find { |l| l.include?(n) }
       check("#{e[:source]}: #{e[:cmd]} finds #{n}", found, out[0, 300])
       next unless found && e[:comment].match?(/acronym/i)
-      check("#{e[:source]}: #{e[:cmd]} is an acronym match", found.include?('[acronym]'), found.strip)
+      check("#{e[:source]}: #{e[:cmd]} is an acronym match", found.include?('acronym'), found.strip)
     end
   end
 

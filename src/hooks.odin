@@ -584,86 +584,117 @@ handle_hooks_command :: proc(action: Action, args: []string) {
 	}
 }
 
-// Show current hooks status
+// Show current hooks status: a table of the configured hooks, then the
+// placeholders they can use.
 show_hooks_status :: proc() {
-	print_header("Configured Hooks", "🪝")
-	fmt.println()
-
 	config := load_hook_config()
 	defer free_hook_config(config)
 
-	has_hooks := false
+	hooks := []struct {
+		name: string,
+		cmd:  string,
+	} {
+		{"pre_path_add", config.pre_path_add},
+		{"post_path_add", config.post_path_add},
+		{"pre_path_remove", config.pre_path_remove},
+		{"post_path_remove", config.post_path_remove},
+		{"pre_alias_add", config.pre_alias_add},
+		{"post_alias_add", config.post_alias_add},
+		{"pre_alias_remove", config.pre_alias_remove},
+		{"post_alias_remove", config.post_alias_remove},
+		{"pre_constant_add", config.pre_constant_add},
+		{"post_constant_add", config.post_constant_add},
+		{"pre_constant_remove", config.pre_constant_remove},
+		{"post_constant_remove", config.post_constant_remove},
+		{"pre_plugin_install", config.pre_plugin_install},
+		{"post_plugin_install", config.post_plugin_install},
+		{"pre_export", config.pre_export},
+		{"post_export", config.post_export},
+	}
 
-	check_and_print :: proc(name: string, cmd: string, has_hooks: ^bool, config: ^HookConfig) {
-		if len(cmd) > 0 {
-			fmt.printfln("  %s%s%s: %s", get_primary(), name, RESET, cmd)
-			has_hooks^ = true
-			rendered, single, double_tok := hook_render_command_ex(cmd)
-			delete(rendered)
-			if len(double_tok) > 0 {
-				line := 0
-				for inv in config.invalid do if inv.key == name {
-					line = inv.line
-				}
-				fmt.printfln(
-					"    %s✗ INVALID (line %d): %s inside \"...\" is refused; this hook never runs and wayu operations exit 78. Write it unquoted, inside '...', or use \"$WAYU_HOOK_*\"%s",
-					get_error(),
-					line,
-					double_tok,
-					RESET,
-				)
-			} else if single {
-				fmt.printfln(
-					"    %s⚠ placeholder inside '...' is passed to an inner shell as \"$WAYU_HOOK_*\", not substituted here; write it unquoted for direct substitution%s",
-					get_warning(),
-					RESET,
-				)
+	table := new_table([]string{"🪝 Hook", "Command", "Status"})
+	defer table_destroy(&table)
+
+	invalid, inner := false, false
+	for h in hooks {
+		if len(h.cmd) == 0 {
+			continue
+		}
+
+		status := "ok"
+		rendered, single, double_tok := hook_render_command_ex(h.cmd)
+		delete(rendered)
+		if len(double_tok) > 0 {
+			line := 0
+			for inv in config.invalid do if inv.key == h.name {
+				line = inv.line
 			}
+			status = fmt.tprintf("INVALID (line %d): %s inside \"...\"", line, double_tok)
+			invalid = true
+		} else if single {
+			status = "placeholder inside '...'"
+			inner = true
+		}
+
+		table_add_row(&table, []string{h.name, h.cmd, status})
+	}
+
+	// --plain: the hooks' rows, nothing else.
+	if wayu.plain_output {
+		output := table_render(table)
+		defer delete(output)
+		fmt.print(output)
+		return
+	}
+
+	if len(table.rows) == 0 {
+		fmt.printfln(" %sNo hooks configured%s", get_muted(), RESET)
+		fmt.println()
+		fmt.println(" Hooks let you run custom commands before/after wayu operations.")
+		fmt.printfln(" Edit %s/%s to configure hooks.", wayu.config, HOOK_CONFIG_FILE)
+	} else {
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+		fmt.print(output)
+		print_list_footer(count_noun(len(table.rows), "hook", "hooks"))
+		if invalid {
+			fmt.printfln(
+				" %s✗ An invalid hook never runs and wayu operations exit 78: write the placeholder unquoted, inside '...', or use \"$WAYU_HOOK_*\"%s",
+				get_error(),
+				RESET,
+			)
+		}
+
+		if inner {
+			fmt.printfln(
+				" %s⚠ A placeholder inside '...' is passed to an inner shell as \"$WAYU_HOOK_*\", not substituted here; write it unquoted for direct substitution%s",
+				get_warning(),
+				RESET,
+			)
 		}
 	}
 
-	check_and_print("pre_path_add", config.pre_path_add, &has_hooks, &config)
-	check_and_print("post_path_add", config.post_path_add, &has_hooks, &config)
-	check_and_print("pre_path_remove", config.pre_path_remove, &has_hooks, &config)
-	check_and_print("post_path_remove", config.post_path_remove, &has_hooks, &config)
-	check_and_print("pre_alias_add", config.pre_alias_add, &has_hooks, &config)
-	check_and_print("post_alias_add", config.post_alias_add, &has_hooks, &config)
-	check_and_print("pre_alias_remove", config.pre_alias_remove, &has_hooks, &config)
-	check_and_print("post_alias_remove", config.post_alias_remove, &has_hooks, &config)
-	check_and_print("pre_constant_add", config.pre_constant_add, &has_hooks, &config)
-	check_and_print("post_constant_add", config.post_constant_add, &has_hooks, &config)
-	check_and_print("pre_constant_remove", config.pre_constant_remove, &has_hooks, &config)
-	check_and_print("post_constant_remove", config.post_constant_remove, &has_hooks, &config)
-	check_and_print("pre_plugin_install", config.pre_plugin_install, &has_hooks, &config)
-	check_and_print("post_plugin_install", config.post_plugin_install, &has_hooks, &config)
-	check_and_print("pre_export", config.pre_export, &has_hooks, &config)
-	check_and_print("post_export", config.post_export, &has_hooks, &config)
-
-	if !has_hooks {
-		fmt.printfln("  %sNo hooks configured%s", get_muted(), RESET)
-		fmt.println()
-		fmt.println("Hooks let you run custom commands before/after wayu operations.")
-		fmt.println()
-		fmt.printfln("Edit %s/%s to configure hooks.", wayu.config, HOOK_CONFIG_FILE)
-	}
-
 	fmt.println()
-	fmt.printfln("%sAvailable placeholders:%s", get_secondary(), RESET)
-	fmt.println("  {path}   - The PATH entry being added/removed")
-	fmt.println("  {name}   - The alias/constant name")
-	fmt.println("  {value}  - The alias command or constant value")
-	fmt.println()
-	fmt.println("  Values are passed via $WAYU_HOOK_PATH / $WAYU_HOOK_NAME /")
-	fmt.println("  $WAYU_HOOK_VALUE and substituted quoted, never as shell code.")
-	fmt.println("  Unquoted: substituted. Inside '...' (e.g. a `sh -c '...'` script)")
-	fmt.println("  wayu leaves \"$WAYU_HOOK_*\" for the inner shell to expand.")
-	fmt.println("  Inside \"...\": REFUSED (a nested sh -c \"...\" / eval \"...\" would")
-	fmt.println("  run the value as code); the hook is invalid and wayu exits 78.")
-	fmt.println("  Use \"$WAYU_HOOK_*\" directly when you need double quotes.")
-	fmt.println("  Hooks are skipped under --dry-run.")
-	fmt.printfln(
-		"  Output is shown; a hook running over %d s is killed (hooks.conf: timeout = <seconds>).",
-		hook_timeout_ms() / 1000,
+	help_panel(
+		"Placeholders",
+		{
+			{"{path}", "", "The PATH entry being added/removed"},
+			{"{name}", "", "The alias/constant name"},
+			{"{value}", "", "The alias command or constant value"},
+		},
+	)
+	help_notes(
+		"Notes",
+		{
+			"Values are passed via $WAYU_HOOK_PATH / $WAYU_HOOK_NAME / $WAYU_HOOK_VALUE and substituted quoted, never as shell code.",
+			"Unquoted: substituted. Inside '...' (e.g. a `sh -c '...'` script) wayu leaves \"$WAYU_HOOK_*\" for the inner shell to expand.",
+			"Inside \"...\": REFUSED (a nested sh -c \"...\" / eval \"...\" would run the value as code); the hook is invalid and wayu exits 78. Use \"$WAYU_HOOK_*\" directly when you need double quotes.",
+			"Hooks are skipped under --dry-run.",
+			fmt.tprintf(
+				"Output is shown; a hook running over %d s is killed (hooks.conf: timeout = <seconds>).",
+				hook_timeout_ms() / 1000,
+			),
+		},
 	)
 }
 

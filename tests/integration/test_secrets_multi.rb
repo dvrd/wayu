@@ -311,7 +311,7 @@ class SecretsMultiIntegrationTest
          rows.find { |r| r['this_machine'] }&.dig('name') == 'boxb' && rows.count { |r| r['this_machine'] } == 1 &&
          j['key_id'] == doc('A')['key_id']
     text, = w('B', 'secrets recipient list')
-    check('json shape wrong', ok && text.include?('(this machine)') && text.include?('data key:'), out)
+    check('json shape wrong', ok && text.include?('this machine') && text.include?('data key:'), out)
   end
 
   def test_add_errors

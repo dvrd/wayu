@@ -24,6 +24,7 @@ behavior changes between releases in [UPGRADING.md](UPGRADING.md).
 - [Where flags are recognised](#where-flags-are-recognised)
 - [Commands](#commands)
 - [JSON output](#json-output)
+- [Plain output](#plain-output)
 - [Exit codes](#exit-codes)
 - [Environment variables](#environment-variables)
 
@@ -34,6 +35,7 @@ behavior changes between releases in [UPGRADING.md](UPGRADING.md).
 | `--dry-run`, `-n` | Show what would change; write nothing |
 | `--yes`, `-y` | Confirm a destructive operation (see below) |
 | `--json` | Machine-readable output; only where listed in [JSON output](#json-output), elsewhere exit `64` |
+| `--plain` | A list view's rows only, tab-separated; only where listed in [Plain output](#plain-output), elsewhere (and with `--json`) exit `64` |
 | `--no-color`, `--no-colour` | No ANSI escape codes (same as `NO_COLOR=1`) |
 | `--shell <zsh\|bash\|fish>` | Act on this shell's files instead of the one detected from `$SHELL` |
 | `--full`, `-f` | `path`/`alias`/`const list`: include external entries (same as `--source all`); elsewhere exit `64` |
@@ -72,7 +74,7 @@ every `export` mode, ...) exits `64` on an extra word after it.
    cannot tell where the value ends and its own flags begin (for a secret
    it shows the prompt form instead, without the value). Flags go before the
    name. After the value only these long flags are recognised: `--dry-run`,
-   `--yes`, `--json`, `--no-color`, and `--secret` / `--run-only` (`const add`)
+   `--yes`, `--json`, `--plain`, `--no-color`, and `--secret` / `--run-only` (`const add`)
    or `--host-only` (`alias add`); `wayu alias add gpf 'git push -f' --dry-run`
    previews. A short flag such as `-n` there counts as another value word.
    Inside the quotes flags are part of the value
@@ -952,6 +954,38 @@ values as `********` unless `--reveal` is given. Plugin `shell` is
 `zsh|bash|both|fish|any`; a conflict's `kind` is `function|alias|env` and
 `with` is another plugin or `entries.json`. Doctor `status` is
 `ok|warning|error|info`; `backup list` `timestamp` is ISO 8601 UTC.
+
+## Plain output
+
+List views draw a table: a rounded frame, the column headers, the entry name
+in the first column, and the counts and hints on a line under it. The frame
+stays when colors are off (`NO_COLOR`, `--no-color`, output not a terminal).
+`--plain` prints the rows only, for `cut`, `awk`, `sort` or a `while read`
+loop: one line per row, cells separated by a tab, no header, frame, colors,
+counts or hints, and nothing at all for an empty list (exit `0`). A tab, a
+newline or another control character in a value is printed escaped (`\t`,
+`\n`), so a row is always one line.
+
+| Command | Columns |
+|---------|---------|
+| `path list` | path, source (`wayu`, `wayu (inactive)`, `external`) |
+| `alias list` | alias, command; source with `--full`, `--source all` or `--source inactive`; scope (`all` or `host only`) once an alias has `--host-only`. With `--full`, the aliases of external alias sources follow as alias, command |
+| `const list` | constant, value (masked like the table unless `--reveal`), source |
+| `secrets list` | name, scope (`session` or `run-only`) |
+| `secrets recipient list` | name, recipient, `this machine` or empty |
+| `search QUERY` | name, kind (`path`, `alias`, `const`), match (`exact`, `prefix`, `substring`, `acronym`, `fuzzy`), value |
+| `completions list` | file, size, first line |
+| `backup list [type]` | file, number (newest is `1`), size, time (UTC); a note (`pre-restore` or empty) once a backup has one |
+| `plugin list` | name, status (`enabled` or `disabled`), priority, shell, url |
+| `template list` | name, description |
+| `hooks list` | hook, command, status (`ok`, `INVALID …`, `placeholder inside '...'`) |
+| `function list` | name, file |
+| `script list` | name, language, status (`ok` or `stale`), source |
+
+```sh
+wayu alias list --plain | cut -f1            # alias names
+wayu path list --plain | cut -f1             # PATH dirs, in order
+```
 
 ## Exit codes
 

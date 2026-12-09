@@ -16,6 +16,20 @@ releases, so they are listed here too.
   information is the same, and `--no-color`/`NO_COLOR` still drop the
   colors (the frames stay).
 
+- List views share the help screens' look. `path`, `alias`, `const`,
+  `secrets`, `plugin`, `backup`, `script`, `function`, `completions`,
+  `template` and `hooks` lists, `secrets recipient list`, `plugin search`
+  and `search` print one table: gray rounded frame, yellow headers, names in
+  the primary color. The title line above the table is gone (the icon is in
+  the first column's header), and the counts and hints moved to a line under
+  it. `script list`, `backup list`, `function list`, `completions list`,
+  `template list`, `secrets list`, `secrets recipient list` and `search`
+  were plain lines before; `plugin list` shows `✓ enabled` / `○ disabled`
+  and the full URL. A script that read `secrets list` (or any of these) as
+  text should use the new `--plain` flag: the rows only, tab-separated, no
+  frame, colors or counts (see docs/cli.md, "Plain output"). `--json` is
+  unchanged.
+
 - In the native shell, `alias` now runs `wayu alias`: `alias` lists the
   managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`
   change them, and `type alias` reports it as a builtin. Before, `alias` ran

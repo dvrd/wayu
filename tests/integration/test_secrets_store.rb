@@ -203,7 +203,7 @@ class SecretsStoreIntegrationTest
 
   def test_secrets_list_names
     print 'Test 7: secrets list prints names and mode only... '
-    out, = w('secrets list')
+    out, = w('secrets list --plain')
     check('list wrong', out.split("\n").map(&:split) == [%w[FAKE_MULTI session], %w[FAKE_TOKEN session]], out)
   end
 
@@ -742,7 +742,7 @@ class SecretsStoreIntegrationTest
     marker = JSON.parse(File.read("#{@data_dir}/entries.json"))['env'].find { |e| e['name'] == 'FAKE_RUN' }
     row = JSON.parse(w('const list --json')[0])['constants'].find { |c| c['constant'] == 'FAKE_RUN' }
     text, = w('const list')
-    listed, = w('secrets list')
+    listed, = w('secrets list --plain')
     ok = st.success? && doc['run_only'] == ['FAKE_RUN'] &&
          marker == { 'name' => 'FAKE_RUN', 'secret' => true, 'run_only' => true } &&
          row && row['run_only'] == true && row['secret'] == true && !row.key?('value') && row['source'] == 'wayu (run-only)' &&

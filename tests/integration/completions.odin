@@ -23,10 +23,7 @@ _testcomp "$@"
 	expect_exit(t, cli, 0, "completions", "add", "testcomp", src)
 	testing.expect(t, os.exists(fmt.tprintf("%s/_testcomp", dir)))
 	out := checked_cli(t, cli, "completions", "list")
-	testing.expect(
-		t,
-		strings.contains(out, "Shell Completions") && strings.contains(out, "_testcomp"),
-	)
+	testing.expect(t, strings.contains(out, "Completion") && strings.contains(out, "_testcomp"))
 	expect_exit(t, cli, 0, "completions", "add", "mycomp", src)
 	testing.expect_value(t, read_fixture(t, fmt.tprintf("%s/_mycomp", dir)), fixture)
 	out = checked_cli(t, cli, "completions", "list")

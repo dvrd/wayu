@@ -172,7 +172,7 @@ class BackupIntegrationTest
 
     output, status = run_wayu("backup list")
 
-    if output.include?("Configuration Backups") && output.include?("entries.json")
+    if output.include?("File") && output.include?("entries.json") && output.include?("backups in")
       puts "✓"
       @passed += 1
     else
@@ -188,7 +188,7 @@ class BackupIntegrationTest
 
     output, status = run_wayu("backup list path")
 
-    if output.include?("Backups for entries.json")
+    if output.include?("File") && output.include?("entries.json") && output.include?("backups")
       puts "✓"
       @passed += 1
     else

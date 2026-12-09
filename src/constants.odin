@@ -253,12 +253,11 @@ list_toml_constants :: proc() {
 	}
 
 	if len(entries) == 0 && len(external_constants) == 0 && len(secret_names) == 0 {
-		print_info("No Constants found")
+		if !wayu.plain_output {
+			print_info("No Constants found")
+		}
 		return
 	}
-
-	print_header("Constants (wayu)", CONSTANTS_SPEC.icon)
-	fmt.println()
 
 	// Count sources
 	active_count := 0
@@ -279,14 +278,13 @@ list_toml_constants :: proc() {
 		}
 	}
 
-	// Print summary
-	fmt.printfln(
-		"  %d active · %d inactive · %d external",
+	// The counts go under the table.
+	summary := fmt.tprintf(
+		"%d active · %d inactive · %d external",
 		active_count,
 		inactive_count,
 		len(external_constants),
 	)
-	fmt.println()
 
 	// Filter based on SOURCE_FILTER.
 	// "wayu" shows ALL wayu-managed entries (active + inactive).
@@ -300,16 +298,12 @@ list_toml_constants :: proc() {
 	has_multiple_sources := show_external || (show_wayu && show_inactive)
 	headers: []string
 	if has_multiple_sources {
-		headers = []string{"Constant", "Value", "Source"}
+		headers = []string{fmt.tprintf("%s Constant", CONSTANTS_SPEC.icon), "Value", "Source"}
 	} else {
-		headers = []string{"Constant", "Value"}
+		headers = []string{fmt.tprintf("%s Constant", CONSTANTS_SPEC.icon), "Value"}
 	}
 	table := new_table(headers)
 	defer table_destroy(&table)
-
-	table_style(&table, style_foreground(new_style(), "white"))
-	table_header_style(&table, style_bold(style_foreground(new_style(), "cyan"), true))
-	table_border(&table, .Normal)
 
 	// Secret-looking values shown as SECRET_MASK (hint printed below).
 	masked_count := 0
@@ -390,22 +384,20 @@ list_toml_constants :: proc() {
 	defer delete(table_output)
 	fmt.print(table_output)
 
+	hint := ""
 	if !show_external && len(external_constants) > 0 {
-		fmt.printfln(
-			"%sPass --full to show %d external entries%s",
-			get_muted(),
-			len(external_constants),
-			RESET,
-		)
+		hint = fmt.tprintf("--full shows the %d external entries", len(external_constants))
 	}
+
+	print_list_footer(summary, hint)
 	if masked_count > 0 {
 		noun := "value" if masked_count == 1 else "values"
-		fmt.printfln(
-			"%s%d secret-looking %s masked; pass --reveal to show (or wayu const get NAME)%s",
-			get_muted(),
-			masked_count,
-			noun,
-			RESET,
+		print_list_footer(
+			fmt.tprintf(
+				"%d secret-looking %s masked; pass --reveal to show (or wayu const get NAME)",
+				masked_count,
+				noun,
+			),
 		)
 	}
 }

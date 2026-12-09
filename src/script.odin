@@ -825,28 +825,44 @@ script_list :: proc() {
 		return
 	}
 	if len(scripts) == 0 {
-		print_info(
-			"No scripts yet. Create one with: wayu script new <name> (or import: wayu script import <file>)",
-		)
+		if !wayu.plain_output {
+			print_info(
+				"No scripts yet. Create one with: wayu script new <name> (or import: wayu script import <file>)",
+			)
+		}
 		return
 	}
-	print_header("Scripts", "📜")
+
 	// Names and paths come from the scripts dir listing: a file name may hold
-	// control characters, so print them term_safe.
-	width := 0
-	for s in scripts {width = max(width, len(term_safe(s.name)))}
+	// control characters; table_add_row makes them visible.
+	table := new_table([]string{"📜 Script", "Language", "Status", "Source"})
+	defer table_destroy(&table)
+
+	stale := 0
 	for s in scripts {
-		state := "stale" if script_is_stale(s) else "ok"
-		name := term_safe(s.name)
-		fmt.printfln(
-			"  %s%s  %-6s  %-5s  %s",
-			name,
-			strings.repeat(" ", width - len(name), context.temp_allocator),
-			s.lang.name if s.lang != nil else "?",
-			state,
-			term_safe(s.source),
+		is_stale := script_is_stale(s)
+		if is_stale {
+			stale += 1
+		}
+
+		table_add_row(
+			&table,
+			[]string {
+				s.name,
+				s.lang.name if s.lang != nil else "?",
+				"stale" if is_stale else "ok",
+				s.source,
+			},
 		)
 	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(len(scripts), "script", "scripts"),
+		fmt.tprintf("%d stale: wayu script build", stale) if stale > 0 else "",
+	)
 }
 
 script_remove :: proc(name: string) {

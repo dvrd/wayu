@@ -82,23 +82,23 @@ handle_export_eval :: proc() {
 
 // Print available export formats
 print_export_formats :: proc() {
-	print_header("Export Formats", "📦")
+	help_panel(
+		"Formats",
+		{
+			{"--turbo", "", "Write turbo file (same as core.<ext>)"},
+			{"--eval", "", "Output shell exports for eval"},
+			{"--check", "", "Check if turbo file is up to date"},
+		},
+	)
 	fmt.println()
-
-	print_item("", "--turbo", "Write turbo file (same as core.<ext>)", "🚀")
-	print_item("", "--eval", "Output shell exports for eval", "⚡")
-	print_item("", "--check", "Check if turbo file is up to date", "✓")
-
-	fmt.println()
-	fmt.printfln("%sTurbo file:%s %s/%s", get_muted(), RESET, wayu.data, turbo_export_file_name())
-	fmt.println()
+	fmt.printfln(" %sTurbo file:%s %s/%s", get_muted(), RESET, wayu.data, turbo_export_file_name())
 
 	exists, _ := check_turbo_status()
 	if exists {
-		fmt.printfln("%s✓ Turbo file exists%s", get_success(), RESET)
+		fmt.printfln(" %s✓ Turbo file exists%s", get_success(), RESET)
 	} else {
-		fmt.printfln("%s○ Turbo file not generated yet%s", get_warning(), RESET)
-		fmt.printfln("%sRun: wayu export --turbo%s", get_primary(), RESET)
+		fmt.printfln(" %s○ Turbo file not generated yet%s", get_warning(), RESET)
+		fmt.printfln(" %sRun: wayu export --turbo%s", get_primary(), RESET)
 	}
 }
 

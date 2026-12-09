@@ -33,6 +33,9 @@ WayuCommandSpec :: struct {
 	// Actions whose output honors --json (OKAMI-239); --json anywhere else
 	// is a usage error.
 	json:             bit_set[Action],
+	// List views whose table --plain prints as tab-separated rows; --plain
+	// anywhere else is a usage error.
+	plain:            bit_set[Action],
 	// Accept any dash token (version/help never write).
 	any_flag:         bool,
 	// Existing entries completions offer as the first argument of the
@@ -95,6 +98,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage PATH entries",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .PATH,
 		arg_name_actions = {.REMOVE, .GET},
 		flags = {{"--portable", "add: store a home-relative $HOME path"}},
@@ -116,6 +120,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage shell aliases",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .ALIAS,
 		arg_name_actions = {.REMOVE, .GET},
 		actions = {
@@ -137,6 +142,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage environment constants",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .CONSTANT,
 		arg_name_actions = {.REMOVE, .GET},
 		actions = {
@@ -177,6 +183,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 			{"help", .HELP, "Show help"},
 		},
 		json = {.RECIPIENT},
+		plain = {.LIST, .RECIPIENT},
 		flags = {
 			{"--name", "Recipient name (identity, recipient add; default: hostname -s)"},
 			{"--name=", ""},
@@ -188,12 +195,14 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Fuzzy search across all configs",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 	},
 	{
 		command = .COMPLETIONS,
 		names = {"completions"},
 		desc = "Manage shell completion scripts",
 		default_action = .LIST,
+		plain = {.LIST},
 		arg_names = .COMPLETION,
 		arg_name_actions = {.REMOVE},
 		actions = {
@@ -218,6 +227,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage configuration backups",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		actions = {
 			{"list", .LIST, "List backups"},
 			{"ls", .LIST, "List backups"},
@@ -233,6 +243,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage shell plugins",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .PLUGIN,
 		arg_name_actions = {.REMOVE, .GET, .ENABLE, .DISABLE, .PRIORITY, .UPDATE},
 		actions = {
@@ -342,6 +353,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		names = {"template"},
 		desc = "Configuration presets",
 		default_action = .LIST,
+		plain = {.LIST},
 		actions = {
 			{"list", .LIST, "List templates"},
 			{"ls", .LIST, "List templates"},
@@ -354,6 +366,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		names = {"hooks"},
 		desc = "Pre/post action hooks",
 		default_action = .LIST,
+		plain = {.LIST},
 		actions = {
 			{"list", .LIST, "List hooks"},
 			{"ls", .LIST, "List hooks"},
@@ -366,6 +379,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		names = {"function", "functions", "func", "fn"},
 		desc = "Manage custom shell functions",
 		default_action = .LIST,
+		plain = {.LIST},
 		arg_names = .FUNCTION,
 		arg_name_actions = {.ADD, .REMOVE},
 		actions = {
@@ -386,6 +400,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage standalone scripts on PATH (any language)",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .SCRIPT,
 		arg_name_actions = {.UPDATE, .REMOVE, .BUILD},
 		actions = {
@@ -507,11 +522,22 @@ command_supports_json :: proc(command: Command, action: Action) -> bool {
 	return action in spec.json
 }
 
-// "path list, alias list, …": the commands that honor --json, for help.
-json_commands_summary :: proc(allocator := context.temp_allocator) -> string {
+// Whether `--plain` applies: the list views listed in the spec's `plain`.
+command_supports_plain :: proc(command: Command, action: Action) -> bool {
+	if action == .HELP || action == .UNKNOWN {
+		return true
+	}
+	spec := find_command_spec(command)
+	return spec != nil && action in spec.plain
+}
+
+// "path list, alias list, …": the commands that honor --json (or --plain),
+// for help.
+json_commands_summary :: proc(allocator := context.temp_allocator, plain := false) -> string {
 	b := strings.builder_make(allocator)
 	for spec in WAYU_COMMAND_SPECS {
-		if spec.json == {} {
+		set := spec.plain if plain else spec.json
+		if set == {} {
 			continue
 		}
 		if len(spec.actions) == 0 {
@@ -522,7 +548,7 @@ json_commands_summary :: proc(allocator := context.temp_allocator) -> string {
 			continue
 		}
 		for act in Action {
-			if act not_in spec.json {
+			if act not_in set {
 				continue
 			}
 			for a in spec.actions {
@@ -726,6 +752,9 @@ flag_words :: proc(spec: WayuCommandSpec) -> []CompletionWord {
 	}
 	if spec.json != {} {
 		append(&words, CompletionWord{"--json", "Machine-readable output"})
+	}
+	if spec.plain != {} {
+		append(&words, CompletionWord{"--plain", "Rows only, tab-separated"})
 	}
 	return words[:]
 }
@@ -1973,59 +2002,41 @@ list_completions :: proc() {
 		append(&completion_files, info)
 	}
 
-	// Print header
-	print_header("Shell Completions")
-	fmt.println()
-
 	if len(completion_files) == 0 {
-		print_info("No completions installed")
-		fmt.printfln(
-			"\nAdd completions with: %swayu completions add <name> <source-file>%s",
-			MUTED,
-			RESET,
-		)
+		if !wayu.plain_output {
+			print_info("No completions installed")
+			fmt.printfln(
+				"\nAdd completions with: %swayu completions add <name> <source-file>%s",
+				MUTED,
+				RESET,
+			)
+		}
 		return
 	}
 
-	// Print each completion
-	for info, i in completion_files {
-		// Read first line for description
-		file_path := fmt.aprintf("%s/%s", completions_dir, info.name)
-		defer delete(file_path)
+	table := new_table([]string{"🎯 Completion", "Size", "First line"})
+	defer table_destroy(&table)
 
+	for info in completion_files {
+		// The first line says what the file is (#compdef, a shebang).
+		file_path := fmt.tprintf("%s/%s", completions_dir, info.name)
 		first_line := ""
-		content, content_err := os.read_entire_file(file_path, context.allocator)
-		// first_line points into content (or the temp allocator): both must
-		// outlive the print below, so free content at the end of the iteration.
-		defer if content_err == nil {
-			delete(content)
-		}
-		if content_err == nil {
-			lines := strings.split(string(content), "\n", context.temp_allocator)
-			if len(lines) > 0 {
-				first_line = strings.trim_space(lines[0])
-				if len(first_line) > 60 {
-					first_line = fmt.tprintf("%s...", first_line[:60])
-				}
-			}
+		if content, err := os.read_entire_file(file_path, context.temp_allocator); err == nil {
+			text := string(content)
+			first_line, _ = strings.split_lines_iterator(&text)
+			first_line = strings.trim_space(first_line)
 		}
 
-		// Print completion info
-		fmt.printf("  %s%s%d.%s ", MUTED, BOLD, i + 1, RESET)
-		fmt.printf("%s%s%s", PRIMARY, info.name, RESET)
-
-		// Size
-		size_kb := f32(info.size) / 1024.0
-		fmt.printf(" %s(%.1f KB)%s", MUTED, size_kb, RESET)
-
-		fmt.println()
-
-		if len(first_line) > 0 {
-			fmt.printf("     %s%s%s\n", MUTED, first_line, RESET)
-		}
+		table_add_row(
+			&table,
+			[]string{info.name, fmt.tprintf("%.1f KB", f32(info.size) / 1024.0), first_line},
+		)
 	}
 
-	fmt.printfln("\n%sTotal:%s %d completion(s)", BRIGHT_CYAN, RESET, len(completion_files))
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(count_noun(len(completion_files), "completion", "completions"))
 }
 
 // Help for completions command

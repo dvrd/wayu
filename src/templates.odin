@@ -39,9 +39,6 @@ TEMPLATE_NAMES := [?]string{"developer", "minimal", "data-science", "full"}
 
 // List available templates
 list_templates :: proc() {
-	print_header("Configuration Templates", "📋")
-	fmt.println()
-
 	template_list := []struct {
 		name:        string,
 		description: string,
@@ -52,17 +49,20 @@ list_templates :: proc() {
 		{"full", "All common paths for power users"},
 	}
 
+	table := new_table([]string{"📋 Template", "Description"})
+	defer table_destroy(&table)
+
 	for t in template_list {
-		fmt.printfln("  %s%s%s", get_primary(), t.name, RESET)
-		fmt.printfln("    %s%s%s", get_muted(), t.description, RESET)
-		fmt.println()
+		table_add_row(&table, []string{t.name, t.description})
 	}
 
-	fmt.printfln("%sUsage:%s", get_secondary(), RESET)
-	fmt.println("  wayu init --template developer")
-	fmt.println()
-	fmt.printfln("%sOr apply to existing config:%s", get_secondary(), RESET)
-	fmt.println("  wayu template apply developer")
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		"new config: wayu init --template NAME",
+		"existing config: wayu template apply NAME",
+	)
 }
 
 // True when `name` names a template apply_template knows.

@@ -1074,51 +1074,45 @@ handle_plugin_list :: proc(args: []string) {
 	}
 
 	if len(config.plugins) == 0 {
-		print_info("No plugins installed")
-		fmt.println("\nRun 'wayu plugin add <name>' to install a plugin")
+		if !wayu.plain_output {
+			print_info("No plugins installed")
+			fmt.println("\nRun 'wayu plugin add <name>' to install a plugin")
+		}
 		return
 	}
 
-	print_header("Installed Plugins", EMOJI_COMMAND)
-	fmt.println()
+	table := new_table([]string{"🧩 Name", "Status", "Priority", "Shell", "URL"})
+	defer table_destroy(&table)
 
-	// Create table
-	table := new_table([]string{"Name", "Status", "Priority", "Shell", "URL"})
-	defer delete(table.rows)
-
-	for plugin in config.plugins {
-		status := plugin.enabled ? "✓ Active" : "○ Disabled"
-		priority_str := fmt.aprintf("%d", plugin.priority)
-		shell_str := shell_compat_to_string(plugin.shell)
-
-		// Truncate URL for display
-		url_display := plugin.url
-		if len(url_display) > 40 {
-			url_display = fmt.aprintf("%s...", plugin.url[:37])
-		}
-
-		row := []string{plugin.name, status, priority_str, shell_str, url_display}
-		table_add_row(&table, row)
-		delete(priority_str)
-
-		if len(url_display) > 40 {
-			delete(url_display)
-		}
-	}
-
-	output := table_render(table, get_cli_terminal_width())
-	defer delete(output)
-	fmt.print(output)
-
-	fmt.println()
 	enabled_count := 0
 	for plugin in config.plugins {
 		if plugin.enabled {
 			enabled_count += 1
 		}
+
+		// The table fits the terminal by shortening its widest column (the URL).
+		status := "enabled" if plugin.enabled else "disabled"
+		if !wayu.plain_output {
+			status = "✓ enabled" if plugin.enabled else "○ disabled"
+		}
+
+		row := []string {
+			plugin.name,
+			status,
+			fmt.tprintf("%d", plugin.priority),
+			shell_compat_to_string(plugin.shell),
+			plugin.url,
+		}
+		table_add_row(&table, row)
 	}
 
-	print_info("%d plugins installed (%d enabled)", len(config.plugins), enabled_count)
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(len(config.plugins), "plugin", "plugins"),
+		fmt.tprintf("%d enabled", enabled_count),
+	)
 
 	// Conflicts between enabled plugins / with wayu.toml (OKAMI-276).
 	conflicts := collect_plugin_conflicts(&config)
@@ -1362,17 +1356,12 @@ handle_plugin_get :: proc(args: []string) {
 	// Find plugin by exact name (miss: suggestions on stderr, exit 65)
 	plugin_ptr := find_plugin_or_exit(&config, plugin_name)
 
-	// Display plugin information
-	print_header("Plugin Information", EMOJI_COMMAND)
-	fmt.println()
-
-	// Create table with plugin details
-	table := new_table([]string{"Property", "Value"})
-	defer delete(table.rows)
+	table := new_table([]string{"🧩 Property", "Value"})
+	defer table_destroy(&table)
 
 	table_add_row(&table, []string{"Name", plugin_ptr.name})
 	table_add_row(&table, []string{"URL", plugin_ptr.url})
-	table_add_row(&table, []string{"Status", plugin_ptr.enabled ? "✓ Enabled" : "○ Disabled"})
+	table_add_row(&table, []string{"Status", plugin_ptr.enabled ? "✓ enabled" : "○ disabled"})
 	table_add_row(&table, []string{"Shell", shell_compat_to_string(plugin_ptr.shell)})
 	table_add_row(&table, []string{"Path", plugin_ptr.installed_path})
 
@@ -1460,11 +1449,8 @@ handle_plugin_search :: proc(args: []string) {
 		delete(category)
 	}
 
-	print_header("Popular Plugins", EMOJI_COMMAND)
-	fmt.println()
-
-	table := new_table([]string{"Key", "Category", "Shell", "Description"})
-	defer delete(table.rows)
+	table := new_table([]string{"🧩 Key", "Category", "Shell", "Description"})
+	defer table_destroy(&table)
 
 	matched := 0
 	for entry in POPULAR_PLUGINS {
@@ -1518,7 +1504,9 @@ handle_plugin_search :: proc(args: []string) {
 	defer delete(output)
 	fmt.print(output)
 
-	fmt.println()
-	fmt.printfln("%sTo install:%s wayu plugin add <key>", get_muted(), RESET)
-	fmt.printfln("%sFilter by category:%s wayu plugin search --category <cat>", get_muted(), RESET)
+	print_list_footer(
+		count_noun(matched, "plugin", "plugins"),
+		"install: wayu plugin add <key>",
+		"filter: --category <cat>",
+	)
 }

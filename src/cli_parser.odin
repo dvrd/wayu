@@ -35,12 +35,15 @@ ParsedArgs :: struct {
 
 	// List command options
 	json_output:         bool, // --json flag for list commands
+	plain_output:        bool, // --plain: rows only, tab-separated (where --json works)
 	source_filter:       string, // --source filter (wayu|external|inactive|all)
 
 	// Flag validation (see check_unknown_flags). main() exits EXIT_USAGE
 	// when `unknown_flag` is set and warns about `ambiguous_tail_flag`.
 	unknown_flag:        string, // first `-x`/`--xyz` token no command accepts
 	json_unsupported:    bool, // --json given to a command/action without JSON output
+	plain_unsupported:   bool, // --plain given to a command/action without a list table
+	plain_with_json:     bool, // --plain and --json together
 	ambiguous_tail_flag: string, // trailing short global flag kept in an add value
 	bad_flag_value:      string, // "--shell bogus" style error (temp allocator); main exits EXIT_USAGE
 	extra_arg:           string, // positional given to an action that takes none; main exits EXIT_USAGE
@@ -53,6 +56,7 @@ GlobalFlags :: struct {
 	component_snapshot: bool,
 	component_verify:   bool,
 	json:               bool,
+	plain:              bool,
 	path_portable:      bool,
 	// --reveal: position-independent like --full, but only commands whose
 	// command_accepts_flag lists it (list views that mask secrets) take it.
@@ -129,7 +133,7 @@ at_add_value_head :: proc(positional: []string) -> bool {
 @(private = "file")
 is_trailing_global_flag :: proc(arg: string, const_cmd := false, alias_cmd := false) -> bool {
 	switch arg {
-	case "--dry-run", "--yes", "--json", "--no-color", "--no-colour":
+	case "--dry-run", "--yes", "--json", "--plain", "--no-color", "--no-colour":
 		return true
 	case "--secret", "--run-only":
 		return const_cmd
@@ -192,6 +196,7 @@ is_simple_global_flag :: proc(arg: string) -> bool {
 	     "--snapshot",
 	     "--test",
 	     "--json",
+	     "--plain",
 	     "--no-color",
 	     "--no-colour",
 	     "--reveal":
@@ -310,6 +315,9 @@ parse_global_flags :: proc(
 		case arg == "--json":
 			flags.json = true
 			wayu.json_output = true
+		case arg == "--plain":
+			flags.plain = true
+			wayu.plain_output = true
 		case arg == "--reveal":
 			flags.reveal = true
 		case arg == "--secret" && const_cmd:
@@ -506,6 +514,11 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	}
 	// --json where it means nothing is a usage error, not silently text.
 	parsed.json_unsupported = flags.json && !command_supports_json(parsed.command, parsed.action)
+	// --plain prints a list view's table as rows; elsewhere a usage error.
+	parsed.plain_output = flags.plain
+	parsed.plain_unsupported =
+		flags.plain && !command_supports_plain(parsed.command, parsed.action)
+	parsed.plain_with_json = flags.plain && flags.json
 	wayu.secret_flag = false
 	wayu.run_only_flag = false
 	if flags.secret {

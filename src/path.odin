@@ -638,9 +638,6 @@ path_list :: proc() {
 		return
 	}
 
-	print_header("PATH (wayu)", PATH_SPEC.icon)
-	fmt.println()
-
 	// Count external entries early for later checks
 	temp_external_count := 0
 	for env_path in path_entries {
@@ -650,7 +647,9 @@ path_list :: proc() {
 	}
 
 	if len(paths) == 0 && temp_external_count == 0 {
-		fmt.printfln("  No paths configured")
+		if !wayu.plain_output {
+			print_info("No paths configured")
+		}
 		return
 	}
 
@@ -678,13 +677,13 @@ path_list :: proc() {
 		}
 	}
 
-	fmt.printfln(
-		"  %d active · %d inactive · %d external",
+	// The counts go under the table.
+	summary := fmt.tprintf(
+		"%d active · %d inactive · %d external",
 		active_count,
 		inactive_count,
 		external_count,
 	)
-	fmt.println()
 
 	// Filter based on SOURCE_FILTER.
 	// "wayu" shows ALL wayu-managed entries (active + inactive) so users
@@ -698,18 +697,19 @@ path_list :: proc() {
 		wayu.source_filter == "wayu"
 
 	has_multiple_sources := show_external || (show_wayu && show_inactive)
-	headers: []string
-	if has_multiple_sources {
-		headers = []string{"Path", "", "Source"}
-	} else {
-		headers = []string{"Path", ""}
+	// The unnamed column marks a missing dir (✗); --plain leaves it out.
+	marker := !wayu.plain_output
+	headers := make([dynamic]string, context.temp_allocator)
+	append(&headers, fmt.tprintf("%s Path", PATH_SPEC.icon))
+	if marker {
+		append(&headers, "")
 	}
-	path_table := new_table(headers)
-	defer table_destroy(&path_table)
 
-	table_style(&path_table, style_foreground(new_style(), "white"))
-	table_header_style(&path_table, style_bold(style_foreground(new_style(), "cyan"), true))
-	table_border(&path_table, .Normal)
+	if has_multiple_sources {
+		append(&headers, "Source")
+	}
+	path_table := new_table(headers[:])
+	defer table_destroy(&path_table)
 
 	if show_wayu || show_inactive {
 		for p in paths {
@@ -726,15 +726,17 @@ path_list :: proc() {
 				status = "✗"
 			}
 
-			if has_multiple_sources {
-				source := "wayu"
-				if !found {
-					source = "wayu (inactive)"
-				}
-				table_add_row(&path_table, []string{p, status, source})
-			} else {
-				table_add_row(&path_table, []string{p, status})
+			row := make([dynamic]string, context.temp_allocator)
+			append(&row, p)
+			if marker {
+				append(&row, status)
 			}
+
+			if has_multiple_sources {
+				append(&row, "wayu" if found else "wayu (inactive)")
+			}
+
+			table_add_row(&path_table, row[:])
 		}
 	}
 
@@ -745,7 +747,14 @@ path_list :: proc() {
 				if !os.exists(env_path) {
 					status = "✗"
 				}
-				table_add_row(&path_table, []string{env_path, status, "external"})
+				row := make([dynamic]string, context.temp_allocator)
+				append(&row, env_path)
+				if marker {
+					append(&row, status)
+				}
+
+				append(&row, "external")
+				table_add_row(&path_table, row[:])
 			}
 		}
 	}
@@ -754,14 +763,12 @@ path_list :: proc() {
 	defer delete(output)
 	fmt.print(output)
 
+	hint := ""
 	if !show_external && external_count > 0 {
-		fmt.printfln(
-			"%sPass --full to show %d external entries%s",
-			get_muted(),
-			external_count,
-			RESET,
-		)
+		hint = fmt.tprintf("--full shows the %d external entries", external_count)
 	}
+
+	print_list_footer(summary, hint)
 }
 
 print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[string]bool) {

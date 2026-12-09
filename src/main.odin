@@ -23,6 +23,7 @@ AppContext :: struct {
 	dry_run:        bool,
 	yes_flag:       bool,
 	json_output:    bool,
+	plain_output:   bool, // --plain: list views print their rows tab-separated, nothing else
 	reveal_secrets: bool, // --reveal: list views print secret-looking values unmasked
 	secret_flag:    bool, // --secret: `const add` stores the value encrypted (secrets_store.odin)
 	run_only_flag:  bool, // --run-only: that secret is only injected by `wayu secrets run`
@@ -301,6 +302,17 @@ main :: proc() {
 	if len(parsed.extra_arg) > 0 {
 		print_error_simple("Unexpected argument: %s", parsed.extra_arg)
 		fmt.eprintln("Run 'wayu <command> --help' for the accepted arguments.")
+		wayu_exit(EXIT_USAGE)
+	}
+	if parsed.plain_with_json {
+		print_error_simple("--plain and --json cannot be used together")
+		wayu_exit(EXIT_USAGE)
+	}
+	if parsed.plain_unsupported {
+		print_error_simple(
+			"--plain is not supported here; it works with: %s",
+			json_commands_summary(plain = true),
+		)
 		wayu_exit(EXIT_USAGE)
 	}
 	if parsed.json_unsupported {
@@ -834,6 +846,14 @@ print_help :: proc() {
 			{"--source SRC", "", "List filter: wayu (default), external, inactive, all"},
 			{"--shell SH", "", "Use zsh, bash or fish instead of the detected shell"},
 			{"--json", "", fmt.tprintf("Machine-readable output (%s)", json_commands_summary())},
+			{
+				"--plain",
+				"",
+				fmt.tprintf(
+					"Rows only, tab-separated, no frame or colors (%s)",
+					json_commands_summary(plain = true),
+				),
+			},
 			{"--no-color", "", "No colors (also NO_COLOR=1; off when output is not a terminal)"},
 			{"--", "", "End of flags: everything after is a literal argument"},
 			{"--version", "-v", "Print the version"},

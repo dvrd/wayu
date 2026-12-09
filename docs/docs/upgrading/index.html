@@ -130,6 +130,20 @@ headings are gone; a script that parses help text needs updating. The
 information is the same, and <code class="nw">--no-color</code>/<code class="nw">NO_COLOR</code> still drop the
 colors (the frames stay).</p>
 </li>
+<li><p>List views share the help screens&#39; look. <code class="nw">path</code>, <code class="nw">alias</code>, <code class="nw">const</code>,
+<code class="nw">secrets</code>, <code class="nw">plugin</code>, <code class="nw">backup</code>, <code class="nw">script</code>, <code class="nw">function</code>, <code class="nw">completions</code>,
+<code class="nw">template</code> and <code class="nw">hooks</code> lists, <code class="nw">secrets recipient list</code>, <code class="nw">plugin search</code>
+and <code class="nw">search</code> print one table: gray rounded frame, yellow headers, names in
+the primary color. The title line above the table is gone (the icon is in
+the first column&#39;s header), and the counts and hints moved to a line under
+it. <code class="nw">script list</code>, <code class="nw">backup list</code>, <code class="nw">function list</code>, <code class="nw">completions list</code>,
+<code class="nw">template list</code>, <code class="nw">secrets list</code>, <code class="nw">secrets recipient list</code> and <code class="nw">search</code>
+were plain lines before; <code class="nw">plugin list</code> shows <code class="nw">✓ enabled</code> / <code class="nw">○ disabled</code>
+and the full URL. A script that read <code class="nw">secrets list</code> (or any of these) as
+text should use the new <code class="nw">--plain</code> flag: the rows only, tab-separated, no
+frame, colors or counts (see docs/cli.md, &quot;Plain output&quot;). <code class="nw">--json</code> is
+unchanged.</p>
+</li>
 <li><p>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the
 managed aliases, <code class="nw">alias add NAME &#39;COMMAND&#39;</code> and <code class="nw">alias remove NAME --yes</code>
 change them, and <code class="nw">type alias</code> reports it as a builtin. Before, <code class="nw">alias</code> ran

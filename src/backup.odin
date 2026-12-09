@@ -825,34 +825,62 @@ print_backup_list :: proc(file_path: string) {
 	}
 
 	if len(backups) == 0 {
-		print_info("No backups found for: %s", file_path)
+		if !wayu.plain_output {
+			print_info("No backups found for: %s", file_path)
+		}
 		return
 	}
 
-	file_name := get_base_name(file_path)
-	print_header(fmt.tprintf("Backups for %s", file_name))
-	fmt.println()
+	table := backup_table_new(backups)
+	defer table_destroy(&table)
 
+	backup_table_add(&table, get_base_name(file_path), backups)
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(count_noun(len(backups), "backup", "backups"))
+}
+
+// The backups table: file, its number (`backup restore FILE N`), size, time,
+// and a Note column ("pre-restore") once a backup has one.
+backup_table_new :: proc(backups: ..[]BackupInfo) -> Table {
+	note := false
+	for group in backups {
+		for b in group {
+			note = note || b.pre_restore
+		}
+	}
+
+	headers := make([dynamic]string, context.temp_allocator)
+	append(&headers, "⏪ File", "#", "Size", "Created")
+	if note {
+		append(&headers, "Note")
+	}
+
+	return new_table(headers[:])
+}
+
+// One file's backups, newest first. The file name is on its first row only,
+// except under --plain, where every row is complete.
+backup_table_add :: proc(table: ^Table, file_name: string, backups: []BackupInfo) {
 	for backup, i in backups {
-		// Format time in readable format
 		time_str := format_backup_time(backup.timestamp)
 		defer delete(time_str)
 
-		// Format size
-		size_kb := f32(backup.size) / 1024.0
-
-		fmt.printf("  %s%s%d.%s ", MUTED, BOLD, i + 1, RESET)
-		backup_name := get_base_name(backup.backup_file)
-		fmt.printf("%s%s%s ", PRIMARY, backup_name, RESET)
-		fmt.printf("%s(%.1f KB)%s", MUTED, size_kb, RESET)
-		if backup.pre_restore {
-			fmt.printf(" %s[pre-restore]%s", MUTED, RESET)
+		row := make([dynamic]string, context.temp_allocator)
+		append(
+			&row,
+			file_name if i == 0 || wayu.plain_output else "",
+			fmt.tprintf("%d", i + 1),
+			fmt.tprintf("%.1f KB", f32(backup.size) / 1024.0),
+			strings.clone(time_str, context.temp_allocator),
+		)
+		if len(table.headers) == 5 {
+			append(&row, "pre-restore" if backup.pre_restore else "")
 		}
-		fmt.println()
-		fmt.printf("     %s%s%s\n", MUTED, time_str, RESET)
-	}
 
-	fmt.printfln("\n%sTotal:%s %d backup(s)", BRIGHT_CYAN, RESET, len(backups))
+		table_add_row(table, row[:])
+	}
 }
 
 // Helper functions for file path manipulation
@@ -1041,57 +1069,64 @@ list_all_backups :: proc() {
 	keys := backup_list_groups()
 	defer delete_backup_keys(keys)
 
-	print_header("All Configuration Backups")
-	fmt.println()
+	groups := make([dynamic][]BackupInfo, context.temp_allocator)
+	names := make([dynamic]string, context.temp_allocator)
+	defer for g in groups {
+		free_backup_infos(g)
+	}
 
-	total_backups := 0
 	other_files := false
+	total_backups := 0
 	for key in keys {
-		file_name := backup_key_display(key, context.temp_allocator)
 		backups := list_backups_for_key(key, key)
-		defer free_backup_infos(backups)
 		if len(backups) == 0 {
+			free_backup_infos(backups)
 			continue
 		}
+
 		if key != WAYU_TOML && key != ENTRIES_FILE {
 			other_files = true
 		}
 
-		fmt.printfln("%s%s%s (%d backup(s)):", BRIGHT_CYAN, file_name, RESET, len(backups))
-		for backup, i in backups {
-			time_str := format_backup_time(backup.timestamp)
-			defer delete(time_str)
-			size_kb := f32(backup.size) / 1024.0
-
-			fmt.printf("  %s%d.%s ", MUTED, i + 1, RESET)
-			fmt.printf("%s(%.1f KB)%s ", MUTED, size_kb, RESET)
-			fmt.printf(
-				"%s%s%s%s\n",
-				MUTED,
-				time_str,
-				" [pre-restore]" if backup.pre_restore else "",
-				RESET,
-			)
-		}
-		fmt.println()
+		append(&groups, backups)
+		append(&names, backup_key_display(key, context.temp_allocator))
 		total_backups += len(backups)
 	}
 
 	if total_backups == 0 {
-		print_info("No backups found")
-		fmt.println("Backups are created automatically when you modify configuration files.")
-	} else {
-		fmt.printfln("%sTotal:%s %d backup(s) across all files", BRIGHT_CYAN, RESET, total_backups)
-		if other_files {
-			// `backup restore` takes wayu.toml, entries.json and the shell
-			// startup files (by the name shown above); the others are plain copies.
-			fmt.printfln(
-				"%sShell startup files: 'wayu backup restore <name above>'. Other files: copy a backup back by hand from %s/backup (see 'wayu backup list --json' for paths)%s",
-				MUTED,
-				wayu.data,
-				RESET,
-			)
+		if !wayu.plain_output {
+			print_info("No backups found")
+			fmt.println("Backups are created automatically when you modify configuration files.")
 		}
+		return
+	}
+
+	table := backup_table_new(..groups[:])
+	defer table_destroy(&table)
+
+	for g, i in groups {
+		backup_table_add(&table, names[i], g)
+	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		fmt.tprintf(
+			"%s in %s",
+			count_noun(total_backups, "backup", "backups"),
+			count_noun(len(groups), "file", "files"),
+		),
+	)
+	if other_files {
+		// `backup restore` takes wayu.toml, entries.json and the shell
+		// startup files (by the name shown above); the others are plain copies.
+		print_list_footer(
+			fmt.tprintf(
+				"Shell startup files: 'wayu backup restore <name above>'. Other files: copy a backup back by hand from %s/backup (see 'wayu backup list --json' for paths)",
+				wayu.data,
+			),
+		)
 	}
 }
 

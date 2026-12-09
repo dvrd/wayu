@@ -1867,26 +1867,32 @@ secrets_recipient_list :: proc(args: []string) {
 		return
 	}
 	if !multi {
+		if wayu.plain_output {
+			return
+		}
 		print_info(
 			"secrets.json is version 1 (one machine): no recipients. Add another machine with: wayu secrets recipient add <age1…> --name NAME",
 		)
 		return
 	}
-	width := 0
-	for r in s.recipients {width = max(width, len(r.name))}
+	table := new_table([]string{"🔐 Name", "Recipient", "Note"})
+	defer table_destroy(&table)
+
 	for r in s.recipients {
-		fmt.printfln(
-			"%-*s  %s%s",
-			width,
-			r.name,
-			r.recipient,
-			"  (this machine)" if r.recipient == self else "",
+		table_add_row(
+			&table,
+			[]string{r.name, r.recipient, "this machine" if r.recipient == self else ""},
 		)
 	}
-	fmt.printfln("data key: %s", s.key_id)
-	if len(s.recovery.recipient) > 0 {
-		fmt.println("recovery passphrase: set")
-	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(len(s.recipients), "recipient", "recipients"),
+		fmt.tprintf("data key: %s", s.key_id),
+		"recovery passphrase: set" if len(s.recovery.recipient) > 0 else "",
+	)
 }
 
 // `wayu secrets recipient add <age1…> [--name NAME]`.

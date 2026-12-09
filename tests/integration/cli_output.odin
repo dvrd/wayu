@@ -305,3 +305,49 @@ unbox :: proc(line: string) -> string {
 	row = strings.trim_suffix(row, "│")
 	return strings.trim_space(row)
 }
+
+// --plain: a list view's rows, tab-separated, nothing else; a usage error
+// where there is no list table or together with --json.
+@(test)
+plain_output_rows :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+	expect_exit(t, cli, 0, "init")
+	expect_exit(t, cli, 0, "alias", "add", "gs", "git status")
+	expect_exit(t, cli, 0, "alias", "add", "ll", "ls -la")
+	expect_exit(t, cli, 0, "path", "add", "/tmp")
+
+	out := checked_cli(t, cli, "alias", "list", "--plain")
+	testing.expectf(t, out == "gs\tgit status\nll\tls -la\n", "alias list --plain: %q", out)
+	out = checked_cli(t, cli, "path", "list", "--plain")
+	testing.expectf(t, strings.has_prefix(out, "/tmp\twayu"), "path list --plain: %q", out)
+	out = checked_cli(t, cli, "const", "list", "--plain")
+	testing.expectf(t, out == "", "empty const list --plain: %q", out)
+
+	// The table: frame, the icon in the first header, the count under it.
+	table := checked_cli(t, cli, "alias", "list")
+	testing.expectf(
+		t,
+		strings.has_prefix(table, " ╭") &&
+		strings.contains(table, "🔑 Alias") &&
+		strings.contains(table, "2 entries") &&
+		!strings.contains(table, "Aliases (wayu)"),
+		"alias list: %s",
+		table,
+	)
+
+	for cmd in ([]string{"path add /var --plain", "toml show --plain", "doctor --plain"}) {
+		o, err, code := cli_streams(t, cli, ..fixture_words(t, cmd))
+		testing.expectf(
+			t,
+			code == 64 && o == "" && strings.contains(err, "--plain"),
+			"%s: %d %s",
+			cmd,
+			code,
+			err,
+		)
+	}
+
+	_, err, code := cli_streams(t, cli, "alias", "list", "--plain", "--json")
+	testing.expectf(t, code == 64 && strings.contains(err, "--plain"), "%d %s", code, err)
+}

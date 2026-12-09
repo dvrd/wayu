@@ -1845,12 +1845,22 @@ handle_secrets_command :: proc(action: Action, args: []string) {
 		s, _ := secrets_store_load_or_exit()
 		defer secrets_store_destroy(&s)
 		if len(s.entries) == 0 {
-			print_info("No secrets (add one with: wayu const add NAME --secret)")
+			if !wayu.plain_output {
+				print_info("No secrets (add one with: wayu const add NAME --secret)")
+			}
 			return
 		}
-		width := 0
-		for e in s.entries {width = max(width, len(e.name))}
-		for e in s.entries {fmt.printfln("%-*s  %s", width, e.name, "run-only" if e.run_only else "session")}
+		table := new_table([]string{"🔐 Secret", "Scope"})
+		defer table_destroy(&table)
+
+		for e in s.entries {
+			table_add_row(&table, []string{e.name, "run-only" if e.run_only else "session"})
+		}
+
+		output := table_render(table, get_cli_terminal_width())
+		defer delete(output)
+		fmt.print(output)
+		print_list_footer(count_noun(len(s.entries), "secret", "secrets"))
 	case .UPDATE:
 		secrets_rekey()
 	case .CLEAN:

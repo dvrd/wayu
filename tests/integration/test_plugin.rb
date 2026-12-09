@@ -818,13 +818,12 @@ class PluginIntegrationTest
 
     # Verify status indicators in output
     if status.success? &&
-       (output.include?("✓ Active") || output.include?("Active")) &&
-       (output.include?("○ Disabled") || output.include?("Disabled"))
+       output.include?("✓ enabled") && output.include?("○ disabled")
       puts "✓"
       @passed += 1
     else
       puts "✗"
-      puts "  List output should show both Active and Disabled statuses"
+      puts "  List output should show both enabled and disabled statuses"
       puts "  Output: #{output}"
       @failed += 1
     end

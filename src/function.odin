@@ -282,18 +282,26 @@ list_functions :: proc() {
 	suffix := fmt.aprintf(".%s", wayu.shell_ext)
 	defer delete(suffix)
 
-	count := 0
-	print_header("Custom Functions", "🔧")
+	table := new_table([]string{"🔧 Function", "File"})
+	defer table_destroy(&table)
+
 	for entry in entries {
 		if entry.type == .Directory do continue
 		if !strings.has_suffix(entry.name, suffix) do continue
-		name := strings.trim_suffix(entry.name, suffix)
-		fmt.printfln("  %s", name)
-		count += 1
+		table_add_row(&table, []string{strings.trim_suffix(entry.name, suffix), entry.fullpath})
 	}
-	if count == 0 {
-		print_info("No functions defined. Add one with: wayu function add <name>")
+
+	if len(table.rows) == 0 {
+		if !wayu.plain_output {
+			print_info("No functions defined. Add one with: wayu function add <name>")
+		}
+		return
 	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(count_noun(len(table.rows), "function", "functions"))
 }
 
 // The editor wayu opens files in: $EDITOR, else $VISUAL, else vi.

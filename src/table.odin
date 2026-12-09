@@ -3,14 +3,14 @@ package wayu
 import "core:fmt"
 import "core:strings"
 
-// Table component for displaying structured data
+// Table component for list views, drawn like the help panels: a rounded frame
+// in the frame gray, headers in the accent color, the first column (the
+// entry's name) in the primary color, the other cells in the default
+// foreground. Under --plain a table is its rows only, cells separated by tabs.
 Table :: struct {
 	headers:       []string,
 	rows:          [dynamic][]string,
-	style:         Style,
-	header_style:  Style,
 	border_style:  BorderStyle,
-	width:         int,
 	column_widths: []int,
 }
 
@@ -26,10 +26,7 @@ new_table :: proc(headers: []string) -> Table {
 	return Table {
 		headers = headers,
 		rows = make([dynamic][]string),
-		style = new_style(),
-		header_style = style_bold(new_style(), true),
 		border_style = .Normal,
-		width = 0,
 		column_widths = column_widths,
 	}
 }
@@ -43,7 +40,8 @@ table_add_row :: proc(table: ^Table, row: []string) {
 	// Clone the row data to avoid memory issues. Cells carry user data
 	// (alias commands, constant values, PATH dirs, plugin fields): control
 	// characters are made visible (term_safe) so a value can't drive the
-	// terminal. Cells are plain text; styling is applied by table_render.
+	// terminal, and a tab or newline can't split a --plain row. Cells are
+	// plain text; styling is applied by table_render.
 	cloned_row := make([]string, len(row))
 	for cell, i in row {
 		cloned_row[i] = strings.clone(term_safe(cell))
@@ -61,18 +59,6 @@ table_add_row :: proc(table: ^Table, row: []string) {
 	}
 }
 
-// Style the table
-table_style :: proc(table: ^Table, s: Style) -> ^Table {
-	table.style = s
-	return table
-}
-
-// Style the table headers
-table_header_style :: proc(table: ^Table, s: Style) -> ^Table {
-	table.header_style = s
-	return table
-}
-
 // Set table border style
 table_border :: proc(table: ^Table, border: BorderStyle) -> ^Table {
 	table.border_style = border
@@ -85,12 +71,12 @@ clamp_table_widths :: proc(table: ^Table, max_width: int) {
 	ncols := len(table.column_widths)
 	if ncols == 0 do return
 
-	// Table overhead: │ + (" X ") per column + │
+	// Table overhead: the one-column indent, │ + (" X ") per column + │
 	// Each column: 1 space + content + 1 space = width + 2
 	// Separators: │ between columns = ncols - 1 separators × 1
 	// Borders: │ left + │ right = 2
-	// Total = sum(widths) + 2*ncols + (ncols-1) + 2
-	overhead := 2 * ncols + (ncols - 1) + 2
+	// Total = 1 + sum(widths) + 2*ncols + (ncols-1) + 2
+	overhead := 1 + 2 * ncols + (ncols - 1) + 2
 	available := max_width - overhead
 	if available < ncols * 4 {
 		// Even minimum widths don't fit — set all to minimum
@@ -138,11 +124,37 @@ clamp_table_widths :: proc(table: ^Table, max_width: int) {
 	delete(widths_copy)
 }
 
+// The rows of a table for --plain: one line per row, cells separated by a
+// tab, no header, frame or color. Allocated; caller deletes.
+table_render_plain :: proc(table: Table) -> string {
+	b := strings.builder_make()
+	defer strings.builder_destroy(&b)
+
+	for row in table.rows {
+		for cell, i in row {
+			if i > 0 {
+				strings.write_byte(&b, '\t')
+			}
+
+			strings.write_string(&b, cell)
+		}
+
+		strings.write_byte(&b, '\n')
+	}
+
+	return strings.clone(strings.to_string(b))
+}
+
 // Render the table to string, fitting within max_width columns if specified (> 0).
-// When max_width > 0, columns are proportionally truncated to fit.
+// When max_width > 0, columns are proportionally truncated to fit. Under
+// --plain the rows come out tab-separated (table_render_plain).
 table_render :: proc(table: Table, max_width: int = 0) -> string {
 	if len(table.headers) == 0 {
 		return ""
+	}
+
+	if wayu.plain_output {
+		return table_render_plain(table)
 	}
 
 	// Column widths are tracked incrementally during table_add_row
@@ -155,105 +167,97 @@ table_render :: proc(table: Table, max_width: int = 0) -> string {
 	result := strings.Builder{}
 	defer strings.builder_destroy(&result)
 
-	// Border color: adaptive primary color from colors.odin (truecolor/256/ANSI).
-	// Both are "" under NO_COLOR/--no-color (ASCII profile).
-	border_on := get_primary()
-	border_off := RESET
+	// All "" under NO_COLOR/--no-color (ASCII profile): the frame stays.
+	frame := get_help_frame()
+	header_color := get_help_accent()
+	name_color := get_primary()
 
-	// Calculate total width
-	total_width := 0
-	for width in mutable_table.column_widths {
-		total_width += width + 3 // +3 for " | "
-	}
-	total_width -= 1 // Remove last separator
-
-	// Render top border
-	if table.border_style != .None {
-		border_line := render_border_line(mutable_table, '─', '╭', '╮', '┬')
-		defer delete(border_line)
-		strings.write_string(&result, border_on)
-		strings.write_string(&result, border_line)
-		strings.write_string(&result, border_off)
-		strings.write_string(&result, "\n")
+	bar :: proc(b: ^strings.Builder, frame: string) {
+		fmt.sbprintf(b, "%s│%s", frame, RESET)
 	}
 
-	// Render headers
-	strings.write_string(&result, border_on)
-	strings.write_string(&result, "│")
-	strings.write_string(&result, border_off)
-	strings.write_string(&result, " ")
-	for header, i in table.headers {
-		// Apply only text styles (bold, colors) without borders/padding
-		styled_header := apply_text_only_style(table.header_style, header)
-		defer delete(styled_header)
-		padded_header := pad_string(styled_header, mutable_table.column_widths[i])
-		defer delete(padded_header)
-		strings.write_string(&result, padded_header)
-
-		if i < len(table.headers) - 1 {
-			strings.write_string(&result, " ")
-			strings.write_string(&result, border_on)
-			strings.write_string(&result, "│")
-			strings.write_string(&result, border_off)
-			strings.write_string(&result, " ")
-		}
-	}
-	strings.write_string(&result, " ")
-	strings.write_string(&result, border_on)
-	strings.write_string(&result, "│")
-	strings.write_string(&result, border_off)
-	strings.write_string(&result, "\n")
-
-	// Render header separator
-	if table.border_style != .None {
-		separator_line := render_border_line(mutable_table, '─', '├', '┤', '┼')
-		defer delete(separator_line)
-		strings.write_string(&result, border_on)
-		strings.write_string(&result, separator_line)
-		strings.write_string(&result, border_off)
-		strings.write_string(&result, "\n")
+	line :: proc(b: ^strings.Builder, t: Table, frame: string, l, m, r: rune) {
+		border := render_border_line(t, '─', l, r, m)
+		defer delete(border)
+		fmt.sbprintf(b, " %s%s%s\n", frame, border, RESET)
 	}
 
-	// Render rows
-	for row in table.rows {
-		strings.write_string(&result, border_on)
-		strings.write_string(&result, "│")
-		strings.write_string(&result, border_off)
-		strings.write_string(&result, " ")
+	cells :: proc(b: ^strings.Builder, t: Table, frame: string, row: []string, colors: []string) {
+		strings.write_byte(b, ' ')
+		bar(b, frame)
 		for cell, i in row {
-			// Apply only text styles (bold, colors) without borders/padding
-			styled_cell := apply_text_only_style(table.style, cell)
-			defer delete(styled_cell)
-			padded_cell := pad_string(styled_cell, mutable_table.column_widths[i])
-			defer delete(padded_cell)
-			strings.write_string(&result, padded_cell)
-
-			if i < len(row) - 1 {
-				strings.write_string(&result, " ")
-				strings.write_string(&result, border_on)
-				strings.write_string(&result, "│")
-				strings.write_string(&result, border_off)
-				strings.write_string(&result, " ")
+			padded := pad_string(cell, t.column_widths[i])
+			defer delete(padded)
+			color := colors[i]
+			if color != "" {
+				fmt.sbprintf(b, " %s%s%s ", color, padded, RESET)
+			} else {
+				fmt.sbprintf(b, " %s ", padded)
 			}
+
+			bar(b, frame)
 		}
-		strings.write_string(&result, " ")
-		strings.write_string(&result, border_on)
-		strings.write_string(&result, "│")
-		strings.write_string(&result, border_off)
-		strings.write_string(&result, "\n")
+
+		strings.write_byte(b, '\n')
 	}
 
-	// Render bottom border with curved corners
+	header_colors := make([]string, len(table.headers), context.temp_allocator)
+	row_colors := make([]string, len(table.headers), context.temp_allocator)
+	for _, i in table.headers {
+		header_colors[i] = header_color
+	}
+
+	row_colors[0] = name_color
+
 	if table.border_style != .None {
-		bottom_line := render_border_line(mutable_table, '─', '╰', '╯', '┴')
-		defer delete(bottom_line)
-		strings.write_string(&result, border_on)
-		strings.write_string(&result, bottom_line)
-		strings.write_string(&result, border_off)
-		strings.write_string(&result, "\n")
+		line(&result, mutable_table, frame, '╭', '┬', '╮')
+	}
+
+	cells(&result, mutable_table, frame, table.headers, header_colors)
+	if table.border_style != .None {
+		line(&result, mutable_table, frame, '├', '┼', '┤')
+	}
+
+	for row in table.rows {
+		cells(&result, mutable_table, frame, row, row_colors)
+	}
+
+	if table.border_style != .None {
+		line(&result, mutable_table, frame, '╰', '┴', '╯')
 	}
 
 	return strings.clone(strings.to_string(result))
+}
+
+// " 21 entries · --full …": the muted line under a list's table. Nothing under
+// --plain.
+print_list_footer :: proc(parts: ..string) {
+	if wayu.plain_output {
+		return
+	}
+
+	kept := make([dynamic]string, context.temp_allocator)
+	for part in parts {
+		if part != "" {
+			append(&kept, part)
+		}
+	}
+
+	if len(kept) == 0 {
+		return
+	}
+
+	fmt.printfln(
+		" %s%s%s",
+		get_muted(),
+		strings.join(kept[:], " · ", context.temp_allocator),
+		RESET,
+	)
+}
+
+// "1 entry", "3 entries" (temp-allocated).
+count_noun :: proc(n: int, singular, plural: string) -> string {
+	return fmt.tprintf("%d %s", n, singular if n == 1 else plural)
 }
 
 // Truncate a string (which may contain ANSI codes) to fit within max_width visual columns.

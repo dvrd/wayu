@@ -312,6 +312,10 @@ help_options_panel :: proc(spec: ^WayuCommandSpec, extra: []Help_Row = nil) {
 		append(&rows, Help_Row{"--json", "", "Machine-readable output"})
 	}
 
+	if spec.plain != {} {
+		append(&rows, Help_Row{"--plain", "", "Rows only, tab-separated, for pipes"})
+	}
+
 	append(&rows, Help_Row{"--help", "-h", "Show this help"})
 	help_panel("Options", rows[:])
 }
