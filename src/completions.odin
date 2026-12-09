@@ -2030,64 +2030,41 @@ list_completions :: proc() {
 
 // Help for completions command
 print_completions_help :: proc() {
-	// Title
-	fmt.printf(
-		"\n%s%swayu completions - Manage shell completions%s\n\n",
-		BOLD,
-		get_primary(),
-		RESET,
+	help_usage(
+		"wayu completions add <name> <source-file>",
+		"wayu completions remove <name>",
+		"wayu completions list",
+		"wayu completions generate",
+		"wayu completions zsh|bash|fish",
+		"wayu completions help",
 	)
+	help_description(
+		"Manage shell completions: add, remove (alias rm) and list (alias ls) completion scripts, write wayu's own completions (zsh, bash, fish), or print wayu's completion script for one shell.",
+	)
+	if spec := find_command_spec_by_name("completions"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(spec)
+	}
 
-	// Usage section
-	fmt.printf("%s%sUSAGE:%s\n", BOLD, get_secondary(), RESET)
-	fmt.println("  wayu completions add <name> <source-file>    Add completion")
-	fmt.println("  wayu completions remove <name>               Remove completion (alias: rm)")
-	fmt.println("  wayu completions list                        List all completions (alias: ls)")
-	fmt.println(
-		"  wayu completions generate                    Write wayu's own completions (zsh, bash, fish)",
+	help_examples(
+		"Examples",
+		{
+			{"Add jujutsu completion", "wayu completions add jj /path/to/_jj"},
+			{"List all completions", "wayu completions list"},
+			{"Remove a completion", "wayu completions rm jj"},
+			{
+				"Generate _wayu, wayu.bash and wayu.fish, then follow the printed setup",
+				"wayu completions generate",
+			},
+		},
 	)
-	fmt.println("  wayu completions zsh|bash|fish               Print wayu's completion script")
-	fmt.println("  wayu completions help                        Show this help")
-
-	// Examples section
-	fmt.printf("\n%s%sEXAMPLES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf("  %s# Add jujutsu completion%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu completions add jj /path/to/_jj%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# List all completions%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu completions list%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf("  %s# Remove a completion%s\n", get_muted(), RESET)
-	fmt.printf("  %swayu completions rm jj%s\n", get_muted(), RESET)
-	fmt.println()
-	fmt.printf(
-		"  %s# Generate _wayu, wayu.bash and wayu.fish, then follow the printed setup%s\n",
-		get_muted(),
-		RESET,
+	help_notes(
+		"Notes",
+		{
+			"Completion files are stored in ~/.local/share/wayu/completions/",
+			"Naming follows the active shell: zsh `_name`, bash `name.bash-completion`, fish `name.fish`",
+			"If the input already has a recognized form (_foo, foo.fish, ...) it is kept as-is",
+			"Restart your shell or re-source the wayu init file after adding",
+		},
 	)
-	fmt.printf("  %swayu completions generate%s\n", get_muted(), RESET)
-
-	// Notes section
-	fmt.printf("\n%s%sNOTES:%s\n", BOLD, get_secondary(), RESET)
-	fmt.printf(
-		"  %s• Completion files are stored in ~/.local/share/wayu/completions/%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.printf(
-		"  %s• Naming follows the active shell: zsh `_name`, bash `name.bash-completion`, fish `name.fish`%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.printf(
-		"  %s• If the input already has a recognized form (_foo, foo.fish, ...) it is kept as-is%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.printf(
-		"  %s• Restart your shell or re-source the wayu init file after adding%s\n",
-		get_muted(),
-		RESET,
-	)
-	fmt.println()
 }

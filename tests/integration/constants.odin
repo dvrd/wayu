@@ -103,7 +103,7 @@ constants :: proc(t: ^testing.T) {
 	help := checked_cli(t, cli, "constants", "help")
 	testing.expect(
 		t,
-		strings.contains(help, "EXAMPLES") && strings.contains(help, "wayu const add"),
+		strings.contains(help, "Examples") && strings.contains(help, "wayu const add"),
 	)
 	expect_exit(t, cli, 0, "const", "add", "CONST_ALIAS_TEST", "alias_value")
 	val, count = named_value(read_store(t, cli).env, "CONST_ALIAS_TEST")

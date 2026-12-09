@@ -415,36 +415,51 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 }
 
 print_config_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu config - Manage configuration files%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu config              Show this help")
-	fmt.printfln("  wayu config edit         Edit wayu.toml in $EDITOR, then rebuild")
-	fmt.printfln("  wayu config extend       Edit extra.<ext> (custom shell scripts)")
-	fmt.printfln("  wayu config scan         Scan the shell's rc file for inline scripts")
-	fmt.printfln("  wayu config scan --fix --yes  Copy them into extra.<ext> (--dry-run previews)")
-	fmt.println()
-	fmt.printfln("%sAVAILABLE ACTIONS:%s", get_primary(), RESET)
-	fmt.println("  edit                     Edit wayu.toml file")
-	fmt.println("  extend, e                Add/edit extra.<ext> file")
-	fmt.println("  scan, s, detect          Detect scripts in the rc file for migration")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  wayu.toml: Settings ([shell], [settings], [tools], [prompt]); PATH entries,")
-	fmt.println("             aliases and constants are managed with wayu path/alias/const")
-	fmt.println("  extra.<ext>: Shell scripts that run at end of initialization")
-	fmt.println("               Use for conda init, tool evals, custom functions, etc.")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  # Edit declarative config")
-	fmt.println("  wayu config edit")
-	fmt.println()
-	fmt.println("  # Add conda initialization script")
-	fmt.println("  wayu config extend")
-	fmt.println("  # Then paste conda init block in the editor")
-	fmt.println()
-	fmt.println("  # Detect scripts that should move to extra.<ext>")
-	fmt.println("  wayu config scan")
-	fmt.println()
+	help_usage(
+		"wayu config",
+		"wayu config edit",
+		"wayu config extend",
+		"wayu config scan",
+		"wayu config scan --fix --yes",
+	)
+	help_description(
+		"Manage configuration files. Without an action, shows this help. 'edit' edits wayu.toml in $EDITOR, then rebuilds; 'extend' edits extra.<ext> (custom shell scripts); 'scan' scans the shell's rc file for inline scripts, and with --fix --yes copies them into extra.<ext> (--dry-run previews).",
+	)
+	if spec := find_command_spec_by_name("config"); spec != nil {
+		help_actions_panel(spec)
+		help_options_panel(
+			spec,
+			{
+				{"--yes", "-y", "Confirm 'config scan --fix'"},
+				{"--dry-run", "-n", "Preview 'config scan --fix'"},
+			},
+		)
+	}
+
+	help_panel(
+		"Files",
+		{
+			{
+				"wayu.toml",
+				"",
+				"Settings ([shell], [settings], [tools], [prompt]); PATH entries, aliases and constants are managed with 'wayu path', 'wayu alias' and 'wayu const'",
+			},
+			{
+				"extra.<ext>",
+				"",
+				"Shell scripts that run at end of initialization. Use for conda init, tool evals, custom functions, etc.",
+			},
+		},
+	)
+	help_examples(
+		"Examples",
+		{
+			{"Edit declarative config", "wayu config edit"},
+			{
+				"Add conda initialization script, then paste the conda init block in the editor",
+				"wayu config extend",
+			},
+			{"Detect scripts that should move to extra.<ext>", "wayu config scan"},
+		},
+	)
 }

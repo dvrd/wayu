@@ -744,207 +744,181 @@ print_version :: proc() {
 }
 
 print_init_help :: proc() {
-	fmt.println("wayu init - Initialize wayu configuration directory")
-	fmt.println()
-	fmt.println("USAGE:")
-	fmt.println("  wayu init [--template <name>]")
-	fmt.println()
-	fmt.println("DESCRIPTION:")
-	fmt.println("  Sets wayu up for the detected shell (or --shell zsh|bash|fish).")
-	fmt.println("  Config dir (~/.config/wayu, files you edit): wayu.toml, extra.<ext>,")
-	fmt.println("  tools.<ext>, alias-sources.conf.")
-	fmt.println("  Data dir (~/.local/share/wayu, managed by wayu): init.<ext> (source it")
-	fmt.println("  from your rc file), the PATH/alias/constant entries, functions/, scripts/,")
-	fmt.println("  bin/, completions/, plugins/, and the generated core.<ext>.")
-	fmt.println("  Safe to re-run — existing files are preserved.")
-	fmt.println()
-	fmt.println("  --template <name>  Then apply a template (see 'wayu template list');")
-	fmt.println("                     entries you already have are kept.")
+	help_usage("wayu init [--template <name>]")
+	help_description(
+		"Initialize wayu configuration directory. Sets wayu up for the detected shell (or --shell zsh|bash|fish). Safe to re-run — existing files are preserved.",
+	)
+	// --template takes a value: one row with its argument instead of the
+	// spec's bare flag.
+	help_panel(
+		"Options",
+		{
+			{
+				"--template <name>",
+				"",
+				"Then apply a template (see 'wayu template list'); entries you already have are kept",
+			},
+			{"--help", "-h", "Show this help"},
+		},
+	)
+	help_panel(
+		"Files",
+		{
+			{
+				"Config dir",
+				"~/.config/wayu",
+				"Files you edit: wayu.toml, extra.<ext>, tools.<ext>, alias-sources.conf",
+			},
+			{
+				"Data dir",
+				"~/.local/share/wayu",
+				"Managed by wayu: init.<ext> (source it from your rc file), the PATH/alias/constant entries, functions/, scripts/, bin/, completions/, plugins/, and the generated core.<ext>",
+			},
+		},
+	)
 }
 
 print_help :: proc() {
-	header_text := fmt.aprintf(
-		"wayu v%s - Native shell and shell configuration manager\n",
-		VERSION,
+	help_usage(
+		"wayu [OPTIONS] COMMAND [ACTION] [ARGS]...",
+		"wayu [-l] [-c COMMAND | FILE.wy [ARGS]...]",
 	)
-	defer delete(header_text)
-	print_header(header_text, EMOJI_MOUNTAIN)
+	help_description(
+		fmt.tprintf("Native shell and shell configuration manager. Version %s.", VERSION),
+	)
 
-	print_section("USAGE:", EMOJI_USER)
-	fmt.printf("  wayu                    Start the native shell\n")
-	fmt.printf("  wayu [-l] -c <command>  Evaluate a shell command (-l loads login.wayu)\n")
-	fmt.printf("  wayu <file.wy> [args]   Run a native shell script\n")
-	fmt.printf("  wayu <command> [<action>] [arguments]\n")
-	fmt.println()
+	help_panel(
+		"Shell",
+		{
+			{"wayu", "", "Start the native shell"},
+			{"wayu -c COMMAND", "", "Evaluate a shell command"},
+			{"wayu FILE.wy", "", "Run a native shell script"},
+			{"wayu -l", "", "Login session: also loads login.wayu"},
+		},
+	)
 
-	print_section("COMMANDS:", EMOJI_COMMAND)
 	// Generated from WAYU_COMMAND_SPECS so help, dispatch and completions
 	// list the same commands (OKAMI-282).
-	name_width := 0
+	commands := make([dynamic]Help_Row, context.temp_allocator)
 	for spec in WAYU_COMMAND_SPECS {
-		name_width = max(name_width, len(strings.join(spec.names, ", ", context.temp_allocator)))
-	}
-	for spec in WAYU_COMMAND_SPECS {
-		names := strings.join(spec.names, ", ", context.temp_allocator)
-		fmt.printf(
-			"  %s%s  %s\n",
-			names,
-			strings.repeat(" ", name_width - len(names), context.temp_allocator),
-			spec.desc,
+		append(
+			&commands,
+			Help_Row {
+				spec.names[0],
+				strings.join(spec.names[1:], ", ", context.temp_allocator),
+				spec.desc,
+			},
 		)
 	}
-	fmt.println()
 
-	print_section("ACTIONS:", EMOJI_ACTION)
-	print_item("", "add", "Add a new entry", EMOJI_ADD)
-	print_item("", "remove, rm", "Remove an entry", EMOJI_REMOVE)
-	print_item("", "list, ls", "List all entries", EMOJI_LIST)
-	print_item("", "help", "Show command-specific help ('wayu <command> help')", EMOJI_INFO)
-	fmt.println()
+	help_panel("Commands", commands[:])
+	help_panel(
+		"Actions",
+		{
+			{"add", "", "Add a new entry"},
+			{"remove", "rm", "Remove an entry"},
+			{"list", "ls", "List all entries"},
+			{"help", "", "Show command-specific help ('wayu <command> help')"},
+		},
+	)
+	help_panel(
+		"Options",
+		{
+			{"--dry-run", "-n", "Preview changes without modifying files"},
+			{
+				"--yes",
+				"-y",
+				"Confirm destructive operations (path clean/dedup, backup restore/rm, plugin rm, ...)",
+			},
+			{"--full", "-f", "Show all entries including external (same as --source all)"},
+			{"--source SRC", "", "List filter: wayu (default), external, inactive, all"},
+			{"--shell SH", "", "Use zsh, bash or fish instead of the detected shell"},
+			{"--json", "", fmt.tprintf("Machine-readable output (%s)", json_commands_summary())},
+			{"--no-color", "", "No colors (also NO_COLOR=1; off when output is not a terminal)"},
+			{"--", "", "End of flags: everything after is a literal argument"},
+			{"--version", "-v", "Print the version"},
+			{"--help", "-h", "Show help (global or per command)"},
+			{"-c=COMPONENT", "", "Test terminal component rendering (dev mode)"},
+			{"--snapshot", "", "Save component output as golden file"},
+			{"--test", "", "Test component against golden file"},
+		},
+	)
 
-	print_section("FLAGS:", EMOJI_ACTION)
-	print_item("", "--dry-run, -n", "Preview changes without modifying files", EMOJI_INFO)
-	print_item(
-		"",
-		"--yes, -y",
-		"Confirm destructive operations (path clean/dedup, backup restore/rm, plugin rm, ...)",
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--full, -f",
-		"Show all entries including external (same as --source all)",
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--source <src>",
-		"List filter: wayu (default), external, inactive, all",
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--shell <sh>",
-		"Use zsh, bash or fish instead of the detected shell",
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--json",
-		fmt.tprintf("Machine-readable output (%s)", json_commands_summary()),
-		EMOJI_INFO,
-	)
-	print_item(
-		"",
-		"--no-color",
-		"No colors (also NO_COLOR=1; off when output is not a terminal)",
-		EMOJI_INFO,
-	)
-	print_item("", "--", "End of flags: everything after is a literal argument", EMOJI_INFO)
-	print_item("", "--version, -v", "Print the version", EMOJI_INFO)
-	print_item("", "--help, -h", "Show help (global or per command)", EMOJI_INFO)
-	print_item("", "-c=<component>", "Test terminal component rendering (dev mode)", EMOJI_INFO)
-	print_item("", "--snapshot", "Save component output as golden file", EMOJI_INFO)
-	print_item("", "--test", "Test component against golden file", EMOJI_INFO)
-	fmt.println()
-
-	print_section("COMMAND FLAGS:", EMOJI_ACTION)
+	command_flags := make([dynamic]Help_Row, context.temp_allocator)
 	for spec in WAYU_COMMAND_SPECS {
 		for f in spec.flags {
-			if len(f.desc) == 0 {
-				continue
+			if len(f.desc) > 0 {
+				append(&command_flags, Help_Row{f.flag, spec.names[0], f.desc})
 			}
-			print_item("", fmt.tprintf("%s %s", spec.names[0], f.flag), f.desc)
 		}
 	}
-	fmt.println()
 
-	print_section("EXAMPLES:", EMOJI_CYCLIST)
-	fmt.printf("  wayu path add /usr/local/bin\n")
-	fmt.printf("  wayu alias add ll 'ls -la'\n")
-	fmt.printf("  wayu constants add MY_VAR value\n")
-	fmt.printf("  wayu search api                  # Search across all configs\n")
-	fmt.printf("  wayu find faak                   # Acronym: FIREWORKS_AI_API_KEY\n")
-	fmt.printf("  wayu f git                       # Short alias for search\n")
-	fmt.printf("  wayu completions add jj /path/to/_jj\n")
-	fmt.printf("  wayu backup list                 # Show all backups\n")
-	fmt.printf("  wayu backup restore entries --yes  # Restore the latest entries.json backup\n")
-	fmt.printf("  wayu plugin add syntax-highlighting  # Install plugin\n")
-	fmt.printf("  wayu plugin check                # Check plugins for updates\n")
-	fmt.printf("  wayu plugin update plugin-name   # Update specific plugin\n")
-	fmt.printf("  wayu plugin update --all         # Update all plugins\n")
-	fmt.println()
-	fmt.printf("  # TOML configuration (declarative mode):\n")
-	fmt.printf("  wayu toml validate               # Check wayu.toml syntax\n")
-	fmt.printf("  # Edit ~/.config/wayu/wayu.toml  # Edit declarative config\n")
-	fmt.println()
-	fmt.printf("  # Configuration files:\n")
-	fmt.printf("  wayu config edit                 # Edit wayu.toml (declarative)\n")
-	fmt.printf("  wayu config extend               # Edit extra.zsh (scripts)\n")
-	fmt.printf("  wayu config scan                 # Detect scripts in .zshrc\n")
-	fmt.printf("  wayu config                      # Show config help\n")
-	fmt.println()
-	fmt.printf("  # Diagnostics:\n")
-	fmt.printf("  wayu doctor                      # Health check all configs\n")
-	fmt.printf("  wayu doctor --fix --yes          # Auto-fix issues\n")
-	fmt.println()
-	fmt.printf("  # Templates:\n")
-	fmt.printf("  wayu template list               # List config presets\n")
-	fmt.printf("  wayu template apply developer    # Apply developer preset\n")
-	fmt.println()
-	fmt.printf("  # Scripts (any language, on PATH):\n")
-	fmt.printf("  wayu script new hello --lang python  # Create, edit, build\n")
-	fmt.printf("  wayu script import ~/bin/tool    # Adopt an existing script\n")
-	fmt.println()
-	fmt.printf("  # Hooks:\n")
-	fmt.printf("  wayu hooks                       # Show configured hooks\n")
-	fmt.printf("  wayu hooks edit                  # Edit hooks config\n")
-	fmt.println()
-	fmt.printf("  # Hot reload (auto-regenerate on file change):\n")
-	fmt.printf("  wayu reload                      # Start watcher (Ctrl+C to stop)\n")
-	fmt.printf("  wayu reload status               # Check if watcher is running\n")
-	fmt.printf("  wayu reload regenerate           # One-shot regeneration\n")
-	fmt.println()
-	fmt.printf("  # Preview changes with dry-run:\n")
-	fmt.printf("  wayu --dry-run path add /new/path\n")
-	fmt.printf("  wayu -n alias add gc 'git commit'\n")
-	fmt.println()
-	fmt.printf("  # Flags are global and may appear anywhere, except after '--'.\n")
-	fmt.printf("  # 'alias add' / 'const add' take the value as ONE argument: quote a\n")
-	fmt.printf("  # value with spaces (several words exit 64). After the value only long\n")
-	fmt.printf("  # flags (--dry-run, --host-only, ...) count; put -n/-y before the name.\n")
-	fmt.printf("  # Unknown options exit 64.\n")
-	fmt.printf("  wayu alias add gpf 'git push -f'             # value: 'git push -f'\n")
-	fmt.printf("  wayu alias add gpf 'git push -f' --dry-run   # preview\n")
-	fmt.printf("  wayu alias add g -- -n                       # value: '-n'\n")
-	fmt.printf("  wayu alias add hd 'helm install --dry-run'   # value keeps --dry-run\n")
-	fmt.println()
-	fmt.printf("  # Destructive operations require --yes flag:\n")
-	fmt.printf("  wayu path clean --yes            # Remove missing directories\n")
-	fmt.printf("  wayu path dedup --yes            # Remove duplicates\n")
-	fmt.println()
-
-	print_section("EXIT CODES:", EMOJI_INFO)
-	fmt.printf("  0   Success\n")
-	fmt.printf("  1   General error\n")
-	fmt.printf("  64  Usage error (invalid arguments)\n")
-	fmt.printf("  65  Data format error (invalid input)\n")
-	fmt.printf("  66  Input file not found\n")
-	fmt.printf("  69  Required tool not installed (script interpreter/compiler)\n")
-	fmt.printf("  71  Could not set up the terminal\n")
-	fmt.printf("  73  Cannot create output file\n")
-	fmt.printf("  74  I/O error (read/write failure)\n")
-	fmt.printf("  77  Permission denied\n")
-	fmt.printf("  78  Configuration error\n")
-	fmt.printf("  126 secrets run: command not executable\n")
-	fmt.printf("  127 secrets run: command not found\n")
-	fmt.println()
-	fmt.printf(
-		"  %sNote:%s CLI mode is fully non-interactive for scripting/automation\n",
-		BRIGHT_CYAN,
-		RESET,
+	help_panel("Command options", command_flags[:])
+	help_examples(
+		"Examples",
+		{
+			{"Add entries", "wayu path add /usr/local/bin"},
+			{"", "wayu alias add ll 'ls -la'"},
+			{"", "wayu constants add MY_VAR value"},
+			{"Search across all configs", "wayu search api"},
+			{"Find FIREWORKS_AI_API_KEY by acronym", "wayu find faak"},
+			{"Short alias for search", "wayu f git"},
+			{"Completions, backups and plugins", "wayu completions add jj /path/to/_jj"},
+			{"", "wayu backup list"},
+			{"", "wayu backup restore entries --yes"},
+			{"", "wayu plugin add syntax-highlighting"},
+			{"", "wayu plugin check"},
+			{"", "wayu plugin update plugin-name"},
+			{"", "wayu plugin update --all"},
+			{"Configuration files", "wayu toml validate"},
+			{"", "wayu config edit"},
+			{"", "wayu config extend"},
+			{"", "wayu config scan"},
+			{"Diagnostics", "wayu doctor"},
+			{"", "wayu doctor --fix --yes"},
+			{"Templates", "wayu template list"},
+			{"", "wayu template apply developer"},
+			{"Scripts (any language, on PATH)", "wayu script new hello --lang python"},
+			{"", "wayu script import ~/bin/tool"},
+			{"Hooks", "wayu hooks"},
+			{"", "wayu hooks edit"},
+			{"Hot reload: regenerate init files when config changes", "wayu reload"},
+			{"", "wayu reload status"},
+			{"", "wayu reload regenerate"},
+			{"Preview with --dry-run", "wayu --dry-run path add /new/path"},
+			{"", "wayu -n alias add gc 'git commit'"},
+			{
+				"The value is ONE argument: quote it. After it only long flags count",
+				"wayu alias add gpf 'git push -f'",
+			},
+			{"", "wayu alias add gpf 'git push -f' --dry-run"},
+			{"", "wayu alias add g -- -n"},
+			{"", "wayu alias add hd 'helm install --dry-run'"},
+			{"Destructive operations need --yes", "wayu path clean --yes"},
+			{"", "wayu path dedup --yes"},
+		},
 	)
-	fmt.println()
+	help_panel(
+		"Exit codes",
+		{
+			{"0", "", "Success"},
+			{"1", "", "General error"},
+			{"64", "", "Usage error (invalid arguments)"},
+			{"65", "", "Data format error (invalid input)"},
+			{"66", "", "Input file not found"},
+			{"69", "", "Required tool not installed (script interpreter/compiler)"},
+			{"71", "", "Could not set up the terminal"},
+			{"73", "", "Cannot create output file"},
+			{"74", "", "I/O error (read/write failure)"},
+			{"77", "", "Permission denied"},
+			{"78", "", "Configuration error"},
+			{"126", "", "secrets run: command not executable"},
+			{"127", "", "secrets run: command not found"},
+		},
+	)
+	help_description(
+		"Flags are global and may appear anywhere, except after '--'. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
+	)
 }
 
 // handle_build_command - Compile wayu.toml + entries.json into shell init files

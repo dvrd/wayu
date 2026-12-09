@@ -3670,34 +3670,31 @@ clear_evalcache :: proc() {
 
 // Print build command help
 print_build_help :: proc() {
-	fmt.println()
-	fmt.printfln(
-		"%swayu build - Compile wayu.toml + entries.json into shell init files%s",
-		BOLD,
-		RESET,
+	spec := find_command_spec_by_name("build")
+	help_usage("wayu build [ACTION]")
+	help_description(
+		"Compile wayu.toml + entries.json into shell init files. Without an action, regenerates core.<ext> (the one file init.<ext> sources) and the path sync file for every initialized shell from wayu.toml and entries.json (plus plugins.json for the plugin loaders). Run it after editing them by hand; an existing turbo file is refreshed too.",
 	)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu build              Regenerate init files from wayu.toml + entries.json")
-	fmt.printfln("  wayu build turbo        Write the turbo export (see wayu export help)")
-	fmt.printfln("  wayu build profile      Measure shell startup time (5-iter mean)")
-	fmt.printfln("  wayu build clean        Clear cached [tools] init output (evalcache)")
-	fmt.printfln("  wayu build help         Show this help")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Regenerates core.<ext> (the one file init.<ext> sources) and the path")
-	fmt.println("  sync file for every initialized shell from wayu.toml and entries.json")
-	fmt.println("  (plus plugins.json for the plugin loaders). Run it after editing them")
-	fmt.println("  by hand; an existing turbo file is refreshed too.")
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu build              # Apply hand edits of wayu.toml / entries.json")
-	fmt.println("  wayu build turbo        # Write turbo.zsh / turbo.bash")
-	fmt.println()
-	fmt.println("  # In ~/.zshenv (or ~/.bashrc):")
-	fmt.println(`  source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"`)
-	fmt.println()
-	fmt.println("  # Measure impact on startup time:")
-	fmt.println("  wayu build profile       # core vs full interactive shell")
-	fmt.println()
+	help_actions_panel(spec)
+	help_options_panel(spec)
+	help_examples(
+		"Examples",
+		{
+			{"Regenerate init files: apply hand edits of wayu.toml / entries.json", "wayu build"},
+			{
+				"Write the turbo export, turbo.zsh / turbo.bash (see wayu export help)",
+				"wayu build turbo",
+			},
+			{
+				"Measure shell startup time (5-iter mean), core vs full interactive shell",
+				"wayu build profile",
+			},
+			{"Clear cached [tools] init output (evalcache)", "wayu build clean"},
+			{"Show this help", "wayu build help"},
+			{
+				"In ~/.zshenv (or ~/.bashrc):",
+				`source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"`,
+			},
+		},
+	)
 }

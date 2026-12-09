@@ -557,31 +557,47 @@ print_doctor_json :: proc(results: []CheckResult) {
 
 // Print doctor usage
 print_doctor_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu doctor - System health check and diagnostics%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu doctor              Run all health checks")
-	fmt.printfln(
-		"  wayu doctor --fix --yes  Remove missing/duplicate PATH entries, run wayu optimize, tighten dir modes",
+	spec := find_command_spec_by_name("doctor")
+	help_usage("wayu doctor [OPTIONS]")
+	help_description(
+		"Health check and diagnostics. Diagnoses wayu installation, shell configuration, PATH entries, plugins, backups, and other common issues.",
 	)
-	fmt.printfln("  wayu doctor --fix -n     Preview what --fix would change (dry run)")
-	fmt.printfln("  wayu doctor --json       Output results as JSON")
-	fmt.printfln(
-		"  wayu doctor --profile    Write a zsh startup profiler script (see wayu build profile)",
+	help_options_panel(
+		spec,
+		{
+			{"--yes", "-y", "With --fix: apply the repairs"},
+			{"--dry-run", "-n", "With --fix: preview what --fix would change"},
+		},
 	)
-	fmt.println()
-	fmt.printfln("%sEXIT STATUS:%s", get_primary(), RESET)
-	fmt.println("  0 when no check reports an error, 78 (EXIT_CONFIG) otherwise")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Diagnoses wayu installation, shell configuration, PATH entries,")
-	fmt.println("  plugins, backups, and other common issues.")
-	fmt.println()
-	fmt.printfln("%sCHECKS PERFORMED:%s", get_primary(), RESET)
+	help_examples(
+		"Examples",
+		{
+			{"Run all health checks", "wayu doctor"},
+			{
+				"Remove missing/duplicate PATH entries, run wayu optimize, tighten dir modes",
+				"wayu doctor --fix --yes",
+			},
+			{"Preview what --fix would change (dry run)", "wayu doctor --fix -n"},
+			{"Output results as JSON", "wayu doctor --json"},
+			{
+				"Write a zsh startup profiler script (see wayu build profile)",
+				"wayu doctor --profile",
+			},
+		},
+	)
+	help_panel(
+		"Exit status",
+		{
+			{"0", "", "No check reports an error"},
+			{"78", "", "Any check reports an error (EXIT_CONFIG)"},
+		},
+	)
+	checks := make([dynamic]string, context.temp_allocator)
 	for check in CHECKS {
-		fmt.printfln("  • %s", check.desc)
+		append(&checks, check.desc)
 	}
+
+	help_notes("Checks performed", checks[:])
 }
 
 // Run shell startup profiling

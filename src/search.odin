@@ -464,41 +464,40 @@ match_type_to_string_short :: proc(mt: MatchType) -> string {
 
 // print_search_usage - Print usage help for search command
 print_search_usage :: proc() {
-	fmt.println()
-	fmt.printfln("%swayu search - Global fuzzy search across all configurations%s", BOLD, RESET)
-	fmt.println()
-	fmt.printfln("%sUSAGE:%s", get_primary(), RESET)
-	fmt.printfln("  wayu search <query>")
-	fmt.printfln("  wayu find <query>")
-	fmt.printfln("  wayu f <query>")
-	fmt.println()
-	fmt.printfln("%sDESCRIPTION:%s", get_primary(), RESET)
-	fmt.println("  Searches across PATH entries, aliases, and environment constants")
-	fmt.println("  simultaneously using fuzzy matching. Only names match (PATH")
-	fmt.println("  entries by directory), never values; encrypted and secret-looking")
-	fmt.println("  values are shown as ********.")
-	fmt.println()
-	fmt.printfln("%sMATCH TYPES:%s", get_primary(), RESET)
-	fmt.println("  exact     - Exact name match")
-	fmt.println("  prefix    - Name starts with query")
-	fmt.println("  substring - Name contains query")
-	fmt.println(
-		"  acronym   - Query is in the first letters of the name's words (e.g., 'faak' → 'FIREWORKS_AI_API_KEY')",
+	spec := find_command_spec_by_name("search")
+	help_usage("wayu search <query>", "wayu find <query>", "wayu f <query>")
+	help_description(
+		"Global fuzzy search across all configurations. Searches across PATH entries, aliases, and environment constants simultaneously using fuzzy matching. Only names match (PATH entries by directory), never values; encrypted and secret-looking values are shown as ********.",
 	)
-	fmt.println("  fuzzy     - General fuzzy character matching")
-	fmt.println()
-	fmt.printfln("%sSCORE INDICATORS:%s", get_primary(), RESET)
-	fmt.printfln("  %s★%s - High confidence match (score > 1000)", get_success(), RESET)
-	fmt.printfln("  %s◆%s - Medium confidence match (score > 500)", get_warning(), RESET)
-	fmt.println()
-	fmt.printfln("%sEXAMPLES:%s", get_primary(), RESET)
-	fmt.println("  wayu search git          # Find all entries containing 'git'")
-	fmt.println("  wayu find faak           # Find FIREWORKS_AI_API_KEY by acronym")
-	fmt.println("  wayu f api               # Short alias for search")
-	fmt.println()
-	fmt.printfln(
-		"%sSee also:%s wayu <command> get <name> for specific value lookup",
-		get_muted(),
-		RESET,
+	help_options_panel(spec)
+	help_panel(
+		"Match types",
+		{
+			{"exact", "", "Exact name match"},
+			{"prefix", "", "Name starts with query"},
+			{"substring", "", "Name contains query"},
+			{
+				"acronym",
+				"",
+				"Query is in the first letters of the name's words (e.g., 'faak' → 'FIREWORKS_AI_API_KEY')",
+			},
+			{"fuzzy", "", "General fuzzy character matching"},
+		},
 	)
+	help_panel(
+		"Score indicators",
+		{
+			{"★", "", "High confidence match (score > 1000)"},
+			{"◆", "", "Medium confidence match (score > 500)"},
+		},
+	)
+	help_examples(
+		"Examples",
+		{
+			{"Find all entries containing 'git'", "wayu search git"},
+			{"Find FIREWORKS_AI_API_KEY by acronym", "wayu find faak"},
+			{"Short alias for search", "wayu f api"},
+		},
+	)
+	help_notes("See also", {"'wayu <command> get <name>' for specific value lookup"})
 }

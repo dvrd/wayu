@@ -295,28 +295,43 @@ handle_watch_command :: proc(action: string, args: []string) {
 
 // Print watch command help
 print_watch_help :: proc() {
-	print_header("Watch Command Help", "👁")
-	fmt.println()
-	fmt.println("Usage: wayu watch [start|stop|status|regenerate]   (alias: wayu reload)")
-	fmt.println()
-	fmt.println("Actions:")
-	fmt.println("  start           Start watching for changes (default)")
-	fmt.println("  stop            Stop the watcher")
-	fmt.println("  status          Check if watcher is running")
-	fmt.println("  regenerate      Manually trigger regeneration")
-	fmt.println()
-	fmt.println("Examples:")
-	fmt.println("  wayu watch              # Start watching")
-	fmt.println("  wayu watch start        # Start watching")
-	fmt.println("  wayu watch stop         # Stop a watcher running elsewhere")
-	fmt.println("  wayu watch status       # Check status")
-	fmt.println()
-	fmt.println("The watcher monitors:")
-	fmt.println("  • wayu.toml")
-	fmt.println("  • entries.json (PATH entries, aliases, constants)")
-	fmt.println("  • secrets.json (encrypted constants)")
-	fmt.println()
-	fmt.println("Changes are debounced (500ms) before triggering regeneration.")
+	help_usage(
+		"wayu watch [start|stop|status|regenerate]",
+		"wayu reload [start|stop|status|regenerate]",
+	)
+	help_description(
+		"Watch config files and regenerate init files. 'reload' is an alias of 'watch'. Changes are debounced (500ms) before triggering regeneration.",
+	)
+	help_panel(
+		"Actions",
+		{
+			{"start", "", "Start watching for changes (default)"},
+			{"stop", "", "Stop the watcher"},
+			{"status", "", "Check if watcher is running"},
+			{"regenerate", "", "Manually trigger regeneration"},
+		},
+	)
+	if spec := find_command_spec_by_name("watch"); spec != nil {
+		help_options_panel(spec)
+	}
+
+	help_examples(
+		"Examples",
+		{
+			{"Start watching", "wayu watch"},
+			{"", "wayu watch start"},
+			{"Stop a watcher running elsewhere", "wayu watch stop"},
+			{"Check status", "wayu watch status"},
+		},
+	)
+	help_notes(
+		"Watched files",
+		{
+			"wayu.toml",
+			"entries.json (PATH entries, aliases, constants)",
+			"secrets.json (encrypted constants)",
+		},
+	)
 }
 
 // ============================================================================

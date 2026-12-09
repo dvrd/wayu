@@ -122,11 +122,19 @@ section after its version and publishes it as the GitHub release&#39;s
 releases, so they are listed here too.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
-<li>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the
+<li><p>Help screens (<code class="nw">wayu --help</code>, <code class="nw">wayu &lt;command&gt; --help</code>) have a new layout:
+a <code class="nw">Usage:</code> line, a short description, then titled boxed panels (Actions,
+Options, Examples, ...). Names are in wayu&#39;s primary color, short forms
+and aliases in yellow, the frame in gray. The old <code class="nw">USAGE:</code>/<code class="nw">EXAMPLES:</code>
+headings are gone; a script that parses help text needs updating. The
+information is the same, and <code class="nw">--no-color</code>/<code class="nw">NO_COLOR</code> still drop the
+colors (the frames stay).</p>
+</li>
+<li><p>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the
 managed aliases, <code class="nw">alias add NAME &#39;COMMAND&#39;</code> and <code class="nw">alias remove NAME --yes</code>
 change them, and <code class="nw">type alias</code> reports it as a builtin. Before, <code class="nw">alias</code> ran
 macOS&#39;s <code class="nw">/usr/bin/alias</code> (or another <code class="nw">alias</code> on <code class="nw">PATH</code>), which printed
-nothing. zsh, bash and fish keep their own <code class="nw">alias</code>.
+nothing. zsh, bash and fish keep their own <code class="nw">alias</code>.</p>
 </li>
 </ul>
 <h2 id="1100">11.0.0<a class="anchor" href="#1100" aria-label="Link to this section">#</a></h2>

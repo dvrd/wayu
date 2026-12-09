@@ -163,8 +163,14 @@ class HelpExamplesIntegrationTest
   # Every command word `wayu help` lists (names and aliases).
   def help_commands
     out, = wayu_pristine('help')
-    section = out[/COMMANDS:\n(.*?)\n\s*\n/m, 1].to_s
-    section.lines.flat_map { |l| l.strip.split(/\s{2,}/).first.to_s.split(', ') }.reject(&:empty?)
+    # The "Commands" panel: "│ name  alias, alias  description │" rows.
+    section = out[/╭─ Commands .*?\n(.*?)\n\s*╰/m, 1].to_s
+    section.lines.flat_map do |l|
+      # A wrapped description continues on a row with an empty name cell.
+      next [] if l.strip.sub(/\A│ /, '').start_with?(' ')
+      name, aliases, = unbox(l).split(/\s{2,}/)
+      [name, *aliases.to_s.split(', ')]
+    end.compact.reject(&:empty?)
   end
 
   # command word → action words offered by the generated fish completions
@@ -186,7 +192,20 @@ class HelpExamplesIntegrationTest
     end
     check('every command has --help', sources.size > 15, "only #{sources.keys}")
     sources.flat_map do |src, text|
-      text.lines.map { |l| example_from_line(l, src) }.compact
+      # In an Examples panel a "# comment" row describes the commands under
+      # it, until a blank row or the end of the panel.
+      pending = ''
+      text.lines.map do |l|
+        row = unbox(l)
+        if row.start_with?('# ')
+          pending = row.delete_prefix('# ')
+          next
+        end
+        pending = '' if row.empty? || row.start_with?('╭', '╰')
+        e = example_from_line(l, src)
+        e[:comment] = pending if e && e[:comment].empty?
+        e
+      end.compact
     end
   end
 
@@ -221,8 +240,13 @@ class HelpExamplesIntegrationTest
   # An example is a line (or a `$(wayu …)`) that starts with `wayu`. Help rows
   # put a description after 2+ spaces; ` # ` starts a comment. Lines with
   # placeholders (<name>, [args], a|b, ...) are synopses.
+  # A help panel row without its frame: "│ text │" → "text".
+  def unbox(line)
+    line.strip.sub(/\A│\s?/, '').sub(/\s*│\z/, '').strip
+  end
+
   def example_from_line(line, source)
-    text = line.strip.sub(/\A\$\s+/, '')
+    text = unbox(line).sub(/\AUsage:\s+/, '').sub(/\A\$\s+/, '')
     m = text.match(/\$\((wayu [^)]*)\)/)
     text = m[1] if m && !text.start_with?('wayu ')
     return nil unless text == 'wayu' || text.start_with?('wayu ')

@@ -449,7 +449,7 @@ class PluginIntegrationTest
 
     output, status = run_wayu("plugin help")
 
-    if output.include?("EXAMPLES") && output.include?("wayu plugin") && output.include?("check") && output.include?("update")
+    if output.include?("Examples") && output.include?("wayu plugin") && output.include?("check") && output.include?("update")
       puts "✓"
       @passed += 1
     else

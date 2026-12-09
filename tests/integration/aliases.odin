@@ -170,5 +170,5 @@ aliases :: proc(t: ^testing.T) {
 		"g.st-ran\n..-ran\n1x-ran\ncd-ran\ncat-ran",
 	)
 	help := checked_cli(t, cli, "alias", "help")
-	testing.expect(t, strings.contains(help, "EXAMPLES") && strings.contains(help, "wayu alias"))
+	testing.expect(t, strings.contains(help, "Examples") && strings.contains(help, "wayu alias"))
 }
