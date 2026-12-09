@@ -104,7 +104,7 @@ print_export_formats :: proc() {
 
 // Generate the unified turbo export file
 generate_turbo_export :: proc(dry_run: bool) {
-	print_header("Generating Turbo Export", "🚀")
+	print_header("Generating Turbo Export")
 	fmt.println()
 
 	output_file := turbo_export_file_name()
@@ -112,7 +112,7 @@ generate_turbo_export :: proc(dry_run: bool) {
 	defer delete(output_path)
 
 	if dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln("%sWould generate:%s %s", BRIGHT_CYAN, RESET, output_path)
 		fmt.println()
 	}

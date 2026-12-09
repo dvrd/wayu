@@ -140,8 +140,8 @@ it. <code class="nw">script list</code>, <code class="nw">backup list</code>, <c
 <code class="nw">template list</code>, <code class="nw">secrets list</code>, <code class="nw">secrets recipient list</code> and <code class="nw">search</code>
 were plain lines before; <code class="nw">plugin list</code> shows <code class="nw">✓ enabled</code> / <code class="nw">○ disabled</code>
 and the full URL. A script that read <code class="nw">secrets list</code> (or any of these) as
-text should use the new <code class="nw">--plain</code> flag: the rows only, tab-separated, no
-frame, colors or counts (see docs/cli.md, &quot;Plain output&quot;). <code class="nw">--json</code> is
+text should use the new <code class="nw">--plain</code> flag: the rows only, tab-separated when
+piped (aligned on a terminal), no frame, colors or counts (see docs/cli.md, &quot;Plain output&quot;). <code class="nw">--json</code> is
 unchanged.</p>
 </li>
 <li><p>In the native shell, <code class="nw">alias</code> now runs <code class="nw">wayu alias</code>: <code class="nw">alias</code> lists the

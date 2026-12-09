@@ -258,7 +258,7 @@ scan_zshrc_for_scripts :: proc() {
 		return
 	}
 
-	print_header("Detected Inline Scripts", "🔍")
+	print_header("Detected Inline Scripts")
 	fmt.printfln("Found %d potential script blocks in %s:", len(detected_blocks), shown)
 	fmt.println()
 
@@ -300,7 +300,7 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	}
 
 	// Show what would be imported
-	print_header("Detected Inline Scripts for Import", "🔍")
+	print_header("Detected Inline Scripts for Import")
 	fmt.printfln("Found %d potential script blocks in %s:", len(detected_blocks), shown)
 	fmt.println()
 

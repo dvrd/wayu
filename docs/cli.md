@@ -960,9 +960,11 @@ values as `********` unless `--reveal` is given. Plugin `shell` is
 List views draw a table: a rounded frame, the column headers, the entry name
 in the first column, and the counts and hints on a line under it. The frame
 stays when colors are off (`NO_COLOR`, `--no-color`, output not a terminal).
-`--plain` prints the rows only, for `cut`, `awk`, `sort` or a `while read`
-loop: one line per row, cells separated by a tab, no header, frame, colors,
-counts or hints, and nothing at all for an empty list (exit `0`). A tab, a
+`--plain` prints the rows only: one line per row, no header, frame, colors,
+counts or hints, and nothing at all for an empty list (exit `0`). Piped or
+redirected, cells are separated by a tab, for `cut`, `awk -F'\t'`, `sort`
+or a `while read` loop; on a terminal the columns are aligned with spaces
+instead. A tab, a
 newline or another control character in a value is printed escaped (`\t`,
 `\n`), so a row is always one line.
 

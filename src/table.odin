@@ -124,21 +124,45 @@ clamp_table_widths :: proc(table: ^Table, max_width: int) {
 	delete(widths_copy)
 }
 
-// The rows of a table for --plain: one line per row, cells separated by a
-// tab, no header, frame or color. Allocated; caller deletes.
-table_render_plain :: proc(table: Table) -> string {
+// The rows of a table for --plain: one line per row, no header, frame or
+// color. Piped, cells are separated by a tab (for cut -f, awk -F'\t'); on a
+// terminal the columns are aligned with two spaces instead, like `gh`.
+// Allocated; caller deletes.
+table_render_plain :: proc(table: Table, aligned := false) -> string {
 	b := strings.builder_make()
 	defer strings.builder_destroy(&b)
 
+	// Widths of the shown rows (the header is not printed).
+	widths := make([]int, len(table.headers), context.temp_allocator)
 	for row in table.rows {
 		for cell, i in row {
+			widths[i] = max(widths[i], visual_width(cell))
+		}
+	}
+
+	for row in table.rows {
+		line := strings.builder_make(context.temp_allocator)
+		for cell, i in row {
 			if i > 0 {
-				strings.write_byte(&b, '\t')
+				if aligned {
+					for _ in 0 ..< widths[i - 1] - visual_width(row[i - 1]) + 2 {
+						strings.write_byte(&line, ' ')
+					}
+				} else {
+					strings.write_byte(&line, '\t')
+				}
 			}
 
-			strings.write_string(&b, cell)
+			strings.write_string(&line, cell)
 		}
 
+		// An empty last cell leaves no trailing spaces.
+		strings.write_string(
+			&b,
+			strings.trim_right(strings.to_string(line), " ") if \
+				aligned else \
+				strings.to_string(line),
+		)
 		strings.write_byte(&b, '\n')
 	}
 
@@ -154,7 +178,7 @@ table_render :: proc(table: Table, max_width: int = 0) -> string {
 	}
 
 	if wayu.plain_output {
-		return table_render_plain(table)
+		return table_render_plain(table, aligned = is_stdout_tty())
 	}
 
 	// Column widths are tracked incrementally during table_add_row

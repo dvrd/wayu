@@ -55,7 +55,7 @@ ProfileSample :: struct {
 // Works for all three supported shells. No temp files, no instrumentation
 // required in the user's init.
 profile_startup_performance :: proc() {
-	print_header("Shell Startup Performance", "📊")
+	print_header("Shell Startup Performance")
 	fmt.println()
 
 	shell_bin, ok := resolve_profile_shell(wayu.shell)
@@ -143,7 +143,7 @@ profile_startup_performance :: proc() {
 	}
 
 	fmt.println()
-	print_section("Interpretation", EMOJI_INFO)
+	print_section("Interpretation")
 	fmt.println("  • 'core' is what wayu itself costs; aim for <10ms.")
 	fmt.println("  • 'interactive shell' includes wayu + shell rc + any user hooks.")
 	fmt.println("  • Difference ≈ shell/builtin overhead (compinit, rcfile, etc.).")
@@ -152,7 +152,7 @@ profile_startup_performance :: proc() {
 		fmt.println("    per [tools] entry ('tool …') and per plugin ('plugin …').")
 	}
 	fmt.println()
-	print_section("Next steps", EMOJI_ACTION)
+	print_section("Next steps")
 	fmt.println("  wayu export           Write turbo.{ext} (same as core, refreshed on build)")
 	fmt.println("  wayu doctor           Health check and optimization hints")
 	fmt.println()

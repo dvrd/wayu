@@ -1777,7 +1777,7 @@ optimize_print_plan :: proc(plan: ^OptimizePlan) {
 		fmt.print(optimize_file_diff(f))
 		fmt.println()
 	}
-	print_section("Moves into wayu", "📦")
+	print_section("Moves into wayu")
 	for f in plan.files {
 		for fd in f.findings {
 			if fd.class.kind == .KEEP {

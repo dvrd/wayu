@@ -68,7 +68,7 @@ add_function :: proc(name: string) {
 	if wayu.dry_run {
 		func_file := function_file_path(name)
 		defer delete(func_file)
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		if os.exists(func_file) {
 			fmt.printfln("Would open %s in $EDITOR", func_file)
 		} else {
@@ -233,7 +233,7 @@ remove_function :: proc(name: string) {
 	}
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln("Would delete function file: %s", func_file)
 		return
 	}

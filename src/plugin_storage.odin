@@ -25,7 +25,7 @@ handle_plugin_check :: proc(args: []string) {
 	}
 
 	// Display header
-	print_header("Checking Plugin Updates", EMOJI_COMMAND)
+	print_header("Checking Plugin Updates")
 	fmt.println()
 
 	updates_available := false
@@ -289,9 +289,9 @@ handle_plugin_update :: proc(args: []string) {
 
 	// Display header
 	if update_all {
-		print_header("Updating All Plugins", EMOJI_COMMAND)
+		print_header("Updating All Plugins")
 	} else {
-		print_header("Updating Plugin", EMOJI_COMMAND)
+		print_header("Updating Plugin")
 	}
 	fmt.println()
 
@@ -508,7 +508,7 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 	}
 
 	// Display header
-	print_header(header_text, EMOJI_COMMAND)
+	print_header(header_text)
 	fmt.println()
 
 	// 5. Set plugin enabled state
@@ -636,7 +636,7 @@ handle_plugin_priority :: proc(args: []string) {
 	}
 
 	// Display header
-	print_header("Setting Plugin Priority", EMOJI_COMMAND)
+	print_header("Setting Plugin Priority")
 	fmt.println()
 
 	old_priority := plugin.priority
@@ -771,7 +771,7 @@ handle_plugin_add :: proc(args: []string) {
 	defer cleanup_plugin_config_json(&config)
 	plugin_add_exit_if_installed(&config, info.name)
 
-	print_header("Installing Plugin", EMOJI_COMMAND)
+	print_header("Installing Plugin")
 	print_info("Name: %s", info.name)
 	print_info("URL: %s", info.url)
 	if !from_url {
@@ -1223,7 +1223,7 @@ handle_plugin_remove :: proc(args: []string) {
 		fmt.println()
 	}
 
-	print_header("Removing Plugin", EMOJI_COMMAND)
+	print_header("Removing Plugin")
 	print_info("Name: %s", plugin_name)
 	fmt.println()
 

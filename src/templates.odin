@@ -117,7 +117,7 @@ template_added, template_skipped: int
 apply_template :: proc(name: string) {
 	template_added, template_skipped = 0, 0
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 	}
 	switch name {
 	case "developer":
@@ -298,7 +298,7 @@ template_finish :: proc(title: string) {
 
 // Developer template
 apply_developer_template :: proc() {
-	print_header("Applying Developer Template", "💻")
+	print_header("Applying Developer Template")
 	fmt.println()
 
 	template_add_paths(
@@ -336,7 +336,7 @@ apply_developer_template :: proc() {
 
 // Minimal template
 apply_minimal_template :: proc() {
-	print_header("Applying Minimal Template", "⚡")
+	print_header("Applying Minimal Template")
 	fmt.println()
 
 	fmt.println("  Minimal template: Only essential system paths")
@@ -352,7 +352,7 @@ apply_minimal_template :: proc() {
 
 // Data science template
 apply_datascience_template :: proc() {
-	print_header("Applying Data Science Template", "📊")
+	print_header("Applying Data Science Template")
 	fmt.println()
 
 	template_add_paths(
@@ -374,7 +374,7 @@ apply_datascience_template :: proc() {
 
 // Full template
 apply_full_template :: proc() {
-	print_header("Applying Full Template", "🔥")
+	print_header("Applying Full Template")
 	fmt.println()
 
 	template_add_paths(

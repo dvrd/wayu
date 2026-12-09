@@ -250,7 +250,7 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 
 	// Dry-run preview
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d %s:", count, spec.label)
 		print_targets(entries, drop)
@@ -272,7 +272,7 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 	}
 
 	// Confirmation banner
-	print_header(spec.header_title, spec.header_icon)
+	print_header(spec.header_title)
 	fmt.println()
 	print_warning("Found %d %s to remove:", count, spec.label)
 	print_targets(entries, drop)
@@ -1011,7 +1011,7 @@ path_add_result :: proc(
 
 	if wayu.dry_run {
 		defer delete(new_key)
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		fmt.printfln("%sWould add PATH entry: %s = %q%s", BRIGHT_CYAN, new_key, stored_path, RESET)
 
@@ -1060,7 +1060,7 @@ path_remove_result :: proc(target: string) -> PathOpResult {
 
 	if wayu.dry_run {
 		removed := store.paths[idx]
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln(
 			"%sWould remove PATH entry: %s = %q%s",
 			BRIGHT_CYAN,

@@ -441,7 +441,7 @@ main :: proc() {
 DATA_SUBDIRS :: []string{"functions", "scripts", "bin", "completions", "plugins"}
 
 handle_init_command :: proc() {
-	print_header("Initializing Wayu Configuration", "🚀")
+	print_header("Initializing Wayu Configuration")
 	fmt.println()
 
 	// Use shell from wayu (set by detect_shell or --shell flag)
@@ -545,7 +545,7 @@ handle_init_command :: proc() {
 
 // `wayu init --dry-run`: list what init would create/modify, touch nothing.
 print_init_dry_run :: proc(shell: ShellType, ext: string) {
-	print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+	print_header("DRY RUN - No changes will be made")
 	fmt.println()
 
 	would :: proc(path: string, what: string) {
@@ -969,7 +969,7 @@ handle_build_command :: proc(action: Action) {
 
 
 	// Standard build - use the optimized code generator
-	print_header("Building Shell Configuration", "🔧")
+	print_header("Building Shell Configuration")
 	fmt.println()
 
 	// Check for wayu.toml

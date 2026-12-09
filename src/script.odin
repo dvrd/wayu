@@ -704,7 +704,7 @@ script_new :: proc(name: string, lang_flag: string) {
 
 	source := fmt.tprintf("%s/%s.%s", scripts_dir(), name, lang.ext)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln(
 			"Would create %s (#!%s), open it in $EDITOR and build %s/%s",
 			source,
@@ -774,7 +774,7 @@ script_new :: proc(name: string, lang_flag: string) {
 script_edit :: proc(name: string) {
 	s := script_require_existing(name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln("Would open %s in $EDITOR and rebuild %s", s.source, s.bin)
 		return
 	}
@@ -873,7 +873,7 @@ script_remove :: proc(name: string) {
 	}
 	s := script_require_existing(name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln("Would delete %s and %s", s.source, s.bin)
 		return
 	}
@@ -910,7 +910,7 @@ script_bin_entry_exists :: proc(name: string) -> bool {
 script_remove_dangling_bin :: proc(name: string) {
 	bin := fmt.tprintf("%s/%s", scripts_bin_dir(), name)
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.printfln("Would delete %s (no script source)", bin)
 		return
 	}
@@ -1012,7 +1012,7 @@ script_build_command :: proc(names: []string) {
 		return
 	}
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		n := 0
 		for s in script_list_all() {
 			if script_is_stale(s) {
@@ -1326,7 +1326,7 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 	}
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		for plan in plans {
 			if len(plan.reason) > 0 {
 				fmt.printfln("  skip    %s: %s", plan.path, plan.reason)

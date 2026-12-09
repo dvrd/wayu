@@ -108,7 +108,7 @@ handle_doctor_command :: proc(
 		doctor_exit(results[:])
 	}
 
-	print_header("wayu Doctor - System Health Check", "🔬")
+	print_header("wayu Doctor - System Health Check")
 	fmt.println()
 	print_doctor_results(results[:])
 
@@ -116,11 +116,11 @@ handle_doctor_command :: proc(
 	fix_attempts: []FixAttempt
 	if fix_mode {
 		fmt.println()
-		print_section("Auto-fix", "🔧")
+		print_section("Auto-fix")
 		fix_attempts = attempt_auto_fixes(results[:], arena_alloc)
 		fmt.println()
 
-		print_section("Re-checking", "🔄")
+		print_section("Re-checking")
 		fmt.println()
 		clear(&results)
 		run_all_checks(&results)
@@ -236,7 +236,7 @@ print_doctor_summary :: proc(
 		}
 	}
 
-	print_section("Summary", EMOJI_INFO)
+	print_section("Summary")
 
 	// Proper singular/plural formatting
 	warning_word := "warning"
@@ -602,7 +602,7 @@ print_doctor_usage :: proc() {
 
 // Run shell startup profiling
 run_shell_profile :: proc() {
-	print_header("Shell Startup Profiler", "⏱️ ")
+	print_header("Shell Startup Profiler")
 	fmt.println()
 
 	fmt.println("Generating profile script...")

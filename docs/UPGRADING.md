@@ -26,8 +26,8 @@ releases, so they are listed here too.
   `template list`, `secrets list`, `secrets recipient list` and `search`
   were plain lines before; `plugin list` shows `✓ enabled` / `○ disabled`
   and the full URL. A script that read `secrets list` (or any of these) as
-  text should use the new `--plain` flag: the rows only, tab-separated, no
-  frame, colors or counts (see docs/cli.md, "Plain output"). `--json` is
+  text should use the new `--plain` flag: the rows only, tab-separated when
+  piped (aligned on a terminal), no frame, colors or counts (see docs/cli.md, "Plain output"). `--json` is
   unchanged.
 
 - In the native shell, `alias` now runs `wayu alias`: `alias` lists the

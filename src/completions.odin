@@ -1457,7 +1457,7 @@ complete -c wayu -f -a '(__wayu_complete)'
 
 // Generate completions for wayu itself
 handle_completions_generate :: proc() {
-	print_header("Generating wayu completions", "🎯")
+	print_header("Generating wayu completions")
 	fmt.println()
 
 	// Determine completions directory
@@ -1879,7 +1879,7 @@ add_completion :: proc(name: string, source_path: string) {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		fmt.printfln("%sWould copy to completions directory:%s", BRIGHT_CYAN, RESET)
 		fmt.printfln("  %s -> %s", source_path, dest_path)
@@ -1934,7 +1934,7 @@ remove_completion :: proc(name: string) {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		fmt.printfln("%sWould remove completion file:%s", BRIGHT_CYAN, RESET)
 		fmt.printfln("  %s", file_path)

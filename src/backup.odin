@@ -480,7 +480,7 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 
 	if len(backups) == 0 {
 		if wayu.dry_run {
-			print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+			print_header("DRY RUN - No changes will be made")
 			fmt.printfln("  Backup: (none found — restore would fail)")
 			return true
 		}
@@ -496,7 +496,7 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	chosen := backups[idx]
 
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		fmt.printfln("%sWould restore from backup:%s", BRIGHT_CYAN, RESET)
 		fmt.printfln("  File:   %s", file_path)
@@ -1263,7 +1263,7 @@ cleanup_all_old_backups :: proc() {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d old backup(s):", total_to_remove)
 		print_excess(keys, excess, "")
@@ -1328,7 +1328,7 @@ cleanup_config_backups :: proc(config_type: string) {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
 		fmt.println()
 		print_warning("Would remove %d old backup(s) for %s:", to_remove, config_type)
 		for i in 5 ..< len(backups) {
