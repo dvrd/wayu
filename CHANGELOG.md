@@ -6,6 +6,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [12.0.0] - 2026-12-09
+
+### ⚠ Upgrade notes
+
+- **native**: In the native shell, `alias` runs `wayu alias` instead of
+an `alias` program on PATH; bare `alias` lists the managed aliases.
+- **help**: Help output has a new layout; the USAGE:, EXAMPLES: and
+similar headings are gone. Scripts that parse help text need updating.
+- **ui**: List output changed: no title line, counts under the
+table, plugin status reads "enabled"/"disabled", and the lists that were
+loose lines (script, backup, function, completions, template, secrets,
+secrets recipient, search) are tables. Scripts that read them as text
+should use --plain (tab-separated rows) or --json.
+- **ui**: Screen titles no longer carry an icon and are drawn as a
+rule; --plain output on a terminal is space-aligned (piped output stays
+tab-separated).
+- **ui**: Plugin check/update no longer print a "Checking …" /
+"Updating …" line per plugin but one table; plugin conflicts are a table
+instead of "plugin: kind name (also defined by other)" lines; plugin get
+and the plugin add summary read "Name  git" in a panel instead of
+"Name: git" lines; backup rm/restore previews and confirmations and the
+secrets recipient add/rm/adopt notes changed layout. Exit codes, --json,
+stdout/stderr and the "data key fingerprint: …" line are unchanged.
+- **ui**: The human output of `wayu doctor`, `doctor --fix`,
+`doctor --profile`, `wayu build profile`, `wayu optimize` (plan and undo
+hints), `wayu config scan` and `wayu toml validate` changed layout:
+tables and titled panels replace indented lines (e.g. build profile's
+"min/mean/max/raw" lines are now one table row per scenario, the phase
+breakdown is a table with the sum in the footer). JSON output, exit codes,
+`optimize --check`, `toml show` and `toml keys` are unchanged.
+- **ui**: The human output of init, build, export, template apply,
+completions generate/add/rm, script import/new/edit/rm/build, function
+add/rm and path add/rm/clean/dedup changed: `✓ Created directory/config
+file` lines and `Created N config file(s)` became a table and a count
+line, `# Init files generated:` became a table, `Adding`/`Keeping` lines
+of template apply became table rows (`added`, `would add`, `kept (why)`),
+and script import results are a table (`Imported N, skipped M` below it).
+Scripts that grepped this text need updating; --json, --plain, get and
+eval output are unchanged.
+- **help**: `wayu help` no longer prints the examples or the exit
+codes; run `wayu help examples` and `wayu help codes`. `wayu help <other
+word>` exits 64 with the global help.
+- **help**: `wayu <command> help` no longer prints examples; run
+`wayu <command> help examples`. `wayu help` no longer lists every
+command's options; see `wayu <command> help`.
+- **cli**: `wayu -c=<component>`, `--snapshot` and `--test` are
+removed (internal modes per docs/STABILITY.md); `-c=...` is an unknown
+command and the other two unknown options, exit 64. `wayu -c COMMAND`
+is unchanged.
+
+### Added
+
+- **native**: `alias` in the native shell runs `wayu alias`
+- **help**: Draw help screens as titled panels
+- **ui**: List views as framed tables, --plain for pipes
+- **ui**: Align --plain columns on a terminal, titles as rules
+- **ui**: Plugin, backup and secrets screens in the panel design
+- **ui**: Doctor, profile, optimize, config and toml screens in the panel design
+- **ui**: Init, build, export, template, script and entry screens in the panel design
+- **help**: Move examples and exit codes to `wayu help examples|codes`
+- **help**: Examples on their own screen per command; shorter global help
+
+### Changed
+
+- **cli**: Remove the dashboard's component modes and dead UI code
+
+### Fixed
+
+- **help**: Address review on the help panels
+- **completions**: Don't shadow err in the list view (vet)
+- **completions**: Use a name no outer scope declares (vet)
 ## [11.0.0] - 2026-12-09
 
 ### ⚠ Upgrade notes
@@ -1520,6 +1591,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[12.0.0]: https://github.com/dvrd/wayu/releases/tag/v12.0.0
 [11.0.0]: https://github.com/dvrd/wayu/releases/tag/v11.0.0
 [10.0.0]: https://github.com/dvrd/wayu/releases/tag/v10.0.0
 [9.0.0]: https://github.com/dvrd/wayu/releases/tag/v9.0.0
