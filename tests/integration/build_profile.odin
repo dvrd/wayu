@@ -17,29 +17,27 @@ build_profile :: proc(t: ^testing.T) {
 			"core",
 			"interactive shell",
 		}) {testing.expectf(t, strings.contains(out, word), "missing %s in %s", word, out)}
-	rows := make(map[string]int, context.temp_allocator)
+	// The scenario table: │ label │ min │ mean │ max │ samples │, times as
+	// "N ms", the samples as five bare numbers.
+	scenarios := 0
 	for line in strings.split_lines_iterator(&out) {
-		fields := strings.fields(line, context.temp_allocator)
-		if len(fields) < 2 || fields[len(fields) - 1] != "ms" {
+		cells := table_cells(line)
+		if len(cells) != 5 || !strings.has_suffix(cells[1], " ms") {
 			continue
 		}
-		label := fields[0]
-		if label != "raw" && label != "min" && label != "max" && label != "mean" {
-			continue
+		scenarios += 1
+		for cell in cells[1:4] {
+			ms, ok := strconv.parse_f64(strings.trim_suffix(cell, " ms"))
+			testing.expectf(t, ok && ms >= 0, "invalid time: %s", line)
 		}
-		rows[label] += 1
-		testing.expectf(
-			t,
-			len(fields) == (7 if label == "raw" else 3),
-			"unexpected samples: %s",
-			line,
-		)
-		for value in fields[1:len(fields) - 1] {
+		samples := strings.fields(cells[4], context.temp_allocator)
+		testing.expectf(t, len(samples) == 5, "unexpected samples: %s", line)
+		for value in samples {
 			ms, ok := strconv.parse_f64(value)
 			testing.expectf(t, ok && ms >= 0, "invalid sample: %s", line)
 		}
 	}
-	for label in ([]string{"min", "mean", "max", "raw"}) {testing.expect_value(t, rows[label], 2)}
+	testing.expect_value(t, scenarios, 2)
 	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
 	testing.expect_value(t, os.remove(fmt.tprintf("%s/core.zsh", data)), nil)
 	out = checked_cli(t, cli, "build", "profile")
@@ -47,7 +45,7 @@ build_profile :: proc(t: ^testing.T) {
 	checked_cli(t, cli, "init", "--shell", "zsh")
 	checked_cli(t, cli, "alias", "add", "ll", "ls -la")
 	out = checked_cli(t, cli, "build", "profile")
-	for label in ([]string{"Phase breakdown (sorted by time", "(sum)", "PATH", "Aliases"}) {
+	for label in ([]string{"📊 Phase", "ms total · slowest first", "PATH", "Aliases"}) {
 		testing.expectf(t, strings.contains(out, label), "missing %s", label)
 	}
 	config := fmt.tprintf("%s/.config/wayu", cli.home)
@@ -77,20 +75,38 @@ fakelazy = { kind = "lazy", init_script = "~/lazyinit.sh", hook_commands = ["fak
 	}
 	testing.expect(t, !strings.contains(out, "lazy ›"))
 	delayed, timed_tool := false, false
+	// The phase table: │ phase │ N ms │ N% │.
 	for line in strings.split_lines_iterator(&out) {
-		fields := strings.fields(line, context.temp_allocator)
-		if len(fields) < 4 || fields[1] != "ms" || !strings.has_suffix(fields[2], "%") {
+		cells := table_cells(line)
+		if len(cells) != 3 ||
+		   !strings.has_suffix(cells[1], " ms") ||
+		   !strings.has_suffix(cells[2], "%") {
 			continue
 		}
-		ms, ok := strconv.parse_f64(fields[0])
-		if strings.contains(line, "User configuration (from config.zsh)") {
+		ms, ok := strconv.parse_f64(strings.trim_suffix(cells[1], " ms"))
+		if cells[0] == "User configuration (from config.zsh)" {
 			delayed = ok && ms >= 250
 		}
-		if strings.contains(line, "tool wayufaketool (evalcache)") {
+		if cells[0] == "tool wayufaketool (evalcache)" {
 			timed_tool = ok
 		}
 	}
 	testing.expect(t, delayed && timed_tool)
+}
+
+// The trimmed cells of a framed table row (" │ a │ b │"), nil for any
+// other line. Temp-allocated.
+@(private = "file")
+table_cells :: proc(line: string) -> []string {
+	row := strings.trim_space(line)
+	if !strings.has_prefix(row, "│") || !strings.has_suffix(row, "│") || len(row) < 6 {
+		return nil
+	}
+	parts := strings.split(row[len("│"):len(row) - len("│")], "│", context.temp_allocator)
+	for &p in parts {
+		p = strings.trim_space(p)
+	}
+	return parts
 }
 
 @(test)

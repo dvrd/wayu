@@ -56,7 +56,6 @@ ProfileSample :: struct {
 // required in the user's init.
 profile_startup_performance :: proc() {
 	print_header("Shell Startup Performance")
-	fmt.println()
 
 	shell_bin, ok := resolve_profile_shell(wayu.shell)
 	if !ok {
@@ -65,7 +64,7 @@ profile_startup_performance :: proc() {
 			get_shell_name(wayu.shell),
 		)
 		fmt.println(
-			"Install the shell or run 'wayu build profile' from an interactive session of that shell.",
+			" Install the shell or run 'wayu build profile' from an interactive session of that shell.",
 		)
 		wayu_exit(EXIT_CONFIG)
 	}
@@ -108,10 +107,17 @@ profile_startup_performance :: proc() {
 		},
 	}
 
-	print_info("Shell: %s", shell_bin)
-	print_info("Iterations per scenario: %d", PROFILE_ITERATIONS)
-	if os.exists(core_file) do print_info("core file: %s", core_file)
-	fmt.println()
+	setup := make([dynamic]Help_Row, context.temp_allocator)
+	append(&setup, Help_Row{"Shell", "", term_safe(shell_bin)})
+	append(&setup, Help_Row{"Iterations", "", fmt.tprintf("%d per scenario", PROFILE_ITERATIONS)})
+	if os.exists(core_file) {
+		append(&setup, Help_Row{"Core file", "", term_safe(core_file)})
+	}
+
+	help_panel("Setup", setup[:])
+
+	t := new_table([]string{"🚀 Scenario", "Min", "Mean", "Max", "Samples"})
+	defer table_destroy(&t)
 
 	scenario_loop: for &scenario in scenarios {
 		for i in 0 ..< PROFILE_ITERATIONS {
@@ -132,7 +138,18 @@ profile_startup_performance :: proc() {
 			}
 			scenario.times_ms[i] = f64(time.duration_milliseconds(elapsed))
 		}
-		render_profile_sample(scenario)
+		profile_sample_row(&t, scenario)
+	}
+
+	if len(t.rows) > 0 {
+		out := table_render(t, get_cli_terminal_width())
+		defer delete(out)
+
+		fmt.print(out)
+		print_list_footer(
+			fmt.tprintf("%d runs per scenario", PROFILE_ITERATIONS),
+			"wall time in ms",
+		)
 	}
 
 	// Per-unit breakdown — needs $EPOCHREALTIME (microsecond-precision):
@@ -142,20 +159,26 @@ profile_startup_performance :: proc() {
 		render_phase_breakdown(shell_bin, core_file, wayu.shell)
 	}
 
-	fmt.println()
-	print_section("Interpretation")
-	fmt.println("  • 'core' is what wayu itself costs; aim for <10ms.")
-	fmt.println("  • 'interactive shell' includes wayu + shell rc + any user hooks.")
-	fmt.println("  • Difference ≈ shell/builtin overhead (compinit, rcfile, etc.).")
+	notes := make([dynamic]string, context.temp_allocator)
+	append(&notes, "'core' is what wayu itself costs; aim for <10ms.")
+	append(&notes, "'interactive shell' includes wayu + shell rc + any user hooks.")
+	append(&notes, "Difference ≈ shell/builtin overhead (compinit, rcfile, etc.).")
 	if wayu.shell == .ZSH || wayu.shell == .BASH {
-		fmt.println("  • Phase breakdown marks where the core time is spent: per section,")
-		fmt.println("    per [tools] entry ('tool …') and per plugin ('plugin …').")
+		append(
+			&notes,
+			"Phase breakdown marks where the core time is spent: per section, per [tools] entry ('tool …') and per plugin ('plugin …').",
+		)
 	}
+
 	fmt.println()
-	print_section("Next steps")
-	fmt.println("  wayu export           Write turbo.{ext} (same as core, refreshed on build)")
-	fmt.println("  wayu doctor           Health check and optimization hints")
-	fmt.println()
+	help_notes("Interpretation", notes[:])
+	help_panel(
+		"Next steps",
+		{
+			{"wayu export", "", "Write turbo.{ext} (same as core, refreshed on build)"},
+			{"wayu doctor", "", "Health check and optimization hints"},
+		},
+	)
 }
 
 // Private 0700 dir (under $TMPDIR, else /tmp) for the rc file of the
@@ -313,20 +336,31 @@ render_phase_breakdown :: proc(shell_bin, core_file: string, shell: ShellType) {
 	total_ms := 0.0
 	for t in timings do total_ms += t.ms
 
-	fmt.println()
-	fmt.printfln("%sPhase breakdown (sorted by time, single run)%s", BOLD, RESET)
+	// Times and shares right-aligned: Odin's %N.1f zero-pads when N > natural
+	// width, so pad with spaces by hand.
+	ms_w := len(fmt.tprintf("%.1f ms", total_ms))
+	table := new_table([]string{"📊 Phase", "Time", "Share"})
+	defer table_destroy(&table)
+
 	for t in timings {
 		share := 0.0
 		if total_ms > 0 do share = (t.ms / total_ms) * 100.0
-		// Odin's %N.1f zero-pads when N > natural width; sidestep with
-		// manual space padding so the column stays neat.
-		ms_str := fmt.aprintf("%.1f", t.ms); defer delete(ms_str)
-		share_str := fmt.aprintf("%.1f", share); defer delete(share_str)
-		fmt.printfln("  %s ms  %s%%   %s", pad_left(ms_str, 6), pad_left(share_str, 4), t.name)
+		table_add_row(
+			&table,
+			{
+				t.name,
+				pad_left(fmt.tprintf("%.1f ms", t.ms), ms_w),
+				pad_left(fmt.tprintf("%.1f%%", share), 6),
+			},
+		)
 	}
-	total_str := fmt.aprintf("%.1f", total_ms); defer delete(total_str)
-	fmt.printfln("  %s ms  100.0%%   (sum)", pad_left(total_str, 6))
+
+	rendered := table_render(table, get_cli_terminal_width())
+	defer delete(rendered)
+
 	fmt.println()
+	fmt.print(rendered)
+	print_list_footer(fmt.tprintf("%.1f ms total", total_ms), "slowest first", "single run")
 }
 
 @(private = "file")
@@ -459,9 +493,9 @@ InitCorePhase :: struct {
 	name, body: string,
 }
 
-// Compute min/mean/max from the populated times_ms and print a one-line
-// summary per scenario plus the raw samples.
-render_profile_sample :: proc(s: ProfileSample) {
+// Compute min/mean/max from the populated times_ms and add the scenario's
+// row (with the raw samples) to the table.
+profile_sample_row :: proc(t: ^Table, s: ProfileSample) {
 	if PROFILE_ITERATIONS == 0 do return
 
 	min_ms := s.times_ms[0]
@@ -474,17 +508,22 @@ render_profile_sample :: proc(s: ProfileSample) {
 	}
 	mean_ms := sum_ms / f64(PROFILE_ITERATIONS)
 
-	fmt.printfln("%s%s%s", BOLD, s.label, RESET)
-	fmt.printfln("  min  %.1f ms", min_ms)
-	fmt.printfln("  mean %.1f ms", mean_ms)
-	fmt.printfln("  max  %.1f ms", max_ms)
-	fmt.printf("  raw  ")
-	for t, i in s.times_ms {
-		if i > 0 do fmt.printf(" ")
-		fmt.printf("%.1f", t)
+	raw := strings.builder_make(context.temp_allocator)
+	for ms, i in s.times_ms {
+		if i > 0 do strings.write_byte(&raw, ' ')
+		fmt.sbprintf(&raw, "%.1f", ms)
 	}
-	fmt.println(" ms")
-	fmt.println()
+
+	table_add_row(
+		t,
+		{
+			s.label,
+			fmt.tprintf("%.1f ms", min_ms),
+			fmt.tprintf("%.1f ms", mean_ms),
+			fmt.tprintf("%.1f ms", max_ms),
+			strings.to_string(raw),
+		},
+	)
 }
 
 // Pick the shell binary to spawn. Tries `which <shell>` first so we respect
