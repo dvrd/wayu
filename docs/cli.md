@@ -813,7 +813,9 @@ sessions from their next command line. Aliases added with `--host-only` are
 not loaded. A removed PATH entry leaves
 `PATH` unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value. The
 `reload` builtin reloads immediately; aliases it loads apply from the next
-command line. A managed function named `reload` takes precedence over it. If `entries.json` is malformed, the session reports it once and
+command line. A managed function named `reload` takes precedence over it. In the native shell, `alias` runs `wayu alias`: bare `alias` lists the
+managed aliases and `alias add`/`alias remove` change them for this session
+and every other one. A function or alias named `alias` takes precedence. If `entries.json` is malformed, the session reports it once and
 keeps its current configuration (`reload` then returns 78); a new session
 starts without the file's PATH entries, aliases and constants and loads them
 once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config

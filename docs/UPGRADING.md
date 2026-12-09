@@ -6,6 +6,14 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- In the native shell, `alias` now runs `wayu alias`: `alias` lists the
+  managed aliases, `alias add NAME 'COMMAND'` and `alias remove NAME --yes`
+  change them, and `type alias` reports it as a builtin. Before, `alias` ran
+  macOS's `/usr/bin/alias` (or another `alias` on `PATH`), which printed
+  nothing. zsh, bash and fish keep their own `alias`.
+
 ## 11.0.0
 
 - On macOS, a native login shell (`wayu -l`, or `wayu` as your login shell)

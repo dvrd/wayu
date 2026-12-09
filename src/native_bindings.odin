@@ -375,6 +375,8 @@ native_lookup :: proc(s: ^Native_Session, args: []string) -> int {
 			kind = "a function"
 		} else if native_is_builtin(s, name) {
 			kind = "a shell builtin"
+		} else if native_is_wayu_alias(s, name) {
+			kind = "a shell builtin (wayu alias)"
 		}
 
 		if kind != "" {
