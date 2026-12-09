@@ -917,7 +917,7 @@ print_help :: proc() {
 		},
 	)
 	help_description(
-		"Flags are global and may appear anywhere, except after '--'. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
+		"Flags may appear anywhere, except after '--' and inside the value of 'alias add' and 'const add': there only long flags at the end of the line stay flags, so put short flags before the value. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
 	)
 }
 

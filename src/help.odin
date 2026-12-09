@@ -2,6 +2,7 @@ package wayu
 
 import "core:fmt"
 import "core:strings"
+import "core:unicode/utf8"
 
 // Help screens: a "Usage:" line, an optional description, then titled panels
 // (rounded boxes). Colors: primary for names, accent for short forms and the
@@ -29,6 +30,10 @@ get_help_frame :: proc() -> string {
 	return adaptive_color("\x1b[38;2;110;110;118m", "\x1b[38;5;243m", BRIGHT_BLACK)
 }
 
+// Panels need this many columns; on a narrower terminal they are drawn
+// without frames.
+HELP_MIN_WIDTH :: 20
+
 // Width of a help screen: the terminal's, 80 when output is not a terminal,
 // never wider than HELP_MAX_WIDTH.
 help_width :: proc() -> int {
@@ -37,7 +42,7 @@ help_width :: proc() -> int {
 		w = 80
 	}
 
-	return clamp(w, 40, HELP_MAX_WIDTH)
+	return min(w, HELP_MAX_WIDTH)
 }
 
 // " Usage: wayu alias ACTION [ARGS]..." and more usage forms below it.
@@ -147,6 +152,15 @@ help_notes :: proc(title: string, notes: []string) {
 // ╭─ Title ───╮ / │ line │ / ╰───╯ in the frame color, sized to the screen.
 help_box :: proc(title: string, lines: []string) {
 	width := help_width()
+	if width < HELP_MIN_WIDTH {
+		fmt.printfln("%s%s%s", get_help_frame(), title, RESET)
+		for line in lines {
+			fmt.printfln(" %s", line)
+		}
+
+		return
+	}
+
 	inner := width - 5
 	frame := get_help_frame()
 	top := strings.builder_make(context.temp_allocator)
@@ -211,14 +225,22 @@ help_wrap :: proc(text: string, width: int, allocator := context.allocator) -> [
 				}
 
 				cut, cut_w := 0, 0
-				for r, i in word {
-					rw := visual_width(fmt.tprint(r))
+				for cut < len(word) {
+					// The decoder's size, not the encoded rune's: an invalid
+					// byte decodes to U+FFFD but takes one byte.
+					r, size := utf8.decode_rune_in_string(word[cut:])
+					rw := get_rune_width(r)
 					if cut_w + rw > width {
 						break
 					}
 
-					cut = i + len(fmt.tprint(r))
+					cut += size
 					cut_w += rw
+				}
+
+				// A rune wider than the line still goes on a line of its own.
+				if cut == 0 {
+					_, cut = utf8.decode_rune_in_string(word)
 				}
 
 				append(&lines, strings.clone(word[:cut], allocator))

@@ -19,3 +19,15 @@ test_help_wrap_breaks_at_words_by_display_width :: proc(t: ^testing.T) {
 	wide := wayu.help_wrap("日本 語", 4, context.temp_allocator)
 	testing.expect(t, slice.equal(wide, []string{"日本", "語"}))
 }
+
+// Invalid UTF-8 bytes take one byte each when a long word is cut, so the cut
+// stays inside the word.
+@(test)
+test_help_wrap_cuts_invalid_utf8 :: proc(t: ^testing.T) {
+	word := "\xff\xff\xff\xff\xff\xff"
+	lines := wayu.help_wrap(word, 4, context.temp_allocator)
+	testing.expect_value(t, len(lines), 2)
+	if len(lines) == 2 {
+		testing.expect_value(t, len(lines[0]) + len(lines[1]), len(word))
+	}
+}

@@ -39,10 +39,7 @@ help_panels_fit_the_width :: proc(t: ^testing.T) {
 	}
 	for width in ([2]int{100, 50}) {
 		sized := cli
-		env := make([dynamic]string, context.temp_allocator)
-		append(&env, ..cli.env)
-		append(&env, fmt.tprintf("COLUMNS=%d", width))
-		sized.env = env[:]
+		set_cli_env(&sized, "COLUMNS", fmt.tprintf("%d", width))
 		for args in screens {
 			out, _, status := cli_streams(t, sized, ..args)
 			name := strings.join(args, " ", context.temp_allocator)

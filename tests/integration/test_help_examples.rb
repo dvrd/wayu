@@ -165,11 +165,15 @@ class HelpExamplesIntegrationTest
     out, = wayu_pristine('help')
     # The "Commands" panel: "│ name  alias, alias  description │" rows.
     section = out[/╭─ Commands .*?\n(.*?)\n\s*╰/m, 1].to_s
-    section.lines.flat_map do |l|
-      # A wrapped description continues on a row with an empty name cell.
-      next [] if l.strip.sub(/\A│ /, '').start_with?(' ')
-      name, aliases, = unbox(l).split(/\s{2,}/)
-      [name, *aliases.to_s.split(', ')]
+    # A wrapped description continues on a row with an empty name cell.
+    rows = section.lines.map { |l| l.strip.sub(/\A│ /, '') }.reject { |r| r.start_with?(' ') }
+    # The alias column starts two columns after the widest name; a row
+    # without aliases has spaces there.
+    alias_x = rows.map { |r| r[/\A\S+/].to_s.length }.max.to_i + 2
+    rows.flat_map do |r|
+      aliases = r[alias_x..].to_s
+      aliases = aliases.start_with?(' ') ? '' : aliases.split(/\s{2,}/).first.to_s
+      [r[/\A\S+/], *aliases.split(', ')]
     end.compact.reject(&:empty?)
   end
 
