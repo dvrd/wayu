@@ -115,13 +115,16 @@ template_added, template_skipped: int
 @(private = "file")
 template_table: Table
 
+@(private = "file")
+TEMPLATE_TABLE_HEADERS := [?]string{"🧩 Entry", "Kind", "Value", "Status"}
+
 // Apply a template. Entries already present are kept (never overwritten):
 // a PATH directory already listed, an alias or constant name wayu already
 // has, or a constant already set in the environment wayu runs in.
 // --dry-run prints what would be added/skipped and writes nothing.
 apply_template :: proc(name: string) {
 	template_added, template_skipped = 0, 0
-	template_table = new_table([]string{"🧩 Entry", "Kind", "Value", "Status"})
+	template_table = new_table(TEMPLATE_TABLE_HEADERS[:])
 	defer table_destroy(&template_table)
 
 	if wayu.dry_run {

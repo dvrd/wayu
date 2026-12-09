@@ -1537,7 +1537,30 @@ scripts and regenerates under the config lock, like the CLI.</p>
 <h3 id="wayu-version"><code class="nw">wayu version</code><a class="anchor" href="#wayu-version" aria-label="Link to this section">#</a></h3>
 <p>Prints <code class="nw">wayu vX.Y.Z</code>.</p>
 <h3 id="wayu-help"><code class="nw">wayu help</code><a class="anchor" href="#wayu-help" aria-label="Link to this section">#</a></h3>
-<p>Prints the global help: commands, flags, command flags, examples, exit codes.</p>
+<p>Prints the global help: commands, actions, flags and command flags.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>(none)</em></td>
+<td>The global help</td>
+</tr>
+<tr>
+<td><code class="nw">examples</code></td>
+<td>Example commands for common tasks</td>
+</tr>
+<tr>
+<td><code class="nw">codes</code></td>
+<td>Exit codes and what they mean (the table under <a href="#exit-codes">Exit codes</a>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Any other word exits <code class="nw">64</code> with the global help.</p>
 <h2 id="json-output">JSON output<a class="anchor" href="#json-output" aria-label="Link to this section">#</a></h2>
 <p><code class="nw">--json</code> is accepted by <code>path|alias|const|plugin|backup|script list</code>,
 <code class="nw">secrets recipient list</code>, <code class="nw">search</code> and <code class="nw">doctor</code> (and by any <code class="nw">help</code>); anywhere else it exits <code class="nw">64</code>. Output is one

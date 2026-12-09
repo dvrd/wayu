@@ -216,7 +216,7 @@ cli_output :: proc(t: ^testing.T) {
 	doc := read_fixture(t, "docs/cli.md")
 	_, _, section := strings.partition(doc, "## Exit codes\n")
 	table, _, _ := strings.partition(section, "\n#")
-	_, _, codes := strings.partition(help, "Exit codes")
+	codes := checked_cli(t, cli, "help", "codes", "--no-color")
 	count = 0
 	for line in strings.split_lines_iterator(&table) {
 		if !strings.contains(line, "| `EXIT_") {

@@ -86,6 +86,8 @@ Action :: enum {
 	ADOPT, // secrets adopt
 	RECOVERY, // secrets recovery add|rm|unlock
 	FPATH, // completions fpath
+	EXAMPLES, // help examples
+	CODES, // help codes
 	HELP,
 	UNKNOWN,
 }
@@ -423,7 +425,18 @@ main :: proc() {
 	case .VERSION:
 		print_version()
 	case .HELP:
-		print_help()
+		#partial switch parsed.action {
+		case .EXAMPLES:
+			print_help_examples()
+		case .CODES:
+			print_help_codes()
+		case .UNKNOWN:
+			print_error_simple("Unknown help topic (expected: examples, codes)")
+			print_help()
+			wayu_exit(EXIT_USAGE)
+		case:
+			print_help()
+		}
 	case .SEARCH:
 		handle_search_command(parsed.args)
 	case .SECRETS:
@@ -903,6 +916,23 @@ print_help :: proc() {
 	}
 
 	help_panel("Command options", command_flags[:])
+	help_panel(
+		"More help",
+		{
+			{"wayu help examples", "", "Example commands for common tasks"},
+			{"wayu help codes", "", "Exit codes and what they mean"},
+			{"wayu <command> help", "", "One command's actions, options and examples"},
+		},
+	)
+	help_description(
+		"Flags may appear anywhere, except after '--' and inside the value of 'alias add' and 'const add': there only long flags at the end of the line stay flags, so put short flags before the value. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
+	)
+}
+
+// `wayu help examples`: example commands, kept out of the global help so it
+// fits on a screen.
+print_help_examples :: proc() {
+	help_usage("wayu help examples")
 	help_examples(
 		"Examples",
 		{
@@ -947,6 +977,11 @@ print_help :: proc() {
 			{"", "wayu path dedup --yes"},
 		},
 	)
+}
+
+// `wayu help codes`: the exit code table (docs/cli.md "Exit codes").
+print_help_codes :: proc() {
+	help_usage("wayu help codes")
 	help_panel(
 		"Exit codes",
 		{
@@ -964,9 +999,6 @@ print_help :: proc() {
 			{"126", "", "secrets run: command not executable"},
 			{"127", "", "secrets run: command not found"},
 		},
-	)
-	help_description(
-		"Flags may appear anywhere, except after '--' and inside the value of 'alias add' and 'const add': there only long flags at the end of the line stay flags, so put short flags before the value. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
 	)
 }
 

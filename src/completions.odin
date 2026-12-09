@@ -445,7 +445,17 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Watch config files and regenerate init files",
 	},
 	{command = .VERSION, names = {"version"}, desc = "Show version", any_flag = true},
-	{command = .HELP, names = {"help"}, desc = "Show help", any_flag = true},
+	{
+		command = .HELP,
+		names = {"help"},
+		desc = "Show help",
+		any_flag = true,
+		default_action = .HELP,
+		actions = {
+			{"examples", .EXAMPLES, "Example commands for common tasks"},
+			{"codes", .CODES, "Exit codes and what they mean"},
+		},
+	},
 }
 
 // Row for a command word (a name or alias), nil when there is none.

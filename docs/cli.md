@@ -925,7 +925,15 @@ Prints `wayu vX.Y.Z`.
 
 ### `wayu help`
 
-Prints the global help: commands, flags, command flags, examples, exit codes.
+Prints the global help: commands, actions, flags and command flags.
+
+| Action | |
+|---|---|
+| *(none)* | The global help |
+| `examples` | Example commands for common tasks |
+| `codes` | Exit codes and what they mean (the table under [Exit codes](#exit-codes)) |
+
+Any other word exits `64` with the global help.
 
 ## JSON output
 

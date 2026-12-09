@@ -15,6 +15,10 @@ releases, so they are listed here too.
   headings are gone; a script that parses help text needs updating. The
   information is the same, and `--no-color`/`NO_COLOR` still drop the
   colors (the frames stay).
+- `wayu help` no longer prints the examples and the exit code table: they
+  moved to `wayu help examples` and `wayu help codes`, which a "More help"
+  panel at the end of `wayu help` points to. `wayu help <other word>` exits
+  `64`.
 
 - List views share the help screens' look. `path`, `alias`, `const`,
   `secrets`, `plugin`, `backup`, `script`, `function`, `completions`,
