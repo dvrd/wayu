@@ -339,7 +339,7 @@ class DryRunIntegrationTest
     run_wayu("alias add g 'git status'")
     before = snap(toml)
     out, st = run_wayu("--dry-run template apply developer")
-    dry_ok = st.success? && out.include?("Would add") && out.include?("Nothing was written") &&
+    dry_ok = st.success? && out.include?("would add") && out.include?("Nothing was written") &&
              !out.include?("applied") && snap(toml) == before
     check("Test 3a: template apply --dry-run writes nothing", dry_ok, out[0, 400])
 

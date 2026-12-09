@@ -452,20 +452,27 @@ print_info :: proc(msg: string, args: ..any) {
 	fmt.printf("%s\n", RESET)
 }
 
-print_header :: proc(msg: string, emoji: string = EMOJI_ROCKET) {
-	fmt.printf("%s%s%s %s%s%s\n", get_bold(), get_primary(), emoji, msg, get_reset(), get_reset())
+// A screen's title, drawn like a panel's top edge without the box:
+// " ── Title ──────". print_section is the same rule for a part of a screen.
+print_header :: proc(msg: string) {
+	width := help_width()
+	frame := get_help_frame()
+	dashes := max(width - 5 - visual_width(msg), 2)
+	fmt.printfln(
+		" %s──%s %s%s%s %s%s%s",
+		frame,
+		RESET,
+		get_bold(),
+		msg,
+		RESET,
+		frame,
+		strings.repeat("─", dashes, context.temp_allocator),
+		RESET,
+	)
 }
 
-print_section :: proc(msg: string, emoji: string) {
-	fmt.printf(
-		"%s%s%s %s%s%s\n",
-		get_bold(),
-		get_secondary(),
-		emoji,
-		msg,
-		get_reset(),
-		get_reset(),
-	)
+print_section :: proc(msg: string) {
+	print_header(msg)
 }
 
 print_item :: proc(prefix: string, name: string, value: string = "", emoji: string = "") {

@@ -244,6 +244,26 @@ cleanup_zshrc_blocks :: proc(blocks: [dynamic][dynamic]string, content: []byte) 
 	delete(content)
 }
 
+// " Found N potential script blocks in ~/.zshrc:" and one panel per block.
+// The lines quote the rc file: control characters are made visible.
+print_detected_script_blocks :: proc(blocks: [dynamic][dynamic]string, shown: string) {
+	fmt.printfln(
+		" Found %s in %s:",
+		count_noun(len(blocks), "potential script block", "potential script blocks"),
+		shown,
+	)
+	for block, i in blocks {
+		lines := make([]string, len(block), context.temp_allocator)
+		for line, j in block {
+			lines[j] = term_safe(line)
+		}
+
+		help_box(fmt.tprintf("Block %d", i + 1), lines)
+	}
+
+	fmt.println()
+}
+
 // Scan the shell's rc file for inline scripts that should move to extra.<ext>
 scan_zshrc_for_scripts :: proc() {
 	rc_file := config_scan_rc_file()
@@ -258,32 +278,18 @@ scan_zshrc_for_scripts :: proc() {
 		return
 	}
 
-	print_header("Detected Inline Scripts", "🔍")
-	fmt.printfln("Found %d potential script blocks in %s:", len(detected_blocks), shown)
-	fmt.println()
-
-	for block, i in detected_blocks {
-		fmt.printfln("%sBlock %d:%s", get_primary(), i + 1, RESET)
-		for line in block {
-			fmt.printfln("  %s", line)
-		}
-		fmt.println()
-	}
-
+	print_header("Detected Inline Scripts")
+	print_detected_script_blocks(detected_blocks, shown)
 	print_info("These scripts should be moved to extra.%s for better management", wayu.shell_ext)
 	fmt.println()
-	fmt.printfln(
-		"Run %swayu optimize%s to move installer lines into wayu (removes them, with a backup)",
-		get_primary(),
-		RESET,
+	help_panel(
+		"Next steps",
+		{
+			{"wayu optimize", "", "Move installer lines into wayu (removes them, with a backup)"},
+			{"wayu config extend", "", fmt.tprintf("Edit extra.%s", wayu.shell_ext)},
+			{"wayu config scan --fix", "", "Or copy them there"},
+		},
 	)
-	fmt.printfln(
-		"Run %swayu config extend%s to edit extra.%s",
-		get_primary(),
-		RESET,
-		wayu.shell_ext,
-	)
-	fmt.printfln("Or run %swayu config scan --fix%s to copy them there", get_primary(), RESET)
 }
 
 // Scan and optionally copy the shell's rc-file scripts into extra.<ext>
@@ -300,17 +306,8 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	}
 
 	// Show what would be imported
-	print_header("Detected Inline Scripts for Import", "🔍")
-	fmt.printfln("Found %d potential script blocks in %s:", len(detected_blocks), shown)
-	fmt.println()
-
-	for block, i in detected_blocks {
-		fmt.printfln("%sBlock %d:%s", get_primary(), i + 1, RESET)
-		for line in block {
-			fmt.printfln("  %s", line)
-		}
-		fmt.println()
-	}
+	print_header("Detected Inline Scripts for Import")
+	print_detected_script_blocks(detected_blocks, shown)
 
 	extra_file := fmt.aprintf("%s/extra.%s", wayu.config, wayu.shell_ext)
 	defer delete(extra_file)
@@ -323,7 +320,7 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		)
 		fmt.println()
 		fmt.printfln(
-			"Run %swayu config scan --fix --yes%s to actually migrate",
+			" Run %swayu config scan --fix --yes%s to actually migrate",
 			get_primary(),
 			RESET,
 		)
@@ -331,8 +328,8 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	}
 
 	if !force_yes {
-		fmt.printfln("This will append %d blocks to %s", len(detected_blocks), extra_file)
-		fmt.println("Pass --yes to confirm")
+		fmt.printfln(" This will append %d blocks to %s", len(detected_blocks), extra_file)
+		fmt.println(" Pass --yes to confirm")
 		wayu_exit(EXIT_USAGE)
 	}
 

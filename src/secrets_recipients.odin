@@ -1867,26 +1867,32 @@ secrets_recipient_list :: proc(args: []string) {
 		return
 	}
 	if !multi {
+		if wayu.plain_output {
+			return
+		}
 		print_info(
 			"secrets.json is version 1 (one machine): no recipients. Add another machine with: wayu secrets recipient add <age1…> --name NAME",
 		)
 		return
 	}
-	width := 0
-	for r in s.recipients {width = max(width, len(r.name))}
+	table := new_table([]string{"🔐 Name", "Recipient", "Note"})
+	defer table_destroy(&table)
+
 	for r in s.recipients {
-		fmt.printfln(
-			"%-*s  %s%s",
-			width,
-			r.name,
-			r.recipient,
-			"  (this machine)" if r.recipient == self else "",
+		table_add_row(
+			&table,
+			[]string{r.name, r.recipient, "this machine" if r.recipient == self else ""},
 		)
 	}
-	fmt.printfln("data key: %s", s.key_id)
-	if len(s.recovery.recipient) > 0 {
-		fmt.println("recovery passphrase: set")
-	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(len(s.recipients), "recipient", "recipients"),
+		fmt.tprintf("data key: %s", s.key_id),
+		"recovery passphrase: set" if len(s.recovery.recipient) > 0 else "",
+	)
 }
 
 // `wayu secrets recipient add <age1…> [--name NAME]`.
@@ -2026,10 +2032,18 @@ secrets_recipient_add :: proc(args: []string) {
 	print_success("Recipient added: %s (%s)", name, recipient)
 	fmt.printfln("data key fingerprint: %s", s.key_id)
 	if !is_self {
-		fmt.printfln(
-			"Sync secrets.json, then on %s run 'wayu secrets adopt --yes' and check that it shows fingerprint %s.",
-			name,
-			s.key_id,
+		help_examples(
+			"Next steps",
+			{
+				{
+					fmt.tprintf(
+						"Sync secrets.json, then on %s run this and check that it shows fingerprint %s",
+						name,
+						s.key_id,
+					),
+					"wayu secrets adopt --yes",
+				},
+			},
 		)
 	}
 }
@@ -2111,15 +2125,28 @@ secrets_recipient_rm :: proc(args: []string) {
 		s.key_id,
 		len(s.recipients),
 	)
-	fmt.printfln(
-		"%s already decrypted the old values: rotate those credentials upstream. Machines that have not synced since keep trusting %s until they do (it can still sign a rotation from the old key).",
-		name,
-		name,
+	help_notes(
+		"Notes",
+		{
+			fmt.tprintf(
+				"%s already decrypted the old values: rotate those credentials upstream.",
+				name,
+			),
+			fmt.tprintf(
+				"Machines that have not synced since keep trusting %s until they do (it can still sign a rotation from the old key).",
+				name,
+			),
+		},
 	)
 	if len(s.recovery.recipient) > 0 {
-		fmt.printfln(
-			"If %s knew the recovery passphrase, replace it: wayu secrets recovery rm --yes && wayu secrets recovery add",
-			name,
+		help_examples(
+			"Recovery passphrase",
+			{
+				{
+					fmt.tprintf("If %s knew the recovery passphrase, replace it", name),
+					"wayu secrets recovery rm --yes && wayu secrets recovery add",
+				},
+			},
 		)
 	}
 }
@@ -2251,14 +2278,23 @@ secrets_adopt_command :: proc() {
 	secrets_cache_invalidate()
 	print_success("Adopted data key %s from this machine's stanza (%s)", s.key_id, name)
 	fmt.printfln("data key fingerprint: %s", s.key_id)
-	if len(diff) > 0 {
-		fmt.printfln("recipients since this machine's last check: %s", diff)
-	}
 	names := make([dynamic]string, context.temp_allocator)
 	for r in s.recipients {append(&names, r.name)}
-	fmt.printfln(
-		"recipients: %s. Compare the fingerprint with 'wayu secrets recipient list' on another machine.",
-		strings.join(names[:], ", ", context.temp_allocator),
+	rows := make([dynamic]Help_Row, context.temp_allocator)
+	append(&rows, Help_Row{"Recipients", "", strings.join(names[:], ", ", context.temp_allocator)})
+	if len(diff) > 0 {
+		append(&rows, Help_Row{"Since last check", "", diff})
+	}
+
+	help_panel("Data key", rows[:])
+	help_examples(
+		"Next steps",
+		{
+			{
+				"Compare the fingerprint with the one on another machine",
+				"wayu secrets recipient list",
+			},
+		},
 	)
 }
 

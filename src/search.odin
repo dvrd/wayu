@@ -37,6 +37,7 @@ handle_search_command :: proc(args: []string) {
 	query := args[0]
 	if query == "--help" || query == "-h" || query == "help" {
 		print_search_usage()
+		help_finish()
 		wayu_exit(EXIT_SUCCESS)
 	}
 	if len(strings.trim_space(query)) == 0 {
@@ -332,117 +333,59 @@ search_toml_entries_by_name :: proc(
 	return results
 }
 
-// print_search_results - Display formatted search results
+// print_search_results - One table of the matches, best first: name, kind
+// (path, alias, const), how it matched, value. ★ marks a strong match, ◆ a
+// good one (not under --plain).
 print_search_results :: proc(query: string, results: []SearchResult) {
 	if len(results) == 0 {
-		fmt.printfln("%sNo matches found for '%s'%s", get_warning(), term_safe(query), RESET)
+		if !wayu.plain_output {
+			fmt.printfln("%sNo matches found for '%s'%s", get_warning(), term_safe(query), RESET)
+		}
 		return
 	}
 
-	print_header(fmt.tprintf("Search Results for '%s'", term_safe(query)), "🔍")
-	fmt.println()
-
-	// Group results by type
-	paths: [dynamic]SearchResult
-	aliases: [dynamic]SearchResult
-	constants: [dynamic]SearchResult
-	defer delete(paths)
-	defer delete(aliases)
-	defer delete(constants)
+	table := new_table([]string{"🔍 Name", "Kind", "Match", "Value"})
+	defer table_destroy(&table)
 
 	for r in results {
+		kind := "path"
 		switch r.spec_type {
 		case .PATH:
-			append(&paths, r)
+			kind = "path"
 		case .ALIAS:
-			append(&aliases, r)
+			kind = "alias"
 		case .CONSTANT:
-			append(&constants, r)
+			kind = "const"
 		}
+
+		match := match_type_to_string_short(r.match_type)
+		if !wayu.plain_output {
+			if r.score > 1000 {
+				match = fmt.tprintf("%s ★", match)
+			} else if r.score > 500 {
+				match = fmt.tprintf("%s ◆", match)
+			}
+		}
+
+		// Secret-looking values are masked (OKAMI-208); `wayu const get NAME`
+		// prints the real one. A PATH match has no value of its own.
+		value := ""
+		if r.secret {
+			value = SECRET_MASK
+		} else if r.value != "" {
+			value = mask_secret_value(r.name, r.value)
+		}
+
+		table_add_row(&table, []string{r.name, kind, match, value})
 	}
 
-	total_found := 0
-
-	// Print PATH results
-	if len(paths) > 0 {
-		print_section_header("PATH", "📂", len(paths))
-		for r in paths {
-			print_search_result_line(r, "path")
-			total_found += 1
-		}
-		fmt.println()
-	}
-
-	// Print alias results
-	if len(aliases) > 0 {
-		print_section_header("Aliases", "🔑", len(aliases))
-		for r in aliases {
-			print_search_result_line(r, "alias")
-			total_found += 1
-		}
-		fmt.println()
-	}
-
-	// Print constant results
-	if len(constants) > 0 {
-		print_section_header("Constants", "💾", len(constants))
-		for r in constants {
-			print_search_result_line(r, "const")
-			total_found += 1
-		}
-		fmt.println()
-	}
-
-	// Print summary
-	fmt.printfln("%sTotal: %d match(es) found%s", get_muted(), total_found, RESET)
-	fmt.println()
-	fmt.printfln(
-		"%sTip:%s Use 'wayu <type> get <name>' to see full details%s",
-		get_secondary(),
-		get_primary(),
-		RESET,
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		count_noun(len(results), "match", "matches"),
+		"details: wayu <kind> get <name>",
 	)
-}
-
-// print_section_header - Print a section header for results
-print_section_header :: proc(title: string, icon: string, count: int) {
-	fmt.printfln("%s%s %s%s (%d found)%s", get_primary(), icon, title, RESET, count, RESET)
-	fmt.printfln("%s%s%s", get_muted(), strings.repeat("─", 50), RESET)
-}
-
-// print_search_result_line - Print a single search result line
-print_search_result_line :: proc(result: SearchResult, cmd_type: string) {
-	// Build type indicator
-	type_indicator := match_type_to_string_short(result.match_type)
-	score_indicator := ""
-	if result.score > 1000 {
-		score_indicator = fmt.tprintf(" %s★%s", get_success(), RESET)
-	} else if result.score > 500 {
-		score_indicator = fmt.tprintf(" %s◆%s", get_warning(), RESET)
-	}
-
-	// Print name with type indicator
-	fmt.printfln(
-		"  %s%s%s %s[%s]%s%s",
-		get_primary(),
-		term_safe(result.name),
-		RESET,
-		get_muted(),
-		type_indicator,
-		RESET,
-		score_indicator,
-	)
-
-	// Print value (control characters made visible, then truncated on a rune
-	// boundary so multi-byte UTF-8 is never split; long values used to be
-	// hidden entirely). Secret-looking values
-	// are masked (OKAMI-208); `wayu const get NAME` prints the real one.
-	if result.secret {
-		fmt.printfln("      %s%s%s", get_muted(), SECRET_MASK, RESET)
-	} else if result.value != "" {
-		shown := mask_secret_value(result.name, result.value)
-		fmt.printfln("      %s%s%s", get_muted(), truncate_display(term_safe(shown), 50), RESET)
-	}
 }
 
 // match_type_to_string_short - Short string representation of match type

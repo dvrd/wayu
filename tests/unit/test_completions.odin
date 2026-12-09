@@ -348,6 +348,9 @@ test_wayu_completions_list_every_command :: proc(t: ^testing.T) {
 		if spec.json != {} {
 			append(&offered, "--json"); append(&descs, "Machine-readable output")
 		}
+		if spec.plain != {} {
+			append(&offered, "--plain"); append(&descs, "Rows only, tab-separated")
+		}
 		for word, i in offered {
 			testing.expectf(
 				t,

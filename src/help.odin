@@ -22,6 +22,24 @@ Help_Example :: struct {
 
 HELP_MAX_WIDTH :: 120
 
+// What a command's help screen shows. `wayu <command> help` prints the
+// screen without its examples (a hint line takes their place); `wayu
+// <command> help examples` prints only the examples. Set by the parser.
+Help_View :: enum {
+	FULL, // usage errors and other screens printed outside `help`
+	MAIN,
+	EXAMPLES,
+}
+
+help_view: Help_View
+// The command word as typed, for the "Examples:" hint (`wayu const help examples`).
+help_command_name: string
+// An examples panel was printed (EXAMPLES) or hinted at (MAIN) on this run.
+help_examples_seen: bool
+// A help screen began (help_usage ran): only then are examples a help
+// screen's, not a command's own output ("Next steps" after init).
+help_screen_started: bool
+
 get_help_accent :: proc() -> string {
 	return adaptive_color("\x1b[38;2;250;204;21m", "\x1b[38;5;220m", BRIGHT_YELLOW)
 }
@@ -47,6 +65,11 @@ help_width :: proc() -> int {
 
 // " Usage: wayu alias ACTION [ARGS]..." and more usage forms below it.
 help_usage :: proc(forms: ..string) {
+	help_screen_started = true
+	if help_view == .EXAMPLES {
+		return
+	}
+
 	fmt.println()
 	for form, i in forms {
 		label := "Usage:" if i == 0 else "      "
@@ -57,6 +80,10 @@ help_usage :: proc(forms: ..string) {
 }
 
 help_description :: proc(text: string) {
+	if help_view == .EXAMPLES {
+		return
+	}
+
 	for line in help_wrap(text, help_width() - 2, context.temp_allocator) {
 		fmt.printfln(" %s", line)
 	}
@@ -119,6 +146,13 @@ help_panel :: proc(title: string, rows: []Help_Row) {
 
 // A panel of examples: each a muted comment over its command.
 help_examples :: proc(title: string, examples: []Help_Example) {
+	if help_screen_started && help_view == .MAIN {
+		// help_finish names `wayu <command> help examples` at the end.
+		help_examples_seen = true
+		return
+	}
+
+	help_examples_seen = true
 	lines := make([dynamic]string, context.temp_allocator)
 	for ex, i in examples {
 		if ex.comment != "" {
@@ -134,7 +168,35 @@ help_examples :: proc(title: string, examples: []Help_Example) {
 		append(&lines, ex.command)
 	}
 
-	help_box(title, lines[:])
+	help_box(title, lines[:], examples = true)
+}
+
+// End of a help screen: under `wayu <command> help`, the line naming the
+// examples left out; under `help examples`, a note when there were none.
+// Printed once.
+help_finish :: proc() {
+	@(static) done: bool
+	if done {
+		return
+	}
+
+	done = true
+	switch help_view {
+	case .FULL:
+	case .MAIN:
+		if help_examples_seen {
+			fmt.printfln(
+				" %sExamples:%s wayu %s help examples\n",
+				get_help_accent(),
+				RESET,
+				help_command_name,
+			)
+		}
+	case .EXAMPLES:
+		if !help_examples_seen {
+			fmt.printfln("wayu %s help has no examples", help_command_name)
+		}
+	}
 }
 
 // A panel of wrapped paragraphs or bullet points.
@@ -150,7 +212,11 @@ help_notes :: proc(title: string, notes: []string) {
 }
 
 // ╭─ Title ───╮ / │ line │ / ╰───╯ in the frame color, sized to the screen.
-help_box :: proc(title: string, lines: []string) {
+help_box :: proc(title: string, lines: []string, examples := false) {
+	if help_view == .EXAMPLES && help_screen_started && !examples {
+		return
+	}
+
 	width := help_width()
 	if width < HELP_MIN_WIDTH {
 		fmt.printfln("%s%s%s", get_help_frame(), title, RESET)
@@ -310,6 +376,10 @@ help_options_panel :: proc(spec: ^WayuCommandSpec, extra: []Help_Row = nil) {
 	append(&rows, ..extra)
 	if spec.json != {} {
 		append(&rows, Help_Row{"--json", "", "Machine-readable output"})
+	}
+
+	if spec.plain != {} {
+		append(&rows, Help_Row{"--plain", "", "Rows only, tab-separated, for pipes"})
 	}
 
 	append(&rows, Help_Row{"--help", "-h", "Show this help"})

@@ -971,12 +971,12 @@ validate_no_circular_dependencies :: proc(config: ^PluginConfigJSON) -> bool {
 
 		print_error("Circular dependency detected: %s", cycle_str)
 		fmt.eprintln()
-		fmt.eprintln("Circular dependencies prevent determining a valid plugin load order.")
+		fmt.eprintln(" Circular dependencies prevent determining a valid plugin load order.")
 		fmt.eprintln()
-		fmt.eprintln("Suggestions:")
-		fmt.eprintln("  • Review the dependencies for these plugins")
-		fmt.eprintln("  • Remove the dependency that creates the cycle")
-		fmt.eprintln("  • Consider if all these dependencies are necessary")
+		eprintfln_color(" %sSuggestions:%s", get_help_accent(), RESET)
+		fmt.eprintln("   • Review the dependencies for these plugins")
+		fmt.eprintln("   • Remove the dependency that creates the cycle")
+		fmt.eprintln("   • Consider if all these dependencies are necessary")
 		return false
 	}
 
@@ -1642,11 +1642,11 @@ collect_plugin_conflicts :: proc(
 	return out
 }
 
-// "function dup (also in d2)" / "alias gs (also in entries.json)": one line
-// per conflict that involves `plugin`, from that plugin's point of view.
-// Temp-allocated.
-plugin_conflict_lines :: proc(conflicts: []PluginConflict, plugin: string) -> []string {
-	lines := make([dynamic]string, context.temp_allocator)
+// The conflicts that involve `plugin`, from that plugin's point of view
+// (`plugin` first, `other` the plugin or entries.json it collides with).
+// Temp-allocated; the strings are shared with `conflicts`.
+plugin_conflicts_for :: proc(conflicts: []PluginConflict, plugin: string) -> []PluginConflict {
+	out := make([dynamic]PluginConflict, context.temp_allocator)
 	for c in conflicts {
 		other := ""
 		if c.plugin == plugin {
@@ -1656,9 +1656,27 @@ plugin_conflict_lines :: proc(conflicts: []PluginConflict, plugin: string) -> []
 		} else {
 			continue
 		}
-		append(&lines, fmt.tprintf("%s %s (also defined by %s)", c.kind, c.name, other))
+
+		append(&out, PluginConflict{plugin = plugin, other = other, kind = c.kind, name = c.name})
 	}
-	return lines[:]
+
+	return out[:]
+}
+
+// Conflicts as a table on stderr: plugin, kind, name, where else it is
+// defined.
+print_plugin_conflicts :: proc(conflicts: []PluginConflict) {
+	table := new_table([]string{"🧩 Plugin", "Kind", "Name", "Also defined by"})
+	defer table_destroy(&table)
+
+	for c in conflicts {
+		table_add_row(&table, []string{c.plugin, c.kind, c.name, c.other})
+	}
+
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+
+	eprintf_color("%s", output)
 }
 
 // Warn (stderr) about every conflict involving `plugin` after it was added
@@ -1666,21 +1684,24 @@ plugin_conflict_lines :: proc(conflicts: []PluginConflict, plugin: string) -> []
 warn_plugin_conflicts :: proc(plugin: string) {
 	config, ok := read_plugin_config_json()
 	defer cleanup_plugin_config_json(&config)
+
 	if !ok {
 		return
 	}
+
 	conflicts := collect_plugin_conflicts(&config)
-	lines := plugin_conflict_lines(conflicts[:], plugin)
-	if len(lines) == 0 {
+	mine := plugin_conflicts_for(conflicts[:], plugin)
+	if len(mine) == 0 {
 		return
 	}
+
 	print_warning(
 		"Plugin '%s' has %d conflict(s); the definition loaded last wins:",
 		plugin,
-		len(lines),
+		len(mine),
 	)
-	for l in lines {fmt.eprintfln("    %s", l)}
-	fmt.eprintln("    See 'wayu plugin list' or 'wayu doctor'.")
+	print_plugin_conflicts(mine)
+	eprintfln_color(" %sSee 'wayu plugin list' or 'wayu doctor'.%s", get_muted(), RESET)
 }
 
 // Resolve plugin name or URL to PluginInfo.

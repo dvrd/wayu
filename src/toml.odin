@@ -300,7 +300,7 @@ handle_validate :: proc() -> bool {
 	for is in issues {
 		print_warning("line %d: %s", is.line, term_safe(is.msg))
 	}
-	fmt.println("✓ TOML config is valid")
+	print_success("TOML config is valid")
 	return true
 }
 

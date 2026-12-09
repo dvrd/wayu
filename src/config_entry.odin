@@ -231,43 +231,39 @@ exit_with_entry_error :: proc(err: string) -> ! {
 // Print usage and an example for an entry command
 print_cli_usage_error :: proc(spec: ^ConfigEntrySpec, action: string) {
 	print_error("Missing required arguments for '%s %s'", spec.cli_name, action)
-	fmt.println()
 
-	// Show usage based on action
+	usage, example: string
 	switch action {
 	case "add":
 		if spec.fields_count == 1 {
-			fmt.printfln("Usage: wayu %s add <%s>", spec.cli_name, spec.field_labels[0])
-			fmt.println()
-			fmt.printfln("Example:")
-			fmt.printfln("  wayu %s add %s", spec.cli_name, spec.field_placeholders[0])
+			usage = fmt.tprintf("wayu %s add <%s>", spec.cli_name, spec.field_labels[0])
+			example = fmt.tprintf("wayu %s add %s", spec.cli_name, spec.field_placeholders[0])
 		} else {
-			fmt.printfln(
-				"Usage: wayu %s add <%s> <%s>",
+			usage = fmt.tprintf(
+				"wayu %s add <%s> <%s>",
 				spec.cli_name,
 				spec.field_labels[0],
 				spec.field_labels[1],
 			)
-			fmt.println()
-			fmt.printfln("Example:")
-			fmt.printfln(
-				"  wayu %s add %s %s",
+			example = fmt.tprintf(
+				"wayu %s add %s %s",
 				spec.cli_name,
 				spec.field_placeholders[0],
 				spec.field_placeholders[1],
 			)
 		}
 	case "remove":
-		fmt.printfln("Usage: wayu %s rm <%s>", spec.cli_name, spec.field_labels[0])
-		fmt.println()
-		fmt.printfln("Example:")
-		fmt.printfln("  wayu %s rm %s", spec.cli_name, spec.field_placeholders[0])
+		usage = fmt.tprintf("wayu %s rm <%s>", spec.cli_name, spec.field_labels[0])
+		example = fmt.tprintf("wayu %s rm %s", spec.cli_name, spec.field_placeholders[0])
 	case "get":
-		fmt.printfln("Usage: wayu %s get <%s>", spec.cli_name, spec.field_labels[0])
-		fmt.println()
-		fmt.printfln("Example:")
-		fmt.printfln("  wayu %s get %s", spec.cli_name, spec.field_placeholders[0])
+		usage = fmt.tprintf("wayu %s get <%s>", spec.cli_name, spec.field_labels[0])
+		example = fmt.tprintf("wayu %s get %s", spec.cli_name, spec.field_placeholders[0])
+	case:
+		return
 	}
+
+	help_usage(usage)
+	help_examples("Example", []Help_Example{{"", example}})
 }
 
 // Actions the path/alias/const handlers leave to the shared code: HELP,

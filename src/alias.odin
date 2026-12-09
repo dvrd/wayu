@@ -88,12 +88,11 @@ list_toml_aliases :: proc() {
 	}
 
 	if len(entries) == 0 && len(external_aliases) == 0 {
-		print_info("No Aliases found")
+		if !wayu.plain_output {
+			print_info("No Aliases found")
+		}
 		return
 	}
-
-	print_header("Aliases (wayu)", ALIAS_SPEC.icon)
-	fmt.println()
 
 	// Count sources — when env is available, cross-reference; otherwise
 	// treat all wayu entries as active (we can't tell without spawning).
@@ -111,18 +110,16 @@ list_toml_aliases :: proc() {
 		active_count = len(entries)
 	}
 
-	// Print summary
-	if needs_env {
-		fmt.printfln(
-			"  %d active · %d inactive · %d external",
-			active_count,
-			inactive_count,
-			len(external_aliases),
-		)
-	} else {
-		fmt.printfln("  %d entries", active_count)
-	}
-	fmt.println()
+	// The counts go under the table.
+	summary :=
+		fmt.tprintf(
+				"%d active · %d inactive · %d external",
+				active_count,
+				inactive_count,
+				len(external_aliases),
+			) if \
+			needs_env else \
+			count_noun(active_count, "entry", "entries")
 
 	// Filter based on SOURCE_FILTER
 	show_wayu := wayu.source_filter == "all" || wayu.source_filter == "wayu"
@@ -137,7 +134,7 @@ list_toml_aliases :: proc() {
 	}
 
 	headers := make([dynamic]string, context.temp_allocator)
-	append(&headers, "Alias", "Command")
+	append(&headers, fmt.tprintf("%s Alias", ALIAS_SPEC.icon), "Command")
 	if has_multiple_sources {
 		append(&headers, "Source")
 	}
@@ -148,10 +145,6 @@ list_toml_aliases :: proc() {
 
 	table := new_table(headers[:])
 	defer table_destroy(&table)
-
-	table_style(&table, style_foreground(new_style(), "white"))
-	table_header_style(&table, style_bold(style_foreground(new_style(), "cyan"), true))
-	table_border(&table, .Normal)
 
 	// Add wayu entries
 	if show_wayu || show_inactive {
@@ -207,20 +200,14 @@ list_toml_aliases :: proc() {
 	defer delete(output)
 	fmt.print(output)
 
+	hint := ""
 	if !needs_env {
-		fmt.printfln(
-			"%sPass --full to cross-reference with shell environment%s",
-			get_muted(),
-			RESET,
-		)
+		hint = "--full cross-references the shell environment"
 	} else if !show_external && len(external_aliases) > 0 {
-		fmt.printfln(
-			"%sPass --full to show %d external entries%s",
-			get_muted(),
-			len(external_aliases),
-			RESET,
-		)
+		hint = fmt.tprintf("--full shows the %d external entries", len(external_aliases))
 	}
+
+	print_list_footer(summary, hint)
 }
 
 print_aliases_json :: proc(entries: []ConfigEntry, external_aliases: []string) {
@@ -507,6 +494,15 @@ print_alias_source :: proc(source: AliasSource) {
 		return
 	}
 
+	// Under --plain a source's aliases are rows like the managed ones.
+	if wayu.plain_output {
+		for name in names {
+			fmt.printfln("%s\t%s", term_safe(name), term_safe(alias_source_command(source, name)))
+		}
+
+		return
+	}
+
 	// Print section header: "External: <label> (<path>)  [read-only]"
 	fmt.printf(
 		"\n%s%sExternal: %s%s %s(%s)%s  %s[read-only]%s\n",
@@ -523,13 +519,9 @@ print_alias_source :: proc(source: AliasSource) {
 	fmt.println()
 
 	// Build table
-	headers := []string{"Alias", "Command"}
+	headers := []string{fmt.tprintf("%s Alias", ALIAS_SPEC.icon), "Command"}
 	table := new_table(headers)
 	defer table_destroy(&table)
-
-	table_style(&table, style_foreground(new_style(), "white"))
-	table_header_style(&table, style_bold(style_foreground(new_style(), "cyan"), true))
-	table_border(&table, .Normal)
 
 	for name in names {
 		row := []string{name, alias_source_command(source, name)}
@@ -540,7 +532,7 @@ print_alias_source :: proc(source: AliasSource) {
 	defer delete(output)
 	fmt.print(output)
 
-	fmt.printf("%s  %d aliases  [read-only]%s\n", MUTED, len(names), RESET)
+	print_list_footer(count_noun(len(names), "alias", "aliases"), "read-only")
 }
 
 // Print all external alias sources. Called from handle_alias_command after

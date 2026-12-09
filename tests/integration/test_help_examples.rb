@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # Help and docs must match behavior (OKAMI-269).
 #
-# Every `wayu …` example printed by `wayu help`, by each command's --help, and
+# Every `wayu …` example printed by `wayu help`, `wayu help examples`,
+# each `wayu <command> help examples`, by each command's --help, and
 # written in README.md / docs/cli.md must parse: it may fail for lack of state (exit
 # 65/66/78, …) but never with a usage error (exit 64), unless its comment
 # documents the exit code ("# exit 65"), which must then match. A comment that
@@ -189,10 +190,14 @@ class HelpExamplesIntegrationTest
   end
 
   def collect_help_examples
-    sources = { 'wayu help' => wayu_pristine('help').first }
+    sources = {
+      'wayu help' => wayu_pristine('help').first,
+      'wayu help examples' => wayu_pristine('help examples').first
+    }
     @commands.each do |c|
       next if %w[help version].include?(c)
       sources["wayu #{c} --help"] = wayu_pristine("#{c} --help").first
+      sources["wayu #{c} help examples"] = wayu_pristine("#{c} help examples").first
     end
     check('every command has --help', sources.size > 15, "only #{sources.keys}")
     sources.flat_map do |src, text|
@@ -344,7 +349,7 @@ class HelpExamplesIntegrationTest
       found = out.lines.find { |l| l.include?(n) }
       check("#{e[:source]}: #{e[:cmd]} finds #{n}", found, out[0, 300])
       next unless found && e[:comment].match?(/acronym/i)
-      check("#{e[:source]}: #{e[:cmd]} is an acronym match", found.include?('[acronym]'), found.strip)
+      check("#{e[:source]}: #{e[:cmd]} is an acronym match", found.include?('acronym'), found.strip)
     end
   end
 

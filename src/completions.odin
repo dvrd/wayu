@@ -6,6 +6,7 @@
 package wayu
 
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -33,6 +34,9 @@ WayuCommandSpec :: struct {
 	// Actions whose output honors --json (OKAMI-239); --json anywhere else
 	// is a usage error.
 	json:             bit_set[Action],
+	// List views whose table --plain prints as tab-separated rows; --plain
+	// anywhere else is a usage error.
+	plain:            bit_set[Action],
 	// Accept any dash token (version/help never write).
 	any_flag:         bool,
 	// Existing entries completions offer as the first argument of the
@@ -95,6 +99,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage PATH entries",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .PATH,
 		arg_name_actions = {.REMOVE, .GET},
 		flags = {{"--portable", "add: store a home-relative $HOME path"}},
@@ -116,6 +121,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage shell aliases",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .ALIAS,
 		arg_name_actions = {.REMOVE, .GET},
 		actions = {
@@ -137,6 +143,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage environment constants",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .CONSTANT,
 		arg_name_actions = {.REMOVE, .GET},
 		actions = {
@@ -177,6 +184,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 			{"help", .HELP, "Show help"},
 		},
 		json = {.RECIPIENT},
+		plain = {.LIST, .RECIPIENT},
 		flags = {
 			{"--name", "Recipient name (identity, recipient add; default: hostname -s)"},
 			{"--name=", ""},
@@ -188,12 +196,14 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Fuzzy search across all configs",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 	},
 	{
 		command = .COMPLETIONS,
 		names = {"completions"},
 		desc = "Manage shell completion scripts",
 		default_action = .LIST,
+		plain = {.LIST},
 		arg_names = .COMPLETION,
 		arg_name_actions = {.REMOVE},
 		actions = {
@@ -218,6 +228,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage configuration backups",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		actions = {
 			{"list", .LIST, "List backups"},
 			{"ls", .LIST, "List backups"},
@@ -233,6 +244,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage shell plugins",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .PLUGIN,
 		arg_name_actions = {.REMOVE, .GET, .ENABLE, .DISABLE, .PRIORITY, .UPDATE},
 		actions = {
@@ -342,6 +354,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		names = {"template"},
 		desc = "Configuration presets",
 		default_action = .LIST,
+		plain = {.LIST},
 		actions = {
 			{"list", .LIST, "List templates"},
 			{"ls", .LIST, "List templates"},
@@ -354,6 +367,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		names = {"hooks"},
 		desc = "Pre/post action hooks",
 		default_action = .LIST,
+		plain = {.LIST},
 		actions = {
 			{"list", .LIST, "List hooks"},
 			{"ls", .LIST, "List hooks"},
@@ -366,6 +380,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		names = {"function", "functions", "func", "fn"},
 		desc = "Manage custom shell functions",
 		default_action = .LIST,
+		plain = {.LIST},
 		arg_names = .FUNCTION,
 		arg_name_actions = {.ADD, .REMOVE},
 		actions = {
@@ -386,6 +401,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Manage standalone scripts on PATH (any language)",
 		default_action = .LIST,
 		json = {.LIST},
+		plain = {.LIST},
 		arg_names = .SCRIPT,
 		arg_name_actions = {.UPDATE, .REMOVE, .BUILD},
 		actions = {
@@ -429,7 +445,17 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		desc = "Watch config files and regenerate init files",
 	},
 	{command = .VERSION, names = {"version"}, desc = "Show version", any_flag = true},
-	{command = .HELP, names = {"help"}, desc = "Show help", any_flag = true},
+	{
+		command = .HELP,
+		names = {"help"},
+		desc = "Show help",
+		any_flag = true,
+		default_action = .HELP,
+		actions = {
+			{"examples", .EXAMPLES, "Example commands for common tasks"},
+			{"codes", .CODES, "Exit codes and what they mean"},
+		},
+	},
 }
 
 // Row for a command word (a name or alias), nil when there is none.
@@ -507,11 +533,22 @@ command_supports_json :: proc(command: Command, action: Action) -> bool {
 	return action in spec.json
 }
 
-// "path list, alias list, …": the commands that honor --json, for help.
-json_commands_summary :: proc(allocator := context.temp_allocator) -> string {
+// Whether `--plain` applies: the list views listed in the spec's `plain`.
+command_supports_plain :: proc(command: Command, action: Action) -> bool {
+	if action == .HELP || action == .UNKNOWN {
+		return true
+	}
+	spec := find_command_spec(command)
+	return spec != nil && action in spec.plain
+}
+
+// "path list, alias list, …": the commands that honor --json (or --plain),
+// for help.
+json_commands_summary :: proc(allocator := context.temp_allocator, plain := false) -> string {
 	b := strings.builder_make(allocator)
 	for spec in WAYU_COMMAND_SPECS {
-		if spec.json == {} {
+		set := spec.plain if plain else spec.json
+		if set == {} {
 			continue
 		}
 		if len(spec.actions) == 0 {
@@ -522,7 +559,7 @@ json_commands_summary :: proc(allocator := context.temp_allocator) -> string {
 			continue
 		}
 		for act in Action {
-			if act not_in spec.json {
+			if act not_in set {
 				continue
 			}
 			for a in spec.actions {
@@ -726,6 +763,9 @@ flag_words :: proc(spec: WayuCommandSpec) -> []CompletionWord {
 	}
 	if spec.json != {} {
 		append(&words, CompletionWord{"--json", "Machine-readable output"})
+	}
+	if spec.plain != {} {
+		append(&words, CompletionWord{"--plain", "Rows only, tab-separated"})
 	}
 	return words[:]
 }
@@ -1428,7 +1468,7 @@ complete -c wayu -f -a '(__wayu_complete)'
 
 // Generate completions for wayu itself
 handle_completions_generate :: proc() {
-	print_header("Generating wayu completions", "🎯")
+	print_header("Generating wayu completions")
 	fmt.println()
 
 	// Determine completions directory
@@ -1444,52 +1484,51 @@ handle_completions_generate :: proc() {
 		}
 	}
 
-	// Write zsh completion file
-	completion_path := fmt.aprintf("%s/_wayu", completions_dir)
-	defer delete(completion_path)
-
-	zsh_script := generate_wayu_completion_zsh()
-	defer delete(zsh_script)
-	write_ok := safe_write_file(completion_path, transmute([]byte)zsh_script)
-	if !write_ok {
-		print_error("Failed to write completion file")
-		wayu_exit(EXIT_IOERR)
+	// One file per shell, listed in a table once written.
+	files := []struct {
+		name:     string,
+		shell:    string,
+		generate: proc(allocator: mem.Allocator) -> string,
+	} {
+		{"_wayu", "zsh", generate_wayu_completion_zsh},
+		{"wayu.bash", "bash", generate_wayu_completion_bash},
+		{"wayu.fish", "fish", generate_wayu_completion_fish},
 	}
 
-	print_success("Generated: %s", completion_path)
+	t := new_table([]string{"📄 Generated", "Shell"})
+	defer table_destroy(&t)
 
-	// Write bash completion file
-	bash_completion_path := fmt.aprintf("%s/wayu.bash", completions_dir)
-	defer delete(bash_completion_path)
+	for f in files {
+		path := fmt.tprintf("%s/%s", completions_dir, f.name)
+		script := f.generate(context.allocator)
+		write_ok := safe_write_file(path, transmute([]byte)script)
+		delete(script)
+		if !write_ok {
+			completions_print_generated(t)
+			print_error("Failed to write %s completion file", f.shell)
+			wayu_exit(EXIT_IOERR)
+		}
 
-	bash_script := generate_wayu_completion_bash()
-	defer delete(bash_script)
-	write_ok = safe_write_file(bash_completion_path, transmute([]byte)bash_script)
-	if !write_ok {
-		print_error("Failed to write bash completion file")
-		wayu_exit(EXIT_IOERR)
+		table_add_row(&t, []string{optimize_tilde(path), f.shell})
 	}
 
-	print_success("Generated: %s", bash_completion_path)
-
-	// Write fish completion file
-	fish_completion_path := fmt.aprintf("%s/wayu.fish", completions_dir)
-	defer delete(fish_completion_path)
-
-	fish_script := generate_wayu_completion_fish()
-	defer delete(fish_script)
-	write_ok = safe_write_file(fish_completion_path, transmute([]byte)fish_script)
-	if !write_ok {
-		print_error("Failed to write fish completion file")
-		wayu_exit(EXIT_IOERR)
-	}
-
-	print_success("Generated: %s", fish_completion_path)
-	fmt.println()
+	completions_print_generated(t)
 
 	// Nothing to install: core.<ext> puts this dir on fpath (zsh), sources
 	// wayu.bash (bash) and adds it to fish_complete_path (fish).
-	print_info("Loaded by wayu's init in new shells (or now: exec $SHELL)")
+	print_list_footer("Loaded by wayu's init in new shells (or now: exec $SHELL)")
+}
+
+@(private = "file")
+completions_print_generated :: proc(t: Table) {
+	if len(t.rows) == 0 {
+		return
+	}
+
+	out := table_render(t, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
 }
 
 // Generate bash completions for wayu
@@ -1762,18 +1801,15 @@ handle_completions_command :: proc(action: Action, args: []string) {
 	case .ADD:
 		if len(args) < 2 {
 			print_error_simple("Usage: wayu completions add <name> <source-file>")
-			fmt.println("Example: wayu completions add jj /path/to/_jj")
+			help_examples("Example", {{"", "wayu completions add jj /path/to/_jj"}})
 			wayu_exit(EXIT_USAGE)
 		}
 		add_completion(args[0], args[1])
 	case .REMOVE:
 		if len(args) == 0 {
 			print_error("Missing required argument: completion name")
-			fmt.println()
-			fmt.println("Usage: wayu completions rm <name>")
-			fmt.println()
-			fmt.println("Example:")
-			fmt.println("  wayu completions rm jj")
+			help_usage("wayu completions rm <name>")
+			help_examples("Example", {{"", "wayu completions rm jj"}})
 			wayu_exit(EXIT_USAGE)
 		}
 		remove_completion(args[0])
@@ -1841,21 +1877,19 @@ add_completion :: proc(name: string, source_path: string) {
 	// Check if already exists
 	if os.exists(dest_path) {
 		fmt.printfln(
-			"%sWarning:%s Completion '%s' already exists. Overwriting.",
-			WARNING,
-			RESET,
+			"%s⚠ Completion '%s' already exists. Overwriting.%s",
+			get_warning(),
 			completion_name,
+			RESET,
 		)
 	}
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.println()
-		fmt.printfln("%sWould copy to completions directory:%s", BRIGHT_CYAN, RESET)
-		fmt.printfln("  %s -> %s", source_path, dest_path)
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		print_dry_run_lines(
+			"Would copy to completions directory:",
+			fmt.tprintf("  %s -> %s", source_path, dest_path),
+		)
 		return
 	}
 
@@ -1875,9 +1909,11 @@ add_completion :: proc(name: string, source_path: string) {
 
 	print_success("Added completion: %s", completion_name)
 	init_file := fmt.tprintf("%s/init.%s", wayu.data, wayu.shell_ext)
-	fmt.printfln("\n%sNext steps:%s", BRIGHT_CYAN, RESET)
-	fmt.printfln("  source %s", init_file)
-	fmt.printfln("  or restart your shell")
+	fmt.println()
+	help_examples(
+		"Next steps",
+		{{"Load it now, or restart your shell", fmt.tprintf("source %s", init_file)}},
+	)
 }
 
 // Remove completion file
@@ -1893,7 +1929,11 @@ remove_completion :: proc(name: string) {
 
 	if file_path == "" {
 		print_error_simple("Completion not found: %s", name)
-		fmt.printfln("\nRun %swayu completions list%s to see available completions", MUTED, RESET)
+		fmt.printfln(
+			"\n Run %swayu completions list%s to see available completions",
+			get_primary(),
+			RESET,
+		)
 		wayu_exit(EXIT_NOINPUT)
 	}
 
@@ -1905,12 +1945,7 @@ remove_completion :: proc(name: string) {
 
 	// Dry-run mode check
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
-		fmt.println()
-		fmt.printfln("%sWould remove completion file:%s", BRIGHT_CYAN, RESET)
-		fmt.printfln("  %s", file_path)
-		fmt.println()
-		fmt.printfln("%sTo apply changes, remove --dry-run flag%s", MUTED, RESET)
+		print_dry_run_lines("Would remove completion file:", fmt.tprintf("  %s", file_path))
 		return
 	}
 
@@ -1973,59 +2008,42 @@ list_completions :: proc() {
 		append(&completion_files, info)
 	}
 
-	// Print header
-	print_header("Shell Completions")
-	fmt.println()
-
 	if len(completion_files) == 0 {
-		print_info("No completions installed")
-		fmt.printfln(
-			"\nAdd completions with: %swayu completions add <name> <source-file>%s",
-			MUTED,
-			RESET,
-		)
+		if !wayu.plain_output {
+			print_info("No completions installed")
+			fmt.printfln(
+				"\n Add completions with: %swayu completions add <name> <source-file>%s",
+				get_primary(),
+				RESET,
+			)
+		}
 		return
 	}
 
-	// Print each completion
-	for info, i in completion_files {
-		// Read first line for description
-		file_path := fmt.aprintf("%s/%s", completions_dir, info.name)
-		defer delete(file_path)
+	table := new_table([]string{"🎯 Completion", "Size", "First line"})
+	defer table_destroy(&table)
 
+	for info in completion_files {
+		// The first line says what the file is (#compdef, a shebang).
+		file_path := fmt.tprintf("%s/%s", completions_dir, info.name)
 		first_line := ""
-		content, content_err := os.read_entire_file(file_path, context.allocator)
-		// first_line points into content (or the temp allocator): both must
-		// outlive the print below, so free content at the end of the iteration.
-		defer if content_err == nil {
-			delete(content)
-		}
-		if content_err == nil {
-			lines := strings.split(string(content), "\n", context.temp_allocator)
-			if len(lines) > 0 {
-				first_line = strings.trim_space(lines[0])
-				if len(first_line) > 60 {
-					first_line = fmt.tprintf("%s...", first_line[:60])
-				}
-			}
+		if content, first_err := os.read_entire_file(file_path, context.temp_allocator);
+		   first_err == nil {
+			text := string(content)
+			first_line, _ = strings.split_lines_iterator(&text)
+			first_line = strings.trim_space(first_line)
 		}
 
-		// Print completion info
-		fmt.printf("  %s%s%d.%s ", MUTED, BOLD, i + 1, RESET)
-		fmt.printf("%s%s%s", PRIMARY, info.name, RESET)
-
-		// Size
-		size_kb := f32(info.size) / 1024.0
-		fmt.printf(" %s(%.1f KB)%s", MUTED, size_kb, RESET)
-
-		fmt.println()
-
-		if len(first_line) > 0 {
-			fmt.printf("     %s%s%s\n", MUTED, first_line, RESET)
-		}
+		table_add_row(
+			&table,
+			[]string{info.name, fmt.tprintf("%.1f KB", f32(info.size) / 1024.0), first_line},
+		)
 	}
 
-	fmt.printfln("\n%sTotal:%s %d completion(s)", BRIGHT_CYAN, RESET, len(completion_files))
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(count_noun(len(completion_files), "completion", "completions"))
 }
 
 // Help for completions command

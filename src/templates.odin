@@ -39,9 +39,6 @@ TEMPLATE_NAMES := [?]string{"developer", "minimal", "data-science", "full"}
 
 // List available templates
 list_templates :: proc() {
-	print_header("Configuration Templates", "📋")
-	fmt.println()
-
 	template_list := []struct {
 		name:        string,
 		description: string,
@@ -52,17 +49,20 @@ list_templates :: proc() {
 		{"full", "All common paths for power users"},
 	}
 
+	table := new_table([]string{"📋 Template", "Description"})
+	defer table_destroy(&table)
+
 	for t in template_list {
-		fmt.printfln("  %s%s%s", get_primary(), t.name, RESET)
-		fmt.printfln("    %s%s%s", get_muted(), t.description, RESET)
-		fmt.println()
+		table_add_row(&table, []string{t.name, t.description})
 	}
 
-	fmt.printfln("%sUsage:%s", get_secondary(), RESET)
-	fmt.println("  wayu init --template developer")
-	fmt.println()
-	fmt.printfln("%sOr apply to existing config:%s", get_secondary(), RESET)
-	fmt.println("  wayu template apply developer")
+	output := table_render(table, get_cli_terminal_width())
+	defer delete(output)
+	fmt.print(output)
+	print_list_footer(
+		"new config: wayu init --template NAME",
+		"existing config: wayu template apply NAME",
+	)
 }
 
 // True when `name` names a template apply_template knows.
@@ -110,15 +110,28 @@ init_template_arg :: proc(args: []string) -> string {
 @(private = "file")
 template_added, template_skipped: int
 
+// One row per template entry: added, would add, or kept (and why). Printed
+// by template_finish.
+@(private = "file")
+template_table: Table
+
+@(private = "file")
+TEMPLATE_TABLE_HEADERS := [?]string{"🧩 Entry", "Kind", "Value", "Status"}
+
 // Apply a template. Entries already present are kept (never overwritten):
 // a PATH directory already listed, an alias or constant name wayu already
 // has, or a constant already set in the environment wayu runs in.
 // --dry-run prints what would be added/skipped and writes nothing.
 apply_template :: proc(name: string) {
 	template_added, template_skipped = 0, 0
+	template_table = new_table(TEMPLATE_TABLE_HEADERS[:])
+	defer table_destroy(&template_table)
+
 	if wayu.dry_run {
-		print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+		print_header("DRY RUN - No changes will be made")
+		fmt.println()
 	}
+
 	switch name {
 	case "developer":
 		apply_developer_template()
@@ -155,30 +168,27 @@ template_existing_keys :: proc(kind: EntryKind) -> map[string]bool {
 	return keys
 }
 
+// A row of the template's table: `kind` path/alias/constant, `name` the
+// directory or name, `skipped_why` empty when the entry is (or would be)
+// added.
 @(private = "file")
-template_report :: proc(verb, what: string, skipped_why := "") {
+template_report :: proc(kind, name: string, value := "", skipped_why := "") {
+	status: string
 	if len(skipped_why) > 0 {
 		template_skipped += 1
-		fmt.printfln(
-			"  %sKeeping%s %s %s(%s)%s",
-			get_muted(),
-			RESET,
-			what,
-			get_muted(),
-			skipped_why,
-			RESET,
-		)
-		return
+		status = fmt.tprintf("kept (%s)", skipped_why)
+	} else {
+		template_added += 1
+		status = "would add" if wayu.dry_run else "added"
 	}
-	template_added += 1
-	fmt.printfln("  %s %s %s", wayu.dry_run ? "Would add" : "Adding", verb, what)
+
+	table_add_row(&template_table, []string{name, kind, value, status})
 }
 
 template_add_paths :: proc(paths: []string) {
 	store := entries_load() // malformed entries.json: exit 78 before any write
 	entries_store_destroy(&store)
 	for p in paths {
-		what := fmt.tprintf("%s%s%s", get_muted(), p, RESET)
 		// The same checks as `wayu path add` (OKAMI-332): a directory that
 		// exists on this machine.
 		expanded, check_err, code := path_add_check(p)
@@ -186,24 +196,27 @@ template_add_paths :: proc(paths: []string) {
 		if code != EXIT_SUCCESS {
 			delete(check_err)
 			why := "not on this machine" if code == EXIT_NOINPUT else "not a directory"
-			template_report("path", what, why)
+			template_report("path", p, skipped_why = why)
 			continue
 		}
+
 		if !path_add_would_change(p) {
-			template_report("path", what, "already added")
+			template_report("path", p, skipped_why = "already added")
 			continue
 		}
+
 		if wayu.dry_run {
-			template_report("path", what)
+			template_report("path", p)
 			continue
 		}
+
 		switch path_add_result(p) {
 		case .OK:
-			template_report("path", what)
+			template_report("path", p)
 		case .NOOP:
-			template_report("path", what, "already added")
+			template_report("path", p, skipped_why = "already added")
 		case .INVALID, .NOT_FOUND, .IO_ERROR, .BAD_STORE:
-			print_warning("  skipped (could not write): %s", p)
+			print_warning("skipped (could not write): %s", p)
 		}
 	}
 }
@@ -213,15 +226,16 @@ template_add_aliases :: proc(aliases: []struct {
 	}) {
 	existing := template_existing_keys(.ALIAS)
 	for a in aliases {
-		what := fmt.tprintf("%s%s%s = %s", get_primary(), a.name, RESET, a.command)
 		if a.name in existing {
-			template_report("alias", what, "your alias is kept")
+			template_report("alias", a.name, a.command, "already defined")
 			continue
 		}
-		template_report("alias", what)
+
+		template_report("alias", a.name, a.command)
 		if wayu.dry_run {
 			continue
 		}
+
 		entry := ConfigEntry {
 			type  = .ALIAS,
 			name  = a.name,
@@ -229,7 +243,7 @@ template_add_aliases :: proc(aliases: []struct {
 		}
 		// Saved here, published once by template_finish.
 		if ok, err := alias_add(entry, publish = false); !ok {
-			print_warning("  skipped %s: %s", a.name, err)
+			print_warning("skipped %s: %s", a.name, err)
 			delete(err)
 		}
 	}
@@ -240,42 +254,50 @@ template_add_constants :: proc(consts: []struct {
 	}) {
 	existing := template_existing_keys(.ENV)
 	for c in consts {
-		what := fmt.tprintf("%s%s%s = %s", get_primary(), c.name, RESET, c.value)
 		if c.name in existing {
-			template_report("constant", what, "your value is kept")
+			template_report("constant", c.name, c.value, "already defined")
 			continue
 		}
+
 		if v, set := os.lookup_env(c.name, context.temp_allocator); set && len(v) > 0 {
 			template_report(
 				"constant",
-				what,
+				c.name,
+				c.value,
 				fmt.tprintf("already set in your environment: %s", v),
 			)
 			continue
 		}
-		template_report("constant", what)
+
+		template_report("constant", c.name, c.value)
 		if wayu.dry_run {
 			continue
 		}
+
 		entry := ConfigEntry {
 			type  = .CONSTANT,
 			name  = c.name,
 			value = c.value,
 		}
 		if ok, err := constant_add(entry, publish = false); !ok {
-			print_warning("  skipped %s: %s", c.name, err)
+			print_warning("skipped %s: %s", c.name, err)
 			delete(err)
 		}
 	}
 }
 
-// Regenerate the shell init (unless --dry-run) and print the outcome.
+// Print the entries table, regenerate the shell init (unless --dry-run) and
+// print the outcome.
 @(private = "file")
 template_finish :: proc(title: string) {
+	out := table_render(template_table, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
 	fmt.println()
 	if wayu.dry_run {
 		fmt.printfln(
-			"%s template: would add %d entr%s, keep %d existing. Nothing was written.",
+			" %s template: would add %d entr%s, keep %d existing. Nothing was written.",
 			title,
 			template_added,
 			template_added == 1 ? "y" : "ies",
@@ -283,6 +305,7 @@ template_finish :: proc(title: string) {
 		)
 		return
 	}
+
 	if !regenerate_init_core_silently() {
 		print_error_simple("%s", PUBLISH_SAVED_ERROR)
 		wayu_exit(EXIT_IOERR)
@@ -298,7 +321,7 @@ template_finish :: proc(title: string) {
 
 // Developer template
 apply_developer_template :: proc() {
-	print_header("Applying Developer Template", "💻")
+	print_header("Applying Developer Template")
 	fmt.println()
 
 	template_add_paths(
@@ -312,7 +335,6 @@ apply_developer_template :: proc() {
 		},
 	)
 
-	fmt.println()
 	template_add_aliases(
 		[]struct {
 			name, command: string,
@@ -326,7 +348,6 @@ apply_developer_template :: proc() {
 		},
 	)
 
-	fmt.println()
 	template_add_constants([]struct {
 		name, value: string,
 	}{{"EDITOR", "code --wait"}, {"GOPATH", "$HOME/go"}})
@@ -336,23 +357,26 @@ apply_developer_template :: proc() {
 
 // Minimal template
 apply_minimal_template :: proc() {
-	print_header("Applying Minimal Template", "⚡")
+	print_header("Applying Minimal Template")
 	fmt.println()
 
-	fmt.println("  Minimal template: Only essential system paths")
-	fmt.println("  No aliases or constants added")
+	help_notes(
+		"Minimal template",
+		{"Only essential system paths", "No aliases or constants added"},
+	)
 
 	fmt.println()
 	if wayu.dry_run {
-		fmt.println("Minimal template: nothing to add. Nothing was written.")
+		fmt.println(" Minimal template: nothing to add. Nothing was written.")
 		return
 	}
+
 	print_success("Minimal template applied (nothing to add)")
 }
 
 // Data science template
 apply_datascience_template :: proc() {
-	print_header("Applying Data Science Template", "📊")
+	print_header("Applying Data Science Template")
 	fmt.println()
 
 	template_add_paths(
@@ -364,7 +388,6 @@ apply_datascience_template :: proc() {
 		},
 	)
 
-	fmt.println()
 	template_add_aliases([]struct {
 		name, command: string,
 	}{{"jlab", "jupyter lab"}, {"jnb", "jupyter notebook"}, {"py", "python3"}, {"pip", "pip3"}})
@@ -374,7 +397,7 @@ apply_datascience_template :: proc() {
 
 // Full template
 apply_full_template :: proc() {
-	print_header("Applying Full Template", "🔥")
+	print_header("Applying Full Template")
 	fmt.println()
 
 	template_add_paths(

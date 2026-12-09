@@ -108,20 +108,17 @@ handle_doctor_command :: proc(
 		doctor_exit(results[:])
 	}
 
-	print_header("wayu Doctor - System Health Check", "🔬")
-	fmt.println()
 	print_doctor_results(results[:])
 
 	// Fix mode: attempt to fix issues, then re-run checks
 	fix_attempts: []FixAttempt
 	if fix_mode {
+		print_doctor_counts(results[:])
 		fmt.println()
-		print_section("Auto-fix", "🔧")
+		print_section("Auto-fix")
 		fix_attempts = attempt_auto_fixes(results[:], arena_alloc)
 		fmt.println()
-
-		print_section("Re-checking", "🔄")
-		fmt.println()
+		print_section("Re-checking")
 		clear(&results)
 		run_all_checks(&results)
 		print_doctor_results(results[:])
@@ -166,60 +163,137 @@ clone_arena :: proc(s: string) -> string {
 // src/doctor_checks.odin (2026-04-24, code review L3). The presentation,
 // orchestration, arena plumbing, and auto-fix logic stay in this file.
 
-// Print doctor results
-print_doctor_results :: proc(results: []CheckResult) {
-	for result in results {
-		status_icon := ""
-		status_color := ""
-
-		switch result.status {
-		case .OK:
-			status_icon = "✓"
-			status_color = get_success()
-		case .WARNING:
-			status_icon = "⚠"
-			status_color = get_warning()
-		case .ERROR:
-			status_icon = "✗"
-			status_color = get_error()
-		case .INFO:
-			status_icon = "ℹ"
-			status_color = get_muted()
-		}
-
-		fixable_icon := ""
-		if result.fixable {
-			fixable_icon = " 🔧"
-		}
-
-		// Messages quote user data (PATH dirs, rc lines, plugin and file
-		// names): control characters are made visible (term_safe).
-		fmt.printfln(
-			"  %s%s%s %s%s",
-			status_color,
-			status_icon,
-			RESET,
-			term_safe(result.name),
-			fixable_icon,
-		)
-		fmt.printfln("    %s%s%s", get_muted(), term_safe(result.message), RESET)
+// Adds `rows` to `t`, the last column wrapped so the table fits `width`
+// columns (0: no limit, as when piped). A wrapped cell goes on in rows whose
+// other cells are empty, so no detail is cut short with '…'.
+table_add_wrapped_rows :: proc(t: ^Table, rows: [][]string, width: int) {
+	ncols := len(t.headers)
+	if ncols == 0 {
+		return
 	}
-	fmt.println()
+
+	last := ncols - 1
+	room := 0
+	if width > 0 {
+		// The indent, the bars and one space each side of every cell.
+		used := 3 * ncols + 2
+		for i in 0 ..< last {
+			w := t.column_widths[i]
+			for row in rows {
+				if len(row) == ncols {
+					w = max(w, visual_width(term_safe(row[i])))
+				}
+			}
+
+			used += w
+		}
+
+		room = width - used
+	}
+
+	for row in rows {
+		if len(row) != ncols {
+			continue
+		}
+
+		text := term_safe(row[last])
+		if room < 16 || visual_width(text) <= room {
+			table_add_row(t, row)
+			continue
+		}
+
+		for part, i in help_wrap(text, room, context.temp_allocator) {
+			cells := make([]string, ncols, context.temp_allocator)
+			if i == 0 {
+				copy(cells, row)
+			}
+
+			cells[last] = part
+			table_add_row(t, cells)
+		}
+	}
 }
 
-// Print doctor summary
-print_doctor_summary :: proc(
-	results: []CheckResult,
-	fix_mode: bool = false,
-	fix_attempts: []FixAttempt = {},
-) {
-	ok_count := 0
-	warning_count := 0
-	error_count := 0
-	info_count := 0
-	fixable_count := 0
+// Colors the cells of column `col` (plain text in a table) by their first
+// rune: ✓ success, ⚠ warning, ✗ error, ℹ info. The table owns the cells.
+table_color_status_column :: proc(t: ^Table, col: int) {
+	for row in t.rows {
+		if col >= len(row) || row[col] == "" {
+			continue
+		}
 
+		color := ""
+		switch {
+		case strings.has_prefix(row[col], "✓"):
+			color = get_success()
+		case strings.has_prefix(row[col], "⚠"):
+			color = get_warning()
+		case strings.has_prefix(row[col], "✗"):
+			color = get_error()
+		case strings.has_prefix(row[col], "ℹ"):
+			color = get_info()
+		}
+
+		if color != "" {
+			old := row[col]
+			row[col] = fmt.aprintf("%s%s%s", color, old, RESET)
+			delete(old)
+		}
+	}
+}
+
+// Icon + word for a check's status.
+doctor_status_label :: proc(status: CheckStatus) -> string {
+	switch status {
+	case .OK:
+		return "✓ ok"
+	case .WARNING:
+		return "⚠ warning"
+	case .ERROR:
+		return "✗ error"
+	case .INFO:
+		return "ℹ info"
+	}
+
+	return ""
+}
+
+// The checks as a table: name, status (icon + word, colored), details.
+// Messages quote user data (PATH dirs, rc lines, plugin and file names):
+// table_add_row makes control characters visible (term_safe).
+print_doctor_results :: proc(results: []CheckResult) {
+	t := new_table([]string{"🔬 Check", "Status", "Details"})
+	defer table_destroy(&t)
+
+	rows := make([dynamic][]string, context.temp_allocator)
 	for result in results {
+		label := doctor_status_label(result.status)
+		if result.fixable {
+			label = fmt.tprintf("%s · fixable", label)
+		}
+
+		row := make([]string, 3, context.temp_allocator)
+		row[0], row[1], row[2] = result.name, label, result.message
+		append(&rows, row)
+	}
+
+	table_add_wrapped_rows(&t, rows[:], get_cli_terminal_width())
+	table_color_status_column(&t, 1)
+	out := table_render(t, get_cli_terminal_width())
+	defer delete(out)
+
+	fmt.print(out)
+}
+
+// " 8 OK · 2 warnings · 0 errors · 4 infos · 1 fixable": the muted line under
+// the table.
+print_doctor_counts :: proc(results: []CheckResult) {
+	ok_count, warning_count, error_count, info_count, fixable_count := 0, 0, 0, 0, 0
+	for result in results {
+		if result.fixable {
+			fixable_count += 1
+		}
+
 		switch result.status {
 		case .OK:
 			ok_count += 1
@@ -230,148 +304,94 @@ print_doctor_summary :: proc(
 		case .INFO:
 			info_count += 1
 		}
+	}
+
+	print_list_footer(
+		fmt.tprintf("%d OK", ok_count),
+		count_noun(warning_count, "warning", "warnings"),
+		count_noun(error_count, "error", "errors"),
+		count_noun(info_count, "info", "infos"),
+		fmt.tprintf("%d fixable", fixable_count) if fixable_count > 0 else "",
+	)
+}
+
+// Print doctor summary: the counts under the table, then what to do next.
+print_doctor_summary :: proc(
+	results: []CheckResult,
+	fix_mode: bool = false,
+	fix_attempts: []FixAttempt = {},
+) {
+	warning_count := 0
+	error_count := 0
+	fixable_count := 0
+	for result in results {
+		#partial switch result.status {
+		case .WARNING:
+			warning_count += 1
+		case .ERROR:
+			error_count += 1
+		}
 
 		if result.fixable {
 			fixable_count += 1
 		}
 	}
 
-	print_section("Summary", EMOJI_INFO)
-
-	// Proper singular/plural formatting
-	warning_word := "warning"
-	if warning_count != 1 {
-		warning_word = "warnings"
-	}
-	error_word := "error"
-	if error_count != 1 {
-		error_word = "errors"
-	}
-	info_word := "info"
-	if info_count != 1 {
-		info_word = "infos"
-	}
-
-	fmt.printfln(
-		"  %s%d OK%s  %s%d %s%s  %s%d %s%s  %d %s",
-		get_success(),
-		ok_count,
-		RESET,
-		get_warning(),
-		warning_count,
-		warning_word,
-		RESET,
-		get_error(),
-		error_count,
-		error_word,
-		RESET,
-		info_count,
-		info_word,
-	)
+	print_doctor_counts(results)
 	fmt.println()
 
 	if error_count > 0 {
-		error_label := "error"
-		if error_count != 1 {
-			error_label = "errors"
-		}
 		fmt.printfln(
-			"  %s✗ Found %d %s that need attention%s",
+			" %s✗ Found %s that need attention%s",
 			get_error(),
-			error_count,
-			error_label,
+			count_noun(error_count, "error", "errors"),
 			RESET,
 		)
 	}
 
 	if warning_count > 0 {
-		warning_label := "warning"
-		if warning_count != 1 {
-			warning_label = "warnings"
-		}
 		fmt.printfln(
-			"  %s⚠ Found %d %s to review%s",
+			" %s⚠ Found %s to review%s",
 			get_warning(),
-			warning_count,
-			warning_label,
+			count_noun(warning_count, "warning", "warnings"),
 			RESET,
 		)
 	}
 
-	if fixable_count > 0 && !fix_mode {
-		fixable_label := "issue"
-		if fixable_count != 1 {
-			fixable_label = "issues"
-		}
-		fmt.printfln(
-			"  %s🔧 %d %s can be auto-fixed%s",
-			get_primary(),
-			fixable_count,
-			fixable_label,
-			RESET,
-		)
-		fmt.println()
-		fmt.println("  Run with --fix to attempt automatic fixes:")
-		fmt.println("    wayu doctor --fix --dry-run   # preview")
-		fmt.println("    wayu doctor --fix --yes       # apply")
-	}
-
-	// Show fix results after attempting fixes
+	// Fix results after attempting fixes
+	manual := make([dynamic]Help_Row, context.temp_allocator)
 	if fix_mode && len(fix_attempts) > 0 {
 		success_count := 0
-		failed_count := 0
 		for attempt in fix_attempts {
 			if attempt.success {
 				success_count += 1
 			} else {
-				failed_count += 1
+				append(&manual, Help_Row{term_safe(attempt.name), "", term_safe(attempt.message)})
 			}
 		}
 
-		if failed_count > 0 {
-			fail_word := "fix"
-			if failed_count != 1 {
-				fail_word = "fixes"
-			}
+		if len(manual) > 0 {
 			fmt.printfln(
-				"  %s⚠ %d %s failed and require manual action%s",
+				" %s⚠ %s failed and require manual action%s",
 				get_warning(),
-				failed_count,
-				fail_word,
+				count_noun(len(manual), "fix", "fixes"),
 				RESET,
 			)
-			fmt.println()
-			fmt.println("  Manual fixes needed:")
-			for attempt in fix_attempts {
-				if !attempt.success {
-					fmt.printfln(
-						"    • %s: %s",
-						term_safe(attempt.name),
-						term_safe(attempt.message),
-					)
-				}
-			}
 		}
 
 		if success_count > 0 {
-			success_word := "fix"
-			if success_count != 1 {
-				success_word = "fixes"
-			}
 			if wayu.dry_run {
 				fmt.printfln(
-					"  %s%d %s previewed (dry run — nothing changed)%s",
+					" %s%s previewed (dry run — nothing changed)%s",
 					get_muted(),
-					success_count,
-					success_word,
+					count_noun(success_count, "fix", "fixes"),
 					RESET,
 				)
 			} else {
 				fmt.printfln(
-					"  %s✓ %d %s applied successfully%s",
+					" %s✓ %s applied successfully%s",
 					get_success(),
-					success_count,
-					success_word,
+					count_noun(success_count, "fix", "fixes"),
 					RESET,
 				)
 			}
@@ -379,10 +399,30 @@ print_doctor_summary :: proc(
 	}
 
 	if error_count == 0 && warning_count == 0 {
-		fmt.printfln("  %s✓ All checks passed!%s", get_success(), RESET)
+		fmt.printfln(" %s✓ All checks passed!%s", get_success(), RESET)
 	}
 
-	fmt.println()
+	if len(manual) > 0 {
+		fmt.println()
+		help_panel("Manual fixes needed", manual[:])
+	}
+
+	if fixable_count > 0 && !fix_mode {
+		fmt.println()
+		help_examples(
+			"Auto-fix",
+			{
+				{
+					fmt.tprintf(
+						"%s can be auto-fixed; preview the fixes",
+						count_noun(fixable_count, "issue", "issues"),
+					),
+					"wayu doctor --fix --dry-run",
+				},
+				{"apply them", "wayu doctor --fix --yes"},
+			},
+		)
+	}
 }
 
 // Fix attempt result
@@ -395,80 +435,48 @@ FixAttempt :: struct {
 // Attempt to auto-fix issues - returns list of fix attempts
 attempt_auto_fixes :: proc(results: []CheckResult, arena_alloc: mem.Allocator) -> []FixAttempt {
 	attempts := make([dynamic]FixAttempt, allocator = arena_alloc)
-
+	any_fixable := false
 	for result in results {
 		if !result.fixable {
 			continue
 		}
 
+		any_fixable = true
+		fix_ok: bool
+		fix_msg: string
 		switch result.name {
 		case "PATH entries":
-			fmt.printfln(
-				"  %s• Cleaning PATH entries (missing + duplicates)...%s",
-				get_primary(),
-				RESET,
-			)
-
-			_, fix_ok, fix_msg := doctor_fix_paths(arena_alloc)
-			if fix_ok {
-				fmt.printfln("    %s✓ %s%s", get_success(), term_safe(fix_msg), RESET)
-			} else {
-				fmt.printfln("    %s✗ %s%s", get_error(), term_safe(fix_msg), RESET)
-			}
-			append(&attempts, FixAttempt{name = result.name, success = fix_ok, message = fix_msg})
-
+			fmt.println(" Cleaning PATH entries (missing + duplicates)...")
+			_, fix_ok, fix_msg = doctor_fix_paths(arena_alloc)
 		case "startup files":
-			fmt.printfln(
-				"  %s• Moving startup-file lines into wayu (wayu optimize)...%s",
-				get_primary(),
-				RESET,
-			)
-			fix_ok, fix_msg := doctor_fix_rc_optimize()
+			fmt.println(" Moving startup-file lines into wayu (wayu optimize)...")
+			fix_ok, fix_msg = doctor_fix_rc_optimize()
 			fix_msg = strings.clone(fix_msg, arena_alloc)
-			if fix_ok {
-				fmt.printfln("    %s✓ %s%s", get_success(), term_safe(fix_msg), RESET)
-			} else {
-				fmt.printfln("    %s✗ %s%s", get_error(), term_safe(fix_msg), RESET)
-			}
-			append(&attempts, FixAttempt{name = result.name, success = fix_ok, message = fix_msg})
-
 		case "script bin entries":
-			fmt.printfln(
-				"  %s• Removing bin/ entries without a script...%s",
-				get_primary(),
-				RESET,
-			)
-			fix_ok, fix_msg := doctor_fix_script_bins()
+			fmt.println(" Removing bin/ entries without a script...")
+			fix_ok, fix_msg = doctor_fix_script_bins()
 			fix_msg = strings.clone(fix_msg, arena_alloc)
-			fmt.printfln(
-				"    %s%s %s%s",
-				get_success() if fix_ok else get_error(),
-				"✓" if fix_ok else "✗",
-				fix_msg,
-				RESET,
-			)
-			append(&attempts, FixAttempt{name = result.name, success = fix_ok, message = fix_msg})
-
 		case DIR_MODES_CHECK:
-			fmt.printfln(
-				"  %s• Removing group/other write from wayu dirs...%s",
-				get_primary(),
-				RESET,
-			)
-			fix_ok, fix_msg := doctor_fix_dir_modes()
+			fmt.println(" Removing group/other write from wayu dirs...")
+			fix_ok, fix_msg = doctor_fix_dir_modes()
 			fix_msg = strings.clone(fix_msg, arena_alloc)
-			fmt.printfln(
-				"    %s%s %s%s",
-				get_success() if fix_ok else get_error(),
-				"✓" if fix_ok else "✗",
-				fix_msg,
-				RESET,
-			)
-			append(&attempts, FixAttempt{name = result.name, success = fix_ok, message = fix_msg})
-
 		case:
-			fmt.printfln("  %s• Cannot auto-fix: %s%s", get_muted(), result.name, RESET)
+			fmt.printfln(" %sCannot auto-fix: %s%s", get_muted(), term_safe(result.name), RESET)
+			continue
 		}
+
+		fmt.printfln(
+			"   %s%s %s%s",
+			get_success() if fix_ok else get_error(),
+			"✓" if fix_ok else "✗",
+			term_safe(fix_msg),
+			RESET,
+		)
+		append(&attempts, FixAttempt{name = result.name, success = fix_ok, message = fix_msg})
+	}
+
+	if !any_fixable {
+		fmt.printfln(" %sNothing to fix%s", get_muted(), RESET)
 	}
 
 	return attempts[:]
@@ -602,10 +610,8 @@ print_doctor_usage :: proc() {
 
 // Run shell startup profiling
 run_shell_profile :: proc() {
-	print_header("Shell Startup Profiler", "⏱️ ")
-	fmt.println()
-
-	fmt.println("Generating profile script...")
+	print_header("Shell Startup Profiler")
+	fmt.println(" Generating profile script...")
 
 	profile_script := `#!/usr/bin/env zsh
 # Shell Startup Profiler - Generated by wayu
@@ -697,19 +703,19 @@ fi
 		return
 	}
 
-	fmt.printfln("%s✓%s Profile script created: %s", get_success(), RESET, script_path)
+	print_success_at(" ", "Profile script created: %s", script_path)
 	fmt.println()
-	fmt.println("Run this command to profile your shell startup:")
-	fmt.println()
-	fmt.printfln("  %szsh %s%s", get_primary(), script_path, RESET)
-	fmt.println()
-	fmt.println("Or for a quick measurement:")
-	fmt.println()
-	fmt.printfln("  %stime zsh -i -c exit%s", get_primary(), RESET)
-	fmt.println()
-	fmt.println()
-	fmt.println("🚀 Optimization options:")
-	fmt.println(`  wayu build profile       Time each section of the generated init`)
+	help_examples(
+		"Run it",
+		{
+			{"Profile your shell startup", fmt.tprintf("zsh %s", script_path)},
+			{"Or for a quick measurement", "time zsh -i -c exit"},
+		},
+	)
+	help_panel(
+		"Optimization options",
+		{{"wayu build profile", "", "Time each section of the generated init"}},
+	)
 }
 
 // Signature every doctor check must implement.
@@ -1353,7 +1359,7 @@ doctor_fix_paths :: proc(alloc: mem.Allocator) -> (removed: int, ok: bool, messa
 			removed += 1
 			drop[i] = true
 			reason_word := s.missing ? "missing" : "duplicate"
-			fmt.printfln("    - %s = %q (%s)", s.entry.key, s.entry.dir, reason_word)
+			fmt.printfln("   - %s = %q (%s)", term_safe(s.entry.key), s.entry.dir, reason_word)
 		}
 	}
 	if removed == 0 {
