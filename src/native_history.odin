@@ -18,6 +18,42 @@ Native_History :: struct {
 	byte_limit, entry_limit, retained: int,
 }
 
+// What the native shell knows about a command once it has run. A record
+// without it (time 0) is written as a bare JSON string, the form every
+// release reads; with it, as an object.
+Native_History_Meta :: struct {
+	time:        i64, // Unix seconds when the command started.
+	duration_ms: i64,
+	exit:        int,
+}
+
+Native_History_Entry :: struct {
+	cmd:         string `json:"cmd"`,
+	time:        i64 `json:"time"`,
+	duration_ms: i64 `json:"duration_ms"`,
+	exit:        int `json:"exit"`,
+}
+
+// Room an object record needs beyond its encoded command.
+NATIVE_HISTORY_META_BYTES :: 128
+
+// One physical record: a JSON string (no metadata) or a Native_History_Entry object.
+native_history_decode :: proc(
+	data: []u8,
+	allocator := context.allocator,
+) -> (
+	entry: Native_History_Entry,
+	ok: bool,
+) {
+	if len(data) > 0 && data[0] == '{' {
+		ok = json.unmarshal(data, &entry, allocator = allocator) == nil
+	} else {
+		ok = json.unmarshal(data, &entry.cmd, allocator = allocator) == nil
+	}
+
+	return entry, ok && entry.cmd != ""
+}
+
 native_history_retain :: proc(h: ^Native_History, cmd: string) {
 	if cmd == "" || (h.byte_limit > 0 && len(cmd) > h.byte_limit) {
 		return
@@ -74,7 +110,11 @@ native_history_open :: proc(path: string) -> posix.FD {
 // Keep each command, including embedded newlines, on one physical record.
 // Writers and readers take the same whole-file lock before appending or
 // consuming new records from concurrent sessions.
-native_history_sync :: proc(h: ^Native_History, record: string = "") -> bool {
+native_history_sync :: proc(
+	h: ^Native_History,
+	record: string = "",
+	meta := Native_History_Meta{},
+) -> bool {
 	if h.path == "" {
 		if make_wayu_dir(wayu.data) != nil {
 			return false
@@ -87,10 +127,15 @@ native_history_sync :: proc(h: ^Native_History, record: string = "") -> bool {
 	}
 	defer posix.close(fd)
 
-	return native_history_sync_fd(h, fd, record)
+	return native_history_sync_fd(h, fd, record, meta)
 }
 
-native_history_sync_fd :: proc(h: ^Native_History, fd: posix.FD, record: string) -> bool {
+native_history_sync_fd :: proc(
+	h: ^Native_History,
+	fd: posix.FD,
+	record: string,
+	meta := Native_History_Meta{},
+) -> bool {
 	st: posix.stat_t
 	if posix.fstat(fd, &st) != .OK {
 		return false
@@ -118,6 +163,10 @@ native_history_sync_fd :: proc(h: ^Native_History, fd: posix.FD, record: string)
 
 	raw_length: i64
 	encoded_limit := native_history_encoded_limit(h.byte_limit)
+	if encoded_limit < max(int) - NATIVE_HISTORY_META_BYTES {
+		encoded_limit += NATIVE_HISTORY_META_BYTES
+	}
+
 	block: [8192]u8
 	for {
 		n := posix.read(fd, &block[0], len(block))
@@ -140,16 +189,13 @@ native_history_sync_fd :: proc(h: ^Native_History, fd: posix.FD, record: string)
 				continue
 			}
 			data := strings.to_string(partial)
-			name: string
-			if raw_length <= i64(encoded_limit) &&
-			   json.unmarshal(
-				   transmute([]u8)data,
-				   &name,
-				   allocator = virtual.arena_allocator(&scratch),
-			   ) ==
-				   nil &&
-			   name != "" {
-				native_history_retain(h, name)
+			if raw_length <= i64(encoded_limit) {
+				if entry, ok := native_history_decode(
+					transmute([]u8)data,
+					virtual.arena_allocator(&scratch),
+				); ok {
+					native_history_retain(h, entry.cmd)
+				}
 			}
 			h.offset += raw_length + 1
 			raw_length = 0
@@ -160,7 +206,14 @@ native_history_sync_fd :: proc(h: ^Native_History, fd: posix.FD, record: string)
 	if len(record) == 0 || record[0] == ' ' {
 		return true
 	}
-	encoded, err := json.marshal(record, allocator = context.temp_allocator)
+	encoded: []u8
+	err: json.Marshal_Error
+	if meta.time > 0 {
+		entry := Native_History_Entry{record, meta.time, meta.duration_ms, meta.exit}
+		encoded, err = json.marshal(entry, allocator = context.temp_allocator)
+	} else {
+		encoded, err = json.marshal(record, allocator = context.temp_allocator)
+	}
 	if err != nil {
 		return false
 	}
@@ -314,11 +367,9 @@ native_history_page :: proc(
 			count += int(got)
 		}
 
-		parsed: string
-		if json.unmarshal(data, &parsed, allocator = alloc) == nil &&
-		   parsed != "" &&
-		   strings.contains(parsed, query) {
-			return strings.clone(parsed, result_allocator), start, end, true
+		if entry, ok := native_history_decode(data, alloc);
+		   ok && strings.contains(entry.cmd, query) {
+			return strings.clone(entry.cmd, result_allocator), start, end, true
 		}
 	}
 

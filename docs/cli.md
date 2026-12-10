@@ -865,10 +865,20 @@ shell history and configured Atuin history, with command names as a fallback. Ta
 loads command-specific argument and flag completions from Fish and from
 `<data>/completions/<command>.fish`. Simple aliases use the underlying
 command’s completions. Up/Down recall
-previous lines, and Ctrl+_ undoes an edit. Ctrl+R searches history by
-substring. Enter accepts the result for further editing. Set `[prompt]`
+previous lines, and Ctrl+_ undoes an edit. Ctrl+R opens a history picker
+below the prompt, starting from the current line as the query. It lists each
+distinct command once, newest next to the query line: Wayu's history, then the
+launching shell's saved history, then Atuin's newest 10,000 records when Atuin
+is configured. Each row shows how long the command took (red when it failed)
+and how long ago it ran, when the record says. Every space-separated word must match: commands that contain
+each word come first, then commands that contain its letters in order. A word
+with an uppercase letter matches case. Up/Down (or Ctrl+P/N, Ctrl+R/S) and
+PageUp/PageDown choose, Ctrl+U clears the query and Ctrl+W deletes its last
+word. Enter runs the choice; Tab puts it on the line for further editing. Esc,
+Ctrl+C or Ctrl+G closes the picker and leaves the line as it was. Set `[prompt]`
 `vi_mode = true` to enable vi insert and normal modes. Interactive history is stored under
-the wayu data directory in `history.jsonl`; a leading space omits a command
+the wayu data directory in `history.jsonl` once each command finishes, with its
+start time, duration and exit status; a leading space omits a command
 from history. History is recorded only in interactive sessions.
 
 ```sh

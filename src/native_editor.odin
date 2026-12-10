@@ -580,8 +580,12 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			native_edit_undo(&e)
 		case "\x12":
 			if !e.vi {
-				native_history_search(&e, h)
+				run := native_history_search(&e, h, s)
 				e.has_matches = false
+				if run {
+					// Submit the chosen line as if Enter were pressed on it.
+					e.pending_byte = '\r'
+				}
 			} else {
 				native_edit_redo(&e)
 			}
@@ -651,57 +655,6 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			} else if key[0] >= 0x20 && key[0] != 0x7f {
 				native_edit_replace(&e, e.cursor, e.cursor, key)
 			}
-		}
-	}
-}
-
-// Ctrl-R previews literal substring matches. Enter returns the selection to
-// the editable line so that accepting a search never executes a command.
-native_history_search :: proc(e: ^Native_Editor, h: ^Native_History) {
-	query_buf := strings.builder_make(context.allocator)
-	defer strings.builder_destroy(&query_buf)
-
-	frame: virtual.Arena
-	if virtual.arena_init_growing(&frame) != nil {
-		return
-	}
-	defer virtual.arena_destroy(&frame)
-
-	context.temp_allocator = virtual.arena_allocator(&frame)
-	index := h.offset
-	for {
-		virtual.arena_free_all(&frame)
-		query := strings.to_string(query_buf)
-		hit, start, _, ok := native_history_page(h, index, true, query)
-		index = start if ok else 0
-		preview := Native_Editor {
-			row = e.row,
-		}
-		preview.line = hit
-		preview.cursor = len(hit)
-		native_display(&preview, fmt.tprintf("(history %s) ", query), "")
-		e.row = preview.row
-		key := native_key(e)
-		switch key {
-		case "\r", "\n":
-			if hit != "" {
-				native_edit_replace(e, 0, len(e.line), hit)
-			}
-			return
-		case "", "\x1b", "\x03", "\x07":
-			return
-		case "\x12":
-			if index <= 0 {
-				index = h.offset
-			}
-		case "\x7f", "\x08":
-			resize(&query_buf.buf, native_back({query, len(query)}))
-			index = h.offset
-		case:
-			if key[0] >= 0x20 && key[0] != 0x7f {
-				strings.write_string(&query_buf, key)
-			}
-			index = h.offset
 		}
 	}
 }

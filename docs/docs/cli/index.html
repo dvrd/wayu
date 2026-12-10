@@ -1492,10 +1492,20 @@ shell history and configured Atuin history, with command names as a fallback. Ta
 loads command-specific argument and flag completions from Fish and from
 <code>&lt;data&gt;/completions/&lt;command&gt;.fish</code>. Simple aliases use the underlying
 command’s completions. Up/Down recall
-previous lines, and Ctrl+_ undoes an edit. Ctrl+R searches history by
-substring. Enter accepts the result for further editing. Set <code class="nw">[prompt]</code>
+previous lines, and Ctrl+_ undoes an edit. Ctrl+R opens a history picker
+below the prompt, starting from the current line as the query. It lists each
+distinct command once, newest next to the query line: Wayu&#39;s history, then the
+launching shell&#39;s saved history, then Atuin&#39;s newest 10,000 records when Atuin
+is configured. Each row shows how long the command took (red when it failed)
+and how long ago it ran, when the record says. Every space-separated word must match: commands that contain
+each word come first, then commands that contain its letters in order. A word
+with an uppercase letter matches case. Up/Down (or Ctrl+P/N, Ctrl+R/S) and
+PageUp/PageDown choose, Ctrl+U clears the query and Ctrl+W deletes its last
+word. Enter runs the choice; Tab puts it on the line for further editing. Esc,
+Ctrl+C or Ctrl+G closes the picker and leaves the line as it was. Set <code class="nw">[prompt]</code>
 <code class="nw">vi_mode = true</code> to enable vi insert and normal modes. Interactive history is stored under
-the wayu data directory in <code class="nw">history.jsonl</code>; a leading space omits a command
+the wayu data directory in <code class="nw">history.jsonl</code> once each command finishes, with its
+start time, duration and exit status; a leading space omits a command
 from history. History is recorded only in interactive sessions.</p>
 <div class="code"><pre><code class="language-sh">wayu -c &#39;printf &quot;%s\n&quot; one two | wc -l&#39;
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>

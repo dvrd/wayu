@@ -250,9 +250,13 @@ after loading Wayu-managed entries. For example, <code class="nw">export EDITOR=
 file sets the editor for commands launched from the native prompt. Managed
 functions run in child processes using the interpreter named by their file
 extension. Existing shell-specific startup files apply when using those shells.</p>
-<p>The native shell appends interactive commands to <code class="nw">history.jsonl</code> in
-<code class="nw">WAYU_DATA_DIR</code>. Each record is a JSON string, so multiline commands survive
-across sessions. Start a command with a space to omit it. Suggestions can also read your previous shell history and Atuin.</p>
+<p>The native shell appends each interactive command to <code class="nw">history.jsonl</code> in
+<code class="nw">WAYU_DATA_DIR</code> once it finishes, one JSON value per line, so multiline
+commands survive across sessions. A record is an object,
+<code>{&quot;cmd&quot;:&quot;…&quot;,&quot;time&quot;:&lt;Unix seconds at start&gt;,&quot;duration_ms&quot;:&lt;n&gt;,&quot;exit&quot;:&lt;status&gt;}</code>;
+older records are bare JSON strings (the command only), and both
+forms are read. Start a command with a space to omit it. Suggestions and the
+Ctrl+R history picker can also read your previous shell history and Atuin.</p>
 <h2 id="wayutoml">wayu.toml<a class="anchor" href="#wayutoml" aria-label="Link to this section">#</a></h2>
 <p><code class="nw">$WAYU_CONFIG_DIR/wayu.toml</code> is the file you edit for <code class="nw">[shell]</code>,
 <code class="nw">[settings]</code>, <code class="nw">[tools]</code> loaders and the native <code class="nw">[prompt]</code>. PATH entries,
