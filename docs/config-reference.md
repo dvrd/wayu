@@ -82,9 +82,13 @@ file sets the editor for commands launched from the native prompt. Managed
 functions run in child processes using the interpreter named by their file
 extension. Existing shell-specific startup files apply when using those shells.
 
-The native shell appends interactive commands to `history.jsonl` in
-`WAYU_DATA_DIR`. Each record is a JSON string, so multiline commands survive
-across sessions. Start a command with a space to omit it. Suggestions can also read your previous shell history and Atuin.
+The native shell appends each interactive command to `history.jsonl` in
+`WAYU_DATA_DIR` once it finishes, one JSON value per line, so multiline
+commands survive across sessions. A record is an object,
+`{"cmd":"…","time":<Unix seconds at start>,"duration_ms":<n>,"exit":<status>}`;
+older records are bare JSON strings (the command only), and both
+forms are read. Start a command with a space to omit it. Suggestions and the
+Ctrl+R history picker can also read your previous shell history and Atuin.
 
 ## wayu.toml
 

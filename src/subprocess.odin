@@ -445,8 +445,8 @@ command_result_destroy :: proc(r: ^Command_Result) {
 }
 
 // run_command_timeout runs a subprocess (no shell) with stdin on /dev/null,
-// capturing stdout and stderr (each capped at 64 KiB; the rest is drained
-// and dropped). Like capture_command the child gets GIT_TERMINAL_PROMPT=0
+// capturing stdout and stderr (each capped at max_capture bytes, 64 KiB by
+// default; the rest is drained and dropped). Like capture_command the child gets GIT_TERMINAL_PROMPT=0
 // and a new session (no controlling terminal), so neither git nor ssh can
 // prompt on — or read keys from — the user's terminal.
 //
@@ -471,6 +471,7 @@ run_command_timeout :: proc(
 	stdin_data := "",
 	cwd := "",
 	capture_output := true,
+	max_capture := 64 * 1024,
 ) -> (
 	result: Command_Result,
 ) {
@@ -619,7 +620,6 @@ run_command_timeout :: proc(
 	input := transmute([]byte)stdin_data
 	input_failed := false
 
-	MAX_CAPTURE :: 64 * 1024
 	out_sb := strings.builder_make()
 	err_sb := strings.builder_make()
 	defer strings.builder_destroy(&out_sb)
@@ -698,10 +698,10 @@ run_command_timeout :: proc(
 				continue
 			}
 			sb := &out_sb if i == 0 else &err_sb
-			if strings.builder_len(sb^) < MAX_CAPTURE {
+			if strings.builder_len(sb^) < max_capture {
 				strings.write_bytes(
 					sb,
-					buf[:min(int(got), MAX_CAPTURE - strings.builder_len(sb^))],
+					buf[:min(int(got), max_capture - strings.builder_len(sb^))],
 				)
 			}
 		}

@@ -158,7 +158,9 @@ described in [docs/config-reference.md](docs/config-reference.md).
 
 Run `wayu` from a terminal to open the Odin shell. Type part of a
 previous command, cycle matching suggestions with Ctrl+N or Ctrl+P, and
-press Right to accept. Ctrl+R searches the native history by substring.
+press Right to accept. Ctrl+R opens a history picker below the prompt:
+type to filter, ↑/↓ to choose, Enter to run the choice or Tab to edit it. It lists Wayu's
+history, your previous shell's history and Atuin's when Atuin is configured.
 History works without Atuin. Type `exit` to return to the launching shell.
 
 The beta reads your Wayu PATH entries, aliases, and plain constants. Put

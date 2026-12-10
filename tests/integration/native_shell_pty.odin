@@ -96,7 +96,7 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	send(t, master, "echo catX\x1bxA!\r")
 	expect_text(t, master, "\x1b[?2004lcat!\r\n")
 	expect_text(t, master, "wayu> ")
-	send(t, master, "\x12cat!\r-accepted\r")
+	send(t, master, "\x12cat!\t-accepted\r")
 	expect_text(t, master, "\x1b[?2004lcat!-accepted\r\n")
 	expect_text(t, master, "wayu> ")
 	send(t, master, "echo undoX\x1f\r")
@@ -671,7 +671,7 @@ native_history_paging :: proc(t: ^testing.T) {
 	send(t, fd, "\x1b[A\x1b[A\r")
 	expect_text(t, fd, "\x1b[?2004learlier than window\r\n")
 	expect_text(t, fd, "wayu> ")
-	send(t, fd, "\x12earlier\r again\r")
+	send(t, fd, "\x12earlier\t again\r")
 	expect_text(t, fd, "\x1b[?2004learlier than window again\r\n")
 }
 
@@ -711,14 +711,14 @@ native_history_sessions :: proc(t: ^testing.T) {
 	send(t, a, "\x1b[A\r")
 	expect_text(t, a, "\x1b[?2004lfrom-b\r\n")
 	expect_text(t, a, "wayu> ")
-	send(t, b, "\x12from-a\r\r")
+	send(t, b, "\x12from-a\r")
 	expect_text(t, b, "\x1b[?2004lfrom-a\r\n")
 	expect_text(t, b, "wayu> ")
 
 	history := fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)
 	testing.expect_value(
 		t,
-		read_fixture(t, history),
+		history_commands(t, history),
 		"\"echo from-a\"\n\"echo from-b\"\n\"echo from-b\"\n\"echo from-a\"\n",
 	)
 
@@ -735,7 +735,7 @@ native_history_sessions :: proc(t: ^testing.T) {
 	expect_text(t, b, "wayu> ")
 	records := make(map[string]int, context.temp_allocator)
 	lines := strings.split_lines(
-		strings.trim_right(read_fixture(t, history), "\n"),
+		strings.trim_right(history_commands(t, history), "\n"),
 		context.temp_allocator,
 	)
 	for line in lines {records[line] += 1}
@@ -757,15 +757,15 @@ native_history_sessions :: proc(t: ^testing.T) {
 	expect_text(t, b, "wayu> ")
 	testing.expect_value(
 		t,
-		read_fixture(t, history),
+		history_commands(t, history),
 		"\"echo rotated\"\n\"echo rotated\"\n\"echo after-rotation\"\n",
 	)
 }
 
-// The launching shell's history only feeds suggestions: Up and Ctrl+R never
-// recall it, and its file is neither rewritten nor copied into Wayu's history.
+// The launching shell's history feeds suggestions and Ctrl+R search: Up never
+// recalls it, and its file is neither rewritten nor copied into Wayu's history.
 @(test)
-native_foreign_history_is_suggestion_only :: proc(t: ^testing.T) {
+native_foreign_history_is_read_only :: proc(t: ^testing.T) {
 	cli := new_cli(t)
 	defer os.remove_all(cli.home)
 
@@ -788,14 +788,86 @@ native_foreign_history_is_suggestion_only :: proc(t: ^testing.T) {
 	send(t, fd, "\x15\x1b[Aecho recalled-nothing\r")
 	expect_text(t, fd, "\x1b[?2004lrecalled-nothing\r\n")
 	expect_text(t, fd, "wayu> ")
-	// Ctrl+R finds no native match; Enter leaves the line empty.
-	send(t, fd, "\x12launching\recho search-empty\r")
-	expect_text(t, fd, "\x1b[?2004lsearch-empty\r\n")
+	// Ctrl+R searches the launching shell's history too; Tab edits the match.
+	send(t, fd, "\x12launching\t-found\r")
+	expect_text(t, fd, "\x1b[?2004lfrom-launching-shell-found\r\n")
+	expect_text(t, fd, "wayu> ")
+	// No match lists nothing; Ctrl+G closes the picker without changing the line.
+	send(t, fd, "\x12zzz-none")
+	expect_text(t, fd, "No matching history")
+	send(t, fd, "\x07echo after-cancel\r")
+	expect_text(t, fd, "\x1b[?2004lafter-cancel\r\n")
 	expect_text(t, fd, "wayu> ")
 	testing.expect_value(t, read_fixture(t, launching), recorded)
 	testing.expect_value(
 		t,
-		read_fixture(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
-		"\"echo recalled-nothing\"\n\"echo search-empty\"\n",
+		history_commands(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
+		"\"echo recalled-nothing\"\n\"echo from-launching-shell-found\"\n\"echo after-cancel\"\n",
 	)
+}
+
+// Ctrl+R lists each command once with its duration and age when the record
+// has them; Enter runs the choice, and the record keeps its exit status.
+@(test)
+native_history_picker :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	// Only the fixture's history: no launching-shell file, no Atuin.
+	launching := fmt.tprintf("%s/empty_history", cli.home)
+	write_fixture(t, launching, "")
+	set_cli_env(&cli, "HISTFILE", launching)
+	set_cli_env(&cli, "ATUIN_SESSION", "")
+	cfg := fmt.tprintf("%s/.config/wayu", cli.home)
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	os.make_directory_all(cfg)
+	os.make_directory_all(data)
+	// Enter is also the suggestion accept key: running a choice must not
+	// accept the longer command history suggests for it.
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", cfg),
+		"[autosuggest]\naccept_keybind = \"ctrl+m\"\n",
+	)
+	history := fmt.tprintf("%s/history.jsonl", data)
+	write_fixture(
+		t,
+		history,
+		"\"sh -c 'echo ran; exit 3'; echo hijacked\"\n" +
+		"\"echo plain-record\"\n" +
+		"{\"cmd\":\"echo timed-record\",\"time\":1700000000,\"duration_ms\":2500,\"exit\":0}\n" +
+		"\"sh -c 'echo ran; exit 3'\"\n" +
+		"\"echo plain-record\"\n",
+	)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "\x12")
+	expect_text(t, fd, "4/4")
+	send(t, fd, "timed")
+	expect_text(t, fd, "2s")
+	expect_text(t, fd, "y ago")
+	send(t, fd, "\x07\x12exit 3\r")
+	expect_text(t, fd, "\x1b[?2004lran\r\n")
+	expect_text(t, fd, "wayu> ")
+	lines := strings.split_lines(
+		strings.trim_right(read_fixture(t, history), "\n"),
+		context.temp_allocator,
+	)
+	testing.expect_value(t, len(lines), 6)
+	if len(lines) == 6 {
+		testing.expectf(
+			t,
+			strings.has_prefix(lines[5], "{\"cmd\":\"sh -c 'echo ran; exit 3'\",\"time\":") &&
+			strings.has_suffix(lines[5], ",\"exit\":3}"),
+			"record %q",
+			lines[5],
+		)
+	}
 }
