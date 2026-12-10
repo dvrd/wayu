@@ -168,3 +168,31 @@ test_history_search_atuin_fields :: proc(t: ^testing.T) {
 	testing.expect_value(t, wayu.native_format_ago(14 * 86_400), "2w ago")
 	testing.expect_value(t, wayu.native_format_ago(-5), "0s ago")
 }
+
+@(test)
+test_history_search_atuin_records :: proc(t: ^testing.T) {
+	m :: "\x1eM~"
+	output :=
+		m +
+		"2023-11-14 22:13:20\x1f2s\x1f1\x1fold" +
+		m +
+		"\n" +
+		m +
+		"\x1f\x1f\x1fmulti\nline" +
+		m +
+		"\n" +
+		m +
+		"2023-11-14 22:13:21\x1f1s\x1f0\x1frm -rf build/cache"
+	items := wayu.native_parse_atuin_records(output, m, context.temp_allocator)
+	// The last record lost its closing marker (capture limit): it is dropped.
+	testing.expect_value(t, len(items), 2)
+	if len(items) == 2 {
+		testing.expect_value(t, items[0].cmd, "multi\nline")
+		testing.expect_value(t, items[0].time, 0)
+		testing.expect_value(t, items[0].exit, -1)
+		testing.expect_value(t, items[1].cmd, "old")
+		testing.expect_value(t, items[1].time, 1700000000)
+		testing.expect_value(t, items[1].duration_ms, 2000)
+		testing.expect_value(t, items[1].exit, 1)
+	}
+}

@@ -211,32 +211,42 @@ native_atuin_history :: proc(allocator: mem.Allocator) -> []Native_Search_Item {
 		return nil
 	}
 
-	output := r.stdout
-	results := make([dynamic]Native_Search_Item, allocator)
-	records := strings.split(output, fmt.tprintf("%s\n", marker), context.temp_allocator)
-	// Atuin prints the selected records oldest first.
-	#reverse for record in records {
-		if !strings.has_prefix(record, marker) {
-			continue
+	return native_parse_atuin_records(r.stdout, marker, allocator)
+}
+
+// Records of `atuin search --format MARKER<fields>MARKER`, newest first. Only
+// a record with both markers counts: output cut at the capture limit ends in
+// an incomplete record, which must never become a runnable command.
+native_parse_atuin_records :: proc(
+	output, marker: string,
+	allocator: mem.Allocator,
+) -> []Native_Search_Item {
+	bodies := make([dynamic]string, context.temp_allocator)
+	rest := output
+	for strings.has_prefix(rest, marker) {
+		end := strings.index(rest[len(marker):], marker)
+		if end < 0 {
+			break
 		}
 
-		fields := strings.split_n(
-			strings.trim_suffix(record[len(marker):], marker),
-			"\x1f",
-			4,
-			context.temp_allocator,
-		)
+		append(&bodies, rest[len(marker):len(marker) + end])
+		rest = strings.trim_prefix(rest[2 * len(marker) + end:], "\n")
+	}
+
+	results := make([dynamic]Native_Search_Item, allocator)
+	// Atuin prints the selected records oldest first.
+	#reverse for body in bodies {
+		fields := strings.split_n(body, "\x1f", 4, context.temp_allocator)
 		if len(fields) != 4 {
 			continue
 		}
 
 		item := Native_Search_Item {
 			cmd         = strings.clone(fields[3], allocator),
+			time        = native_parse_utc_time(fields[0]),
 			duration_ms = -1,
 			exit        = -1,
 		}
-		item.time = native_parse_utc_time(fields[0])
-
 		if ms, ok := native_parse_atuin_duration(fields[1]); ok {
 			item.duration_ms = ms
 		}
