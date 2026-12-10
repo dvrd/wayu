@@ -201,3 +201,41 @@ constants :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, len(seen) > 0)
 }
+
+// `const list --full` lists each environment variable once: Odin's
+// os.environ can return a variable twice (environ[0]), so a minimal
+// environment makes the first variable the one that repeats.
+@(test)
+constants_full_list_names_each_env_var_once :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	expect_exit(t, cli, 0, "init", "--shell", "zsh")
+	cli.env = []string {
+		fmt.tprintf("HOME=%s", cli.home),
+		fmt.tprintf("PATH=%s", os.get_env("PATH", context.temp_allocator)),
+		"WAYU_FIRST_VAR=x",
+		"NO_COLOR=1",
+	}
+	out, _, code := cli_streams(t, cli, "--json", "const", "list", "--full")
+	testing.expect_value(t, code, 0)
+
+	List :: struct {
+		constants: []struct {
+			constant: string,
+		},
+	}
+	list: List
+	testing.expect_value(
+		t,
+		json.unmarshal_string(out, &list, allocator = context.temp_allocator),
+		nil,
+	)
+	seen := make(map[string]int, context.temp_allocator)
+	for row in list.constants {seen[row.constant] += 1}
+
+	testing.expect(t, seen["WAYU_FIRST_VAR"] == 1)
+	for name, count in seen {
+		testing.expectf(t, count == 1, "%s listed %d times", name, count)
+	}
+}
