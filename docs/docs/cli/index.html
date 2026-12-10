@@ -124,7 +124,7 @@ wayu &lt;command&gt; [&lt;action&gt;] [arguments] [flags]
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <p>Every command, action word, command flag and <code class="nw">--json</code> support listed here
 comes from one table in the source, <code class="nw">WAYU_COMMAND_SPECS</code>
-(<code class="nw">src/wayu_completions.odin</code>), which also drives dispatch, <code class="nw">wayu help</code> and
+(<code class="nw">src/completions.odin</code>), which also drives dispatch, <code class="nw">wayu help</code> and
 wayu&#39;s own shell completions. <code class="nw">tests/unit/test_cli_doc.odin</code> fails when this
 file misses a command, alias, action or flag from that table, and
 <code>tests/integration/exit_codes.odin</code> runs the <a href="#exit-code-examples">exit code
