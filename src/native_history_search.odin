@@ -15,8 +15,11 @@ import "core:unicode/utf8"
 // query lines. A shorter terminal or history shrinks it.
 NATIVE_SEARCH_ROWS :: 12
 
-// The newest Atuin records the picker loads.
+// The newest Atuin records the picker loads, and how long it waits for them
+// before opening with local history only.
 NATIVE_SEARCH_ATUIN_LIMIT :: 10000
+NATIVE_SEARCH_ATUIN_TIMEOUT_MS :: 2000
+NATIVE_SEARCH_ATUIN_MAX_BYTES :: 16 * 1024 * 1024
 
 // A history command and what is known about its last run: `time` 0 and
 // `duration_ms` -1 when unknown, `exit` -1 when Atuin has no status.
@@ -159,34 +162,56 @@ native_atuin_history :: proc(allocator: mem.Allocator) -> []Native_Search_Item {
 		{marker, "{time}\x1f{duration}\x1f{exit}\x1f{command}", marker},
 		context.temp_allocator,
 	)
-	output := capture_command(
-		{
+	search := [?]string {
+		"atuin",
+		"search",
+		"--filter-mode",
+		"global",
+		"--limit",
+		limit,
+		"--timezone",
+		"utc",
+		"--format",
+		format,
+	}
+	// A stalled Atuin must not hold the prompt: past the deadline the picker
+	// opens with local history only.
+	r := run_command_timeout(
+		search[:],
+		NATIVE_SEARCH_ATUIN_TIMEOUT_MS,
+		max_capture = NATIVE_SEARCH_ATUIN_MAX_BYTES,
+	)
+	defer command_result_destroy(&r)
+
+	if !r.ok && !r.timed_out {
+		// Atuin before --timezone: commands only.
+		command_result_destroy(&r)
+		format = strings.concatenate(
+			{marker, "\x1f\x1f\x1f{command}", marker},
+			context.temp_allocator,
+		)
+		plain := [?]string {
 			"atuin",
 			"search",
 			"--filter-mode",
 			"global",
 			"--limit",
 			limit,
-			"--timezone",
-			"utc",
 			"--format",
 			format,
-		},
-	)
-	defer delete(output)
-
-	if output == "" {
-		// Atuin before --timezone: commands only.
-		delete(output)
-		format = strings.concatenate(
-			{marker, "\x1f\x1f\x1f{command}", marker},
-			context.temp_allocator,
-		)
-		output = capture_command(
-			{"atuin", "search", "--filter-mode", "global", "--limit", limit, "--format", format},
+		}
+		r = run_command_timeout(
+			plain[:],
+			NATIVE_SEARCH_ATUIN_TIMEOUT_MS,
+			max_capture = NATIVE_SEARCH_ATUIN_MAX_BYTES,
 		)
 	}
 
+	if !r.ok {
+		return nil
+	}
+
+	output := r.stdout
 	results := make([dynamic]Native_Search_Item, allocator)
 	records := strings.split(output, fmt.tprintf("%s\n", marker), context.temp_allocator)
 	// Atuin prints the selected records oldest first.
@@ -560,7 +585,8 @@ native_history_search :: proc(
 			width, height = int(size.ws_col), int(size.ws_row)
 		}
 
-		rows := clamp(min(NATIVE_SEARCH_ROWS, len(candidates)), 1, height - 3)
+		// At least one result row, so Enter never runs a choice it did not show.
+		rows := max(1, min(NATIVE_SEARCH_ROWS, len(candidates), height - 3))
 		columns := width >= 40
 		now := time.to_unix_seconds(time.now())
 		selected = clamp(selected, 0, max(0, len(results) - 1))
@@ -602,9 +628,15 @@ native_history_search :: proc(
 					"\x1b[4;36m" if color else "",
 				)
 			} else if r == rows - 1 && len(results) == 0 {
-				strings.write_string(
+				empty :: "No matching history"
+				strings.write_string(&b, "  ")
+				native_search_write_command(
 					&b,
-					"\x1b[2m  No matching history\x1b[0m" if color else "  No matching history",
+					empty,
+					make([]bool, len(empty), context.temp_allocator),
+					width - 3,
+					"\x1b[2m" if color else "",
+					"",
 				)
 			}
 
@@ -621,15 +653,31 @@ native_history_search :: proc(
 			status = fmt.tprintf("  %d/%d", len(results), len(candidates))
 		}
 
-		strings.write_string(&b, "\x1b[2m" if color else "")
-		strings.write_string(&b, status)
-		strings.write_string(&b, "\x1b[0m\r\n" if color else "\r\n")
+		native_search_write_command(
+			&b,
+			status,
+			make([]bool, len(status), context.temp_allocator),
+			width - 1,
+			"\x1b[2m" if color else "",
+			"",
+		)
+		strings.write_string(&b, "\r\n")
 		strings.write_string(&b, "\x1b[1;35m❯\x1b[0m " if color else "> ")
 		shown := strings.to_string(query_buf)
-		for visible_width(shown) > width - 3 {
-			_, n := utf8.decode_rune_in_string(shown)
-			shown = shown[max(n, 1):]
+		// The query's tail that fits, found in one pass from its end.
+		fits, cut := 0, len(shown)
+		for cut > 0 {
+			r, n := utf8.decode_last_rune_in_string(shown[:cut])
+			w := get_rune_width(r)
+			if fits + w > width - 3 {
+				break
+			}
+
+			fits += w
+			cut -= max(n, 1)
 		}
+
+		shown = shown[cut:]
 
 		native_search_write_command(
 			&b,

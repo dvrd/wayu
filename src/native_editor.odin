@@ -29,6 +29,8 @@ Native_Editor :: struct {
 	all_matches:                bool,
 	vi:                         bool,
 	pending_byte:               int,
+	// Set by the Ctrl-R picker: the next key is Enter, past every binding.
+	submit:                     bool,
 	highlight:                  Native_Highlight,
 	operator:                   string,
 	row:                        int,
@@ -432,14 +434,22 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			worker = native_prompt_worker_start(s, values)
 			start_worker = false
 		}
-		if e.pending_byte < 0 && native_prompt_wait(&worker, &values, &s.prompt_cache) {
+		if e.pending_byte < 0 &&
+		   !e.submit &&
+		   native_prompt_wait(&worker, &values, &s.prompt_cache) {
 			refresh_prompt = true
 			continue
 		}
-		key := native_key(&e)
-		if hint != "" && key in s.suggest.accept_keys {
-			native_edit_replace(&e, e.cursor, e.cursor, hint)
-			continue
+		key: string
+		if e.submit {
+			e.submit = false
+			key = "\r"
+		} else {
+			key = native_key(&e)
+			if hint != "" && key in s.suggest.accept_keys {
+				native_edit_replace(&e, e.cursor, e.cursor, hint)
+				continue
+			}
 		}
 
 		switch key {
@@ -582,10 +592,8 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			if !e.vi {
 				run := native_history_search(&e, h, s)
 				e.has_matches = false
-				if run {
-					// Submit the chosen line as if Enter were pressed on it.
-					e.pending_byte = '\r'
-				}
+				// Submit the chosen line as if Enter were pressed on it.
+				e.submit = run
 			} else {
 				native_edit_redo(&e)
 			}

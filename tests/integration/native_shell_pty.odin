@@ -813,14 +813,30 @@ native_history_picker :: proc(t: ^testing.T) {
 	cli := new_cli(t)
 	defer os.remove_all(cli.home)
 
+	// Only the fixture's history: no launching-shell file, no Atuin.
+	launching := fmt.tprintf("%s/empty_history", cli.home)
+	write_fixture(t, launching, "")
+	set_cli_env(&cli, "HISTFILE", launching)
+	set_cli_env(&cli, "ATUIN_SESSION", "")
+	cfg := fmt.tprintf("%s/.config/wayu", cli.home)
 	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	os.make_directory_all(cfg)
 	os.make_directory_all(data)
+	// Enter is also the suggestion accept key: running a choice must not
+	// accept the longer command history suggests for it.
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", cfg),
+		"[autosuggest]\naccept_keybind = \"ctrl+m\"\n",
+	)
 	history := fmt.tprintf("%s/history.jsonl", data)
 	write_fixture(
 		t,
 		history,
+		"\"sh -c 'echo ran; exit 3'; echo hijacked\"\n" +
 		"\"echo plain-record\"\n" +
 		"{\"cmd\":\"echo timed-record\",\"time\":1700000000,\"duration_ms\":2500,\"exit\":0}\n" +
+		"\"sh -c 'echo ran; exit 3'\"\n" +
 		"\"echo plain-record\"\n",
 	)
 	fd, pid := start_native_pty(t, cli)
@@ -833,28 +849,25 @@ native_history_picker :: proc(t: ^testing.T) {
 
 	expect_text(t, fd, "wayu> ")
 	send(t, fd, "\x12")
-	expect_text(t, fd, "2/2")
+	expect_text(t, fd, "4/4")
 	send(t, fd, "timed")
 	expect_text(t, fd, "2s")
 	expect_text(t, fd, "y ago")
-	send(t, fd, "\x07sh -c 'echo ran; exit 3'\r")
-	expect_text(t, fd, "\x1b[?2004lran\r\n")
-	expect_text(t, fd, "wayu> ")
-	send(t, fd, "\x12exit 3\r")
+	send(t, fd, "\x07\x12exit 3\r")
 	expect_text(t, fd, "\x1b[?2004lran\r\n")
 	expect_text(t, fd, "wayu> ")
 	lines := strings.split_lines(
 		strings.trim_right(read_fixture(t, history), "\n"),
 		context.temp_allocator,
 	)
-	testing.expect_value(t, len(lines), 5)
-	for line in lines[3:] {
+	testing.expect_value(t, len(lines), 6)
+	if len(lines) == 6 {
 		testing.expectf(
 			t,
-			strings.has_prefix(line, "{\"cmd\":\"sh -c 'echo ran; exit 3'\",\"time\":") &&
-			strings.has_suffix(line, ",\"exit\":3}"),
+			strings.has_prefix(lines[5], "{\"cmd\":\"sh -c 'echo ran; exit 3'\",\"time\":") &&
+			strings.has_suffix(lines[5], ",\"exit\":3}"),
 			"record %q",
-			line,
+			lines[5],
 		)
 	}
 }
