@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [13.0.0] - 2026-12-10
+
+### ⚠ Upgrade notes
+
+- **native**: Enter in the native shell's Ctrl+R search now runs the
+chosen command; press Tab to edit it instead. The search also lists the
+launching shell's history and Atuin's. history.jsonl gets object records
+written when a command finishes rather than when it starts; releases
+before this one skip those records, so downgrading hides commands
+recorded since.
+
+### Added
+
+- **native**: Atuin-style Ctrl+R history picker
+
+### Fixed
+
+- **native**: Address review on the Ctrl+R picker
+- **native**: Drop an Atuin record cut off by the capture limit
 ## [12.0.0] - 2026-12-09
 
 ### ⚠ Upgrade notes
@@ -1591,6 +1610,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[13.0.0]: https://github.com/dvrd/wayu/releases/tag/v13.0.0
 [12.0.0]: https://github.com/dvrd/wayu/releases/tag/v12.0.0
 [11.0.0]: https://github.com/dvrd/wayu/releases/tag/v11.0.0
 [10.0.0]: https://github.com/dvrd/wayu/releases/tag/v10.0.0
