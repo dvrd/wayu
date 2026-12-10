@@ -1,4 +1,4 @@
-// wayu_completions.odin - Auto-generate completions for wayu itself
+// completions.odin - Auto-generate completions for wayu itself
 //
 // This module generates zsh, bash and fish completion scripts for wayu,
 // enabling tab-completion for the CLI.

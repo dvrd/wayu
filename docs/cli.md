@@ -11,7 +11,7 @@ wayu <command> [<action>] [arguments] [flags]
 
 Every command, action word, command flag and `--json` support listed here
 comes from one table in the source, `WAYU_COMMAND_SPECS`
-(`src/wayu_completions.odin`), which also drives dispatch, `wayu help` and
+(`src/completions.odin`), which also drives dispatch, `wayu help` and
 wayu's own shell completions. `tests/unit/test_cli_doc.odin` fails when this
 file misses a command, alias, action or flag from that table, and
 `tests/integration/exit_codes.odin` runs the [exit code
