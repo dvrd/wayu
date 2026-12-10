@@ -211,12 +211,18 @@ constants_full_list_names_each_env_var_once :: proc(t: ^testing.T) {
 	defer os.remove_all(cli.home)
 
 	expect_exit(t, cli, 0, "init", "--shell", "zsh")
-	cli.env = []string {
-		fmt.tprintf("HOME=%s", cli.home),
-		fmt.tprintf("PATH=%s", os.get_env("PATH", context.temp_allocator)),
-		"WAYU_FIRST_VAR=x",
-		"NO_COLOR=1",
+	// A minimal environment, keeping the sanitizer settings CI's ASan job sets.
+	env := make([dynamic]string, context.temp_allocator)
+	for entry in cli.env {
+		key, _, _ := strings.partition(entry, "=")
+		switch key {
+		case "HOME", "PATH", "NO_COLOR", "ASAN_OPTIONS", "LSAN_OPTIONS", "UBSAN_OPTIONS":
+			append(&env, entry)
+		}
 	}
+
+	append(&env, "WAYU_FIRST_VAR=x")
+	cli.env = env[:]
 	out, _, code := cli_streams(t, cli, "--json", "const", "list", "--full")
 	testing.expect_value(t, code, 0)
 
