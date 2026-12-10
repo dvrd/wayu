@@ -154,6 +154,6 @@ both.
 - Keep a pull request to one change; say what changed for users and how you
   tested it (the template lists the checks).
 - New commands, actions and flags go in `WAYU_COMMAND_SPECS`
-  (`src/wayu_completions.odin`), which drives parsing and completions.
+  (`src/completions.odin`), which drives parsing and completions.
 - Use the `EXIT_*` constants from `src/interfaces.odin`; never a bare exit code.
 - Update `README.md` when a command or its output changes.
