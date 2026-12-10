@@ -61,14 +61,14 @@ native_retention_budgets :: proc(t: ^testing.T) {
 	send(t, fd, "\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\r")
 	expect_text(t, fd, fmt.tprintf("\x1b[?2004l%s\r\n", big))
 	expect_text(t, fd, "wayu> ")
-	send(t, fd, "\x12old-1\r\r")
+	send(t, fd, "\x12old-1\r")
 	expect_text(t, fd, "\x1b[?2004lold-1\r\n")
 	expect_text(t, fd, "wayu> ")
 
 	// The file keeps every record, in order, whatever the window dropped.
 	testing.expect_value(
 		t,
-		read_fixture(t, history),
+		history_commands(t, history),
 		fmt.tprintf(
 			"%s\"echo abcd\"\n\"echo one\"\n\"echo two\"\n\"echo three\"\n\"echo abcd\"\n\"echo %s\"\n\"echo old-1\"\n",
 			earlier,
@@ -115,7 +115,7 @@ native_retention_defaults :: proc(t: ^testing.T) {
 	strings.write_string(&expected, "\"echo n0\"\n")
 	testing.expect_value(
 		t,
-		read_fixture(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
+		history_commands(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
 		strings.to_string(expected),
 	)
 }

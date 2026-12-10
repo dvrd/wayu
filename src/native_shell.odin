@@ -8,6 +8,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
+import "core:time"
 
 native_interrupted: bool
 
@@ -1230,11 +1231,21 @@ run_native_shell :: proc(
 				break
 			}
 			if len(line) > 0 {
-				_ = native_history_sync(&history, line)
 				intrinsics.volatile_store(&native_interrupted, false)
 				// A change made while the prompt waited applies to this line.
 				native_reload_if_changed(&s)
+				started := time.now()
 				native_eval_at(&s, line, {"", 1})
+				// Recorded once it has run, so the record carries its outcome.
+				_ = native_history_sync(
+					&history,
+					line,
+					{
+						time = time.to_unix_seconds(started),
+						duration_ms = i64(time.duration_milliseconds(time.since(started))),
+						exit = s.status,
+					},
+				)
 			}
 			free_all(context.temp_allocator)
 			continue

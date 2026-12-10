@@ -6,6 +6,26 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- Ctrl+R in the native shell opens a history picker below the prompt instead
+  of the one-line `(history QUERY)` search. It lists matching commands (each
+  once, newest next to the query) with each one's duration (red when it
+  failed) and age, takes the current line as the starting query, matches
+  every word as a substring first and then fuzzily (letters in order), and
+  also searches the launching shell's saved history and Atuin's when Atuin is
+  configured. Repeated Ctrl+R moves to the next older match, as before.
+- **Enter in the Ctrl+R picker now runs the chosen command.** It used to put
+  it on the line for editing; press Tab for that now. Esc, Ctrl+C and Ctrl+G
+  still leave the line unchanged.
+- The native shell writes a command to `history.jsonl` when it finishes
+  rather than when it starts, as an object with its start time, duration and
+  exit status (`{"cmd":…,"time":…,"duration_ms":…,"exit":…}`). Existing
+  records (bare JSON strings) are kept and read as before; nothing is
+  migrated. A command still running is not yet in other sessions' history,
+  and a release before this one skips the new records (it reads only the
+  string form), so downgrading hides commands recorded since.
+
 ## 12.0.0
 
 - The developer component modes are gone: `wayu -c=<component>`,

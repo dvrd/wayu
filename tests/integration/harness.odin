@@ -107,6 +107,20 @@ read_fixture :: proc(t: ^testing.T, path: string) -> string {
 	return string(bytes)
 }
 
+// The commands of a native history file, one JSON string per line, whatever
+// each record's form: the shell writes the time and outcome it cannot fix.
+history_commands :: proc(t: ^testing.T, path: string) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	text := read_fixture(t, path)
+	for line in strings.split_lines_iterator(&text) {
+		entry, ok := wayu.native_history_decode(transmute([]u8)line, context.temp_allocator)
+		testing.expectf(t, ok, "%s: unreadable record %q", path, line)
+		fmt.sbprintf(&b, "%q\n", entry.cmd)
+	}
+
+	return strings.to_string(b)
+}
+
 checked_cli :: proc(t: ^testing.T, cli: CLI, args: ..string) -> string {
 	out, code := run_cli(t, cli, ..args)
 	testing.expectf(t, code == 0, "%v: exit %d: %s", args, code, out)
