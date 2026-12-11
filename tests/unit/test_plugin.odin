@@ -1998,3 +1998,42 @@ test_no_conflicts_when_no_overlap :: proc(t: ^testing.T) {
 		"plugin-c should have no conflicting plugins",
 	)
 }
+
+@(test)
+test_match_simple_glob :: proc(t: ^testing.T) {
+	Case :: struct {
+		name:    string,
+		pattern: string,
+		want:    bool,
+	}
+
+	cases := []Case {
+		{"a.zsh", "*", true},
+		{"a.zsh", "*.zsh", true},
+		{"a.bash", "*.zsh", false},
+		{"x1.zsh", "x?.zsh", true},
+		{"x12.zsh", "x?.zsh", false},
+		{"my-foo.zsh", "*foo*", true},
+		{"bar.zsh", "*foo*", false},
+		{"aba", "ab*ba", false},
+		{"abba", "ab*ba", true},
+		{"abXba", "ab*ba", true},
+		{"a.plugin.zsh", "*.plugin.zsh", true},
+		{"exact.zsh", "exact.zsh", true},
+		{"", "*", true},
+		{"", "?", false},
+	}
+
+	for c in cases {
+		got := wayu.match_simple_glob(c.name, c.pattern)
+		testing.expectf(
+			t,
+			got == c.want,
+			"match_simple_glob(%q, %q) = %v, want %v",
+			c.name,
+			c.pattern,
+			got,
+			c.want,
+		)
+	}
+}

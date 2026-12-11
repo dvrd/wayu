@@ -6,6 +6,15 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **`wayu plugin add --use` patterns now match as documented.** `?` matches
+  exactly one character and a pattern may contain several `*`. Before, `?`
+  was compared literally, a pattern with two or more `*` only matched its
+  exact name, and `ab*ba` also matched `aba`. A pattern that silently
+  matched nothing before may now select files, so check `--use` patterns
+  on plugins you have added.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead
