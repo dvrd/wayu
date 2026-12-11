@@ -620,13 +620,13 @@ native_syntax_highlight :: proc(t: ^testing.T) {
 			for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
 		}
 		expect_text(t, fd, "wayu> ")
-		line := `cd --opt | printf "猫$HOME" 2> file # comment`
+		line := `cd --opt | ls "猫$HOME" 2> file # comment`
 		send(t, fd, fmt.tprintf("\x1b[200~%s\x1b[201~", line))
 		if mode != "enabled" {
 			expect_text(t, fd, fmt.tprintf("wayu> %s\x1b[0m", line))
 			continue
 		}
-		expect_text(t, fd, "\x1b[38;5;244;4mcd\x1b[0m --opt | \x1b[32mprintf\x1b[0m ")
+		expect_text(t, fd, "\x1b[38;5;244;4mcd\x1b[0m --opt | \x1b[32mls\x1b[0m ")
 		expect_text(t, fd, "\x1b[33m\"猫\x1b[0m\x1b[36m$HOME\x1b[0m\x1b[33m\"\x1b[0m ")
 		expect_text(t, fd, "\x1b[33m2>\x1b[0m file \x1b[30;1m# comment\x1b[0m")
 		send(t, fd, "\x15wayu_missing_cmd")

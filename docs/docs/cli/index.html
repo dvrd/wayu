@@ -1387,6 +1387,16 @@ Plain <code class="nw">read</code> handles backslash escapes and backslash-newli
 end of file it assigns any remaining text and returns status 1.</p>
 <p><code class="nw">umask</code> prints the current file creation mask in octal. <code class="nw">umask 077</code> sets it
 for subsequent file creations and child processes.</p>
+<p><code class="nw">echo</code>, <code class="nw">printf</code>, <code class="nw">true</code>, <code class="nw">false</code>, <code class="nw">pwd</code>, <code class="nw">test</code> and <code class="nw">[</code> are builtins, so
+they don&#39;t start a process. They behave like bash&#39;s: <code class="nw">echo</code> takes <code class="nw">-n</code>, <code class="nw">-e</code>
+(expand backslash escapes) and <code class="nw">-E</code>; <code class="nw">printf</code> reuses its format while
+arguments remain and implements <code class="nw">%s</code>, <code class="nw">%b</code>, <code class="nw">%c</code>, <code class="nw">%d</code>, <code class="nw">%i</code>, <code class="nw">%o</code>, <code class="nw">%u</code>,
+<code class="nw">%x</code> and <code class="nw">%X</code> with flags, width and precision; <code class="nw">test</code> and <code class="nw">[</code> take the POSIX
+file, string and integer operators plus <code class="nw">==</code>, <code class="nw">&lt;</code>, <code class="nw">&gt;</code>, <code class="nw">-nt</code>, <code class="nw">-ot</code> and
+<code class="nw">-ef</code>, and exit 2 on a malformed expression. A <code class="nw">printf</code> format with another
+conversion (such as <code class="nw">%f</code>) and a <code class="nw">test</code> operator not listed run the system&#39;s
+<code class="nw">printf</code> or <code class="nw">test</code> instead. A managed function with one of these names takes
+precedence.</p>
 <p>Arithmetic expansion evaluates signed 64-bit decimal integers. For example,
 <code class="nw">n=4; echo &quot;$((n * (2 + 3)))&quot;</code> prints <code class="nw">20</code>. Expressions support parentheses,
 unary signs, and <code class="nw">+</code>, <code class="nw">-</code>, <code class="nw">*</code>, <code class="nw">/</code>, and <code class="nw">%</code>. Division truncates toward zero.

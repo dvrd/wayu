@@ -1,5 +1,6 @@
 package wayu
 
+import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -229,6 +230,11 @@ native_command_names :: proc(s: ^Native_Session, choices: ^map[string]bool, pref
 			choices^[name] = true
 		}
 	}
+	for name in NATIVE_UTILITY_BUILTINS {
+		if strings.has_prefix(name, prefix) {
+			choices^[name] = true
+		}
+	}
 	for name in s.definitions {
 		if strings.has_prefix(name, prefix) {
 			choices^[name] = true
@@ -250,7 +256,75 @@ native_command_names :: proc(s: ^Native_Session, choices: ^map[string]bool, pref
 		":",
 		context.temp_allocator,
 	) {
-		native_complete_dir(choices, "." if dir == "" else dir, "", prefix, true, false)
+		native_complete_path_dir(choices, "." if dir == "" else dir, prefix)
+	}
+}
+
+// The names in a PATH directory, kept for the session and listed again only
+// when the directory itself changes (a file added, removed or renamed).
+// Suggestions look up command names on every keystroke that history can't
+// complete; listing every PATH directory each time cost about 8 ms with
+// 1,300 executables. Whether a name is executable is still checked on each
+// lookup, for the few names that match, so a chmod applies at once.
+Native_Path_Dir :: struct {
+	dev, ino, mtime_sec, mtime_nsec: i64,
+	names:                           [dynamic]string,
+}
+
+@(private = "file")
+native_path_dirs: map[string]Native_Path_Dir
+
+native_path_dir_names :: proc(dir: string) -> []string {
+	cdir := strings.clone_to_cstring(dir, context.temp_allocator)
+	st: posix.stat_t
+	if posix.stat(cdir, &st) != .OK {
+		return nil
+	}
+	key := [4]i64{i64(st.st_dev), i64(st.st_ino), i64(st.st_mtim.tv_sec), i64(st.st_mtim.tv_nsec)}
+	cached, found := native_path_dirs[dir]
+	if found && ([4]i64{cached.dev, cached.ino, cached.mtime_sec, cached.mtime_nsec} == key) {
+		return cached.names[:]
+	}
+
+	heap := runtime.heap_allocator()
+	if native_path_dirs == nil {
+		native_path_dirs = make(map[string]Native_Path_Dir, allocator = heap)
+	}
+	entry := Native_Path_Dir{key[0], key[1], key[2], key[3], make([dynamic]string, heap)}
+	if handle := posix.opendir(cdir); handle != nil {
+		for d := posix.readdir(handle); d != nil; d = posix.readdir(handle) {
+			name := string(cstring(&d.d_name[0]))
+			// Only entries that can be commands: a directory never is.
+			if name == "" || name[0] == '.' || d.d_type == .DIR {
+				continue
+			}
+			append(&entry.names, strings.clone(name, heap))
+		}
+		posix.closedir(handle)
+	}
+	if found {
+		for name in cached.names {delete(name, heap)}
+		delete(cached.names)
+		native_path_dirs[dir] = entry
+	} else {
+		native_path_dirs[strings.clone(dir, heap)] = entry
+	}
+	return entry.names[:]
+}
+
+native_complete_path_dir :: proc(choices: ^map[string]bool, dir, prefix: string) {
+	for name in native_path_dir_names(dir) {
+		if !strings.has_prefix(name, prefix) || name in choices^ {
+			continue
+		}
+		path := strings.clone_to_cstring(fmt.tprintf("%s/%s", dir, name), context.temp_allocator)
+		st: posix.stat_t
+		if posix.stat(path, &st) != .OK ||
+		   posix.S_ISDIR(st.st_mode) ||
+		   posix.access(path, {.X_OK}) != .OK {
+			continue
+		}
+		choices^[strings.clone(name, context.temp_allocator)] = true
 	}
 }
 

@@ -175,6 +175,7 @@ needs a deprecation warning for at least one minor release first.
 | `src/tui_io.odin` | Terminal I/O for `warp edit`: raw mode, input, screen buffer, events, colors; `wayu_exit` |
 | `src/native_shell.odin` | The native shell: `Native_Session`, `run_native_shell` (the default entry point), parsing into pipelines, expansion, builtins, redirection, pipeline execution, `native_eval` |
 | `src/native_language.odin` | Shell language: `Native_Parser` (keywords, lists, `if` bodies) and the node runner (`native_run_list`, `native_run_node`) |
+| `src/native_builtins.odin` | Utility builtins run in the shell: `echo`, `printf`, `true`, `false`, `pwd`, `test`/`[` (bash behavior; unsupported printf conversions and test operators run the external utility) |
 | `src/native_bindings.odin` | Variable bindings: `native_value`, `native_assign`, `native_bind` / `native_restore` (saved bindings) |
 | `src/native_arithmetic.odin` | Arithmetic expression evaluator (`native_arithmetic`) |
 | `src/native_defer.odin` | Deferred commands (`native_register_defer`, `native_run_deferred`) |

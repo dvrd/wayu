@@ -575,9 +575,13 @@ native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 		return true
 	}
 
-	// `reload` came after managed functions could use the name: one keeps it.
-	if name == "reload" && name in s.functions {
+	// `reload` and the utility builtins came after managed functions could use
+	// the name: one keeps it.
+	if (name == "reload" || native_is_utility_builtin(name)) && name in s.functions {
 		return false
+	}
+	if native_is_utility_builtin(name) {
+		return true
 	}
 
 	for builtin in NATIVE_BUILTINS {
@@ -630,6 +634,9 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		s.positional = previous
 		s.returning = false
 		return s.status
+	}
+	if native_is_utility_builtin(args[0]) {
+		return native_utility_builtin(args)
 	}
 	switch args[0] {
 	case "defer":
