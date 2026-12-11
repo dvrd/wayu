@@ -1394,9 +1394,15 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 
 	line := strings.builder_make(context.temp_allocator)
 	escaped := false
+	// A seekable input (a regular file) is read a block at a time and the
+	// offset moved back to just after the line, as bash does: one system
+	// call per byte made a read loop over a file 3 times slower than bash's.
+	// A pipe or terminal is read a byte at a time, so nothing past the line
+	// is taken from the next reader.
+	seekable := posix.lseek(0, 0, .CUR) >= 0
+	buf: [4096]u8
 	for {
-		ch: u8
-		n := posix.read(0, &ch, 1)
+		n := posix.read(0, &buf[0], len(buf) if seekable else 1)
 		if n < 0 {
 			if posix.errno() == .EINTR {
 				if intrinsics.volatile_load(&native_interrupted) {
@@ -1410,21 +1416,31 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 			return 1
 		}
 
-		if n == 0 || (ch == '\n' && !escaped) {
+		if n == 0 {
 			native_assign(s, args[len(args) - 1], strings.to_string(line))
-			return 1 if n == 0 else 0
+			return 1
 		}
 
-		if !raw && !escaped && ch == '\\' {
-			escaped = true
-			continue
-		}
+		for ch, i in buf[:n] {
+			if ch == '\n' && !escaped {
+				if i + 1 < n {
+					posix.lseek(0, posix.off_t(i + 1 - n), .CUR)
+				}
+				native_assign(s, args[len(args) - 1], strings.to_string(line))
+				return 0
+			}
 
-		if ch != '\n' && ch != 0 {
-			strings.write_byte(&line, ch)
-		}
+			if !raw && !escaped && ch == '\\' {
+				escaped = true
+				continue
+			}
 
-		escaped = false
+			if ch != '\n' && ch != 0 {
+				strings.write_byte(&line, ch)
+			}
+
+			escaped = false
+		}
 	}
 }
 
