@@ -6,6 +6,26 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **`echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are native
+  shell builtins.** They used to start the system's programs (`/bin/echo`,
+  `/usr/bin/test`, ...); a loop that called them ran about 50 times slower
+  than bash. They now behave like bash's builtins, which differs from the
+  macOS programs in a few places: `echo -e` and `echo -E` are options (macOS
+  `/bin/echo` printed them), `echo -e` expands backslash escapes, `type echo`
+  reports a shell builtin, and `[ ... ]` without the closing `]` and other
+  malformed `test` expressions report the error and exit 2. `printf` formats
+  with floating-point or other conversions the builtin doesn't implement,
+  and unknown `test` operators, still run the system's program. A managed
+  function named after one of them still takes precedence. zsh, bash and
+  fish are unchanged.
+- Suggestions at the native prompt no longer list every directory on `PATH`
+  for each keystroke that history can't complete: the names are kept per
+  directory and listed again when the directory changes. With about 1,300
+  programs on PATH, typing a command and Enter took about 13 ms; it now takes
+  under 1 ms.
+
 ## 14.0.0
 
 - **A bracketed paste in the native shell keeps its line breaks.** Terminals

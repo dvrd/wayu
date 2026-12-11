@@ -41,6 +41,11 @@ Native_Config_State :: struct {
 	// Alias maps replaced while a command line was running; its parsed
 	// tokens may still point into them.
 	retired:     [dynamic]map[string][dynamic]ShellStatement,
+	// Open descriptors for the stamp's files and the directories holding
+	// them, and their fstat fingerprint: the quick check before each line.
+	quick_fds:   [dynamic]posix.FD,
+	quick_stamp: u64,
+	quick_ready: bool,
 }
 
 // Load the config at startup. Unlike the other commands, a malformed
@@ -156,9 +161,71 @@ native_config_stamp :: proc(s: ^Native_Session) -> u64 {
 // changed the config since the last load.
 native_reload_if_changed :: proc(s: ^Native_Session) {
 	native_free_retired(s)
+	// Quick check first: fstat on descriptors kept open needs no path lookup,
+	// which was most of the cost of stat-ing each file by path (35 us of the
+	// 200 us from Enter to the next prompt). wayu replaces entries.json, which
+	// changes its directory; an edit in place changes the file; a removed
+	// directory loses its last link. Anything else would also have to change
+	// one of these to change the stamp below.
+	if s.config.quick_ready && native_config_quick_stamp(s) == s.config.quick_stamp {
+		return
+	}
+	native_config_quick_open(s)
+	s.config.quick_stamp = native_config_quick_stamp(s)
+	s.config.quick_ready = true
 	if native_config_stamp(s) != s.config.stamp {
 		_ = native_reload(s)
+		// The reload may change the source directories to watch.
+		s.config.quick_ready = false
 	}
+}
+
+// Open the stamp's paths and the directories holding wayu's files, closing
+// the previous set. A path that doesn't exist yet appears in its directory.
+native_config_quick_open :: proc(s: ^Native_Session) {
+	for fd in s.config.quick_fds {posix.close(fd)}
+	clear(&s.config.quick_fds)
+	paths := [dynamic]string{}
+	defer delete(paths)
+	append(
+		&paths,
+		entries_file_path(),
+		fmt.tprintf("%s/%s", wayu.config, ALIAS_SOURCES_FILE),
+		fmt.tprintf("%s/functions", wayu.data),
+		scripts_bin_dir(),
+		wayu.data,
+		wayu.config,
+	)
+	append(&paths, ..s.config.source_dirs[:])
+	for path in paths {
+		fd := posix.open(
+			strings.clone_to_cstring(path, context.temp_allocator),
+			{.CLOEXEC, .NONBLOCK},
+		)
+		if fd >= 0 {
+			append(&s.config.quick_fds, fd)
+		}
+	}
+}
+
+native_config_quick_stamp :: proc(s: ^Native_Session) -> u64 {
+	h := u64(0xcbf29ce484222325)
+	for fd in s.config.quick_fds {
+		st: posix.stat_t
+		values: [6]i64 = -1
+		if posix.fstat(fd, &st) == .OK {
+			values = {
+				i64(st.st_ino),
+				i64(st.st_nlink),
+				i64(st.st_size),
+				i64(st.st_mtim.tv_sec),
+				i64(st.st_mtim.tv_nsec),
+				i64(st.st_ctim.tv_nsec),
+			}
+		}
+		h = hash.fnv64a(mem.slice_to_bytes(values[:]), h)
+	}
+	return h
 }
 
 native_free_retired :: proc(s: ^Native_Session) {

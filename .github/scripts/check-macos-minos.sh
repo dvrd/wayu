@@ -7,6 +7,11 @@
 # LC_VERSION_MIN_MACOSX version on old toolchains) with `otool -l`. Without
 # an explicit -minimum-os-version Odin stamps the build host's macOS, so a
 # release built on a new runner would not start on older Macs.
+#
+# Also fails when the binary links a library other than libSystem: core:crypto
+# pulls in Foundation.framework through core:sys/info, and loading it (with
+# the Objective-C runtime) added about 3.5 ms to every start. ./build_it
+# passes -dead_strip_dylibs so the unused framework is dropped.
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
@@ -40,3 +45,12 @@ if [ "$MINOS" != "$FLOOR" ] && [ "$HIGHEST" = "$MINOS" ]; then
   exit 1
 fi
 echo "$BINARY: minos $MINOS (floor $FLOOR)"
+
+EXTRA=$(otool -L "$BINARY" | tail -n +2 | awk '{print $1}' | grep -v '^/usr/lib/libSystem\.B\.dylib$' || true)
+if [ -n "$EXTRA" ]; then
+  echo "error: $BINARY links libraries besides libSystem, which slow every start:" >&2
+  echo "$EXTRA" >&2
+  echo "Build with -extra-linker-flags:-Wl,-dead_strip_dylibs (./build_it build does)." >&2
+  exit 1
+fi
+echo "$BINARY: links only libSystem"

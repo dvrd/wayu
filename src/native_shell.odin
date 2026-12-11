@@ -26,6 +26,9 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	prompt_gap:                                                bool,
+	editor_draw:                                               virtual.Arena,
+	editor_draw_ready:                                         bool,
 	undo_bytes, capture_bytes, history_bytes, history_entries: int,
 	capture_group:                                             posix.pid_t,
 	capture_notice:                                            posix.FD,
@@ -76,6 +79,12 @@ Native_Session :: struct {
 	pipeline_child:                                            bool,
 	failure_sigpipe:                                           bool,
 }
+
+// Set when the shell starts a process (a command, a pipeline stage, a
+// command substitution); the check for config changes after a line runs only
+// then.
+native_spawned: bool
+
 Native_Redirect :: struct {
 	target: posix.FD,
 	op:     string,
@@ -575,9 +584,13 @@ native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 		return true
 	}
 
-	// `reload` came after managed functions could use the name: one keeps it.
-	if name == "reload" && name in s.functions {
+	// `reload` and the utility builtins came after managed functions could use
+	// the name: one keeps it.
+	if (name == "reload" || native_is_utility_builtin(name)) && name in s.functions {
 		return false
+	}
+	if native_is_utility_builtin(name) {
+		return true
 	}
 
 	for builtin in NATIVE_BUILTINS {
@@ -630,6 +643,9 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		s.positional = previous
 		s.returning = false
 		return s.status
+	}
+	if native_is_utility_builtin(args[0]) {
+		return native_utility_builtin(args)
 	}
 	switch args[0] {
 	case "defer":
@@ -934,6 +950,7 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			failed = true
 			break
 		}
+		native_spawned = true
 		pid := posix.fork()
 		if pid == 0 {
 			posix.signal(.SIGINT, auto_cast posix.SIG_DFL)
@@ -979,8 +996,11 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 				s.last_background_pid = 0
 				s.terminal = false
 				s.pipeline_child = true
+				native_pipeline_child_process = true
 				rc := native_builtin(s, args[:])
-				if s.failure_sigpipe && rc == 128 + int(posix.Signal.SIGPIPE) {
+				fallback_sigpipe := native_external_sigpipe && native_is_utility_builtin(args[0])
+				if (s.failure_sigpipe || fallback_sigpipe) &&
+				   rc == 128 + int(posix.Signal.SIGPIPE) {
 					// Preserve a producer's real signal through a native function stage.
 					posix.kill(posix.getpid(), .SIGPIPE)
 				}
@@ -1276,11 +1296,18 @@ run_native_shell :: proc(
 	stdin_line := 1
 	for first_prompt := true; !s.exiting && (interactive || !s.unhandled); first_prompt = false {
 		s.unhandled = false
-		native_reload_if_changed(&s)
+		// Only a process the line started can have changed the config files:
+		// after a line of builtins the check before the next line suffices.
+		if first_prompt || native_spawned || !s.terminal {
+			native_reload_if_changed(&s)
+		}
+		native_spawned = false
 		native_jobs_reap(&s)
-		if interactive && !first_prompt {
+		// The editor writes the blank line with the prompt, in one write.
+		if interactive && !first_prompt && !s.terminal {
 			fmt.eprintln()
 		}
+		s.prompt_gap = !first_prompt
 
 		if s.terminal {
 			if s.jump_hook == "prompt" {
@@ -1289,7 +1316,11 @@ run_native_shell :: proc(
 				}
 			}
 
-			_ = native_history_sync(&history)
+			// A queued command is written, with whatever other sessions
+			// appended, once the prompt is up; otherwise read their records now.
+			if history.pending == nil {
+				_ = native_history_sync(&history)
+			}
 			line, ok := native_edit_line(&s, &history)
 			if !ok {
 				break
@@ -1300,8 +1331,9 @@ run_native_shell :: proc(
 				native_reload_if_changed(&s)
 				started := time.now()
 				native_eval_at(&s, line, {"", 1})
-				// Recorded once it has run, so the record carries its outcome.
-				_ = native_history_sync(
+				// Recorded once it has run, so the record carries its outcome,
+				// and written after the next prompt is drawn.
+				native_history_defer(
 					&history,
 					"" if native_history_is_sensitive(line) else line,
 					{
@@ -1350,6 +1382,7 @@ run_native_shell :: proc(
 			break
 		}
 	}
+	native_history_flush(&history)
 	native_atuin_cache_destroy(&s.atuin_cache)
 	native_run_deferred(&s, 0)
 	wayu_exit(s.status)
@@ -1364,9 +1397,15 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 
 	line := strings.builder_make(context.temp_allocator)
 	escaped := false
+	// A seekable input (a regular file) is read a block at a time and the
+	// offset moved back to just after the line, as bash does: one system
+	// call per byte made a read loop over a file 3 times slower than bash's.
+	// A pipe or terminal is read a byte at a time, so nothing past the line
+	// is taken from the next reader.
+	seekable := posix.lseek(0, 0, .CUR) >= 0
+	buf: [4096]u8
 	for {
-		ch: u8
-		n := posix.read(0, &ch, 1)
+		n := posix.read(0, &buf[0], len(buf) if seekable else 1)
 		if n < 0 {
 			if posix.errno() == .EINTR {
 				if intrinsics.volatile_load(&native_interrupted) {
@@ -1380,21 +1419,31 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 			return 1
 		}
 
-		if n == 0 || (ch == '\n' && !escaped) {
+		if n == 0 {
 			native_assign(s, args[len(args) - 1], strings.to_string(line))
-			return 1 if n == 0 else 0
+			return 1
 		}
 
-		if !raw && !escaped && ch == '\\' {
-			escaped = true
-			continue
-		}
+		for ch, i in buf[:n] {
+			if ch == '\n' && !escaped {
+				if i + 1 < n {
+					posix.lseek(0, posix.off_t(i + 1 - n), .CUR)
+				}
+				native_assign(s, args[len(args) - 1], strings.to_string(line))
+				return 0
+			}
 
-		if ch != '\n' && ch != 0 {
-			strings.write_byte(&line, ch)
-		}
+			if !raw && !escaped && ch == '\\' {
+				escaped = true
+				continue
+			}
 
-		escaped = false
+			if ch != '\n' && ch != 0 {
+				strings.write_byte(&line, ch)
+			}
+
+			escaped = false
+		}
 	}
 }
 

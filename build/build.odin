@@ -204,8 +204,13 @@ require_pinned_git_cliff :: proc() {
 // released binary against this file (.github/scripts/check-macos-minos.sh).
 MACOS_MIN_VERSION_FILE :: ".github/macos-minimum-version"
 
-// Extra compiler flags: -minimum-os-version when the binary is for macOS
-// (the host's OS, or `target` when cross-compiling).
+// Extra compiler flags when the binary is for macOS (the host's OS, or
+// `target` when cross-compiling): -minimum-os-version, and -dead_strip_dylibs.
+// core:crypto imports core:sys/info, which links Foundation.framework to read
+// the OS version; wayu never asks for it, but loading Foundation and the
+// Objective-C runtime at every launch cost about 3.5 ms (8.3 ms to start
+// `wayu -v` instead of 4.9 ms) and 3 MiB. The linker drops a library none of
+// whose symbols are used.
 platform_flags :: proc(target := "") -> []string {
 	for_macos := strings.has_prefix(target, "darwin_") if len(target) > 0 else ODIN_OS == .Darwin
 	if !for_macos {
@@ -217,8 +222,9 @@ platform_flags :: proc(target := "") -> []string {
 		bld.log_error("Cannot read the macOS minimum version from %s", MACOS_MIN_VERSION_FILE)
 		os.exit(1)
 	}
-	flags := make([]string, 1, context.temp_allocator)
+	flags := make([]string, 2, context.temp_allocator)
 	flags[0] = fmt.tprintf("-minimum-os-version:%s", version)
+	flags[1] = "-extra-linker-flags:-Wl,-dead_strip_dylibs"
 	return flags
 }
 

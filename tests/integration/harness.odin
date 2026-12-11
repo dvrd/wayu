@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 CLI :: struct {
 	binary: string,
@@ -113,7 +114,26 @@ read_fixture :: proc(t: ^testing.T, path: string) -> string {
 
 // The commands of a native history file, one JSON string per line, whatever
 // each record's form: the shell writes the time and outcome it cannot fix.
+// The commands recorded in a history file. The native shell writes a command's
+// record right after it draws the next prompt, so a test that has just seen
+// the prompt can be ahead of the write: wait until the file holds whole
+// records and has stopped changing (at most 3 s).
 history_commands :: proc(t: ^testing.T, path: string) -> string {
+	last := i64(-1)
+	for _ in 0 ..< 60 {
+		size := i64(-1)
+		if info, err := os.stat(path, context.temp_allocator); err == nil {
+			size = info.size
+		}
+		if size == last && size > 0 {
+			data, err := os.read_entire_file_from_path(path, context.temp_allocator)
+			if err == nil && strings.has_suffix(string(data), "\n") {
+				break
+			}
+		}
+		last = size
+		time.sleep(50 * time.Millisecond)
+	}
 	b := strings.builder_make(context.temp_allocator)
 	text := read_fixture(t, path)
 	for line in strings.split_lines_iterator(&text) {
