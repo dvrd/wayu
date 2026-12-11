@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [15.0.0] - 2026-12-11
+
+### ⚠ Upgrade notes
+
+- **native**: In the native shell, echo, printf, true, false, pwd, test
+and [ are builtins that behave like bash's: echo -e and -E are options (macOS
+/bin/echo printed them), echo -e expands backslash escapes, `type echo`
+reports a shell builtin, and a malformed test expression reports the error
+and exits 2. zsh, bash and fish are unchanged.
+
+### Changed
+
+- **native**: Run echo, printf, test and friends as builtins; cache PATH names for suggestions
+- **build**: Stop loading Foundation.framework at every start on macOS
+- **native**: Take the history write and config checks off the path from Enter to the prompt
+- **native**: Check PATH directories for suggestions once per prompt
+- **native**: Read a seekable input a block at a time in the read builtin
+
+### Fixed
+
+- **native**: Keep the shell alive on a broken pipe in echo and printf
 ## [14.0.0] - 2026-12-11
 
 ### ⚠ Upgrade notes
@@ -1661,6 +1682,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[15.0.0]: https://github.com/dvrd/wayu/releases/tag/v15.0.0
 [14.0.0]: https://github.com/dvrd/wayu/releases/tag/v14.0.0
 [13.0.0]: https://github.com/dvrd/wayu/releases/tag/v13.0.0
 [12.0.0]: https://github.com/dvrd/wayu/releases/tag/v12.0.0
