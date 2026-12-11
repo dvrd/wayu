@@ -511,7 +511,7 @@ add-zsh-hook precmd _wayu_update_git_info</pre></div>
   "date": "2026-12-11",
   "wayu": "v14.0.0",
   "rowLabel": "Shell",
-  "commit": "8c474ac86ae0ac18a2c3714ac161846bfea64531",
+  "commit": "4d9d1391596dffe3ba8746b5257c3d58060fd871",
   "method": "A Python harness drives each shell in a PTY, answering its terminal queries like a terminal would. Shells run interleaved in a fresh HOME each; the first round is discarded; median of 32 rounds.",
   "caveat": "Wall-clock times on one machine: compare rows within a report, not across machines.",
   "reproduce": "tests/benchmark/shells.py --wayu bin/wayu",
@@ -777,42 +777,42 @@ add-zsh-hook precmd _wayu_update_git_info</pre></div>
   ],
   "results": {
     "p0": {
-      "first_prompt:wayu": 5.49,
-      "command:wayu": 0.63,
-      "keystroke:wayu": 0.1,
-      "script:wayu": 2.96,
-      "exit:wayu": 0.75,
+      "first_prompt:wayu": 6.08,
+      "command:wayu": 0.2,
+      "keystroke:wayu": 0.12,
+      "script:wayu": 3.29,
+      "exit:wayu": 0.74,
       "rss:wayu": 3.6,
-      "first_prompt:zsh": 17.84,
+      "first_prompt:zsh": 19.55,
       "command:zsh": 0.21,
-      "keystroke:zsh": 0.1,
-      "script:zsh": 4.16,
-      "exit:zsh": 1.68,
+      "keystroke:zsh": 0.12,
+      "script:zsh": 4.72,
+      "exit:zsh": 1.75,
       "rss:zsh": 3.4,
-      "first_prompt:zsh-plugins": 51.06,
-      "command:zsh-plugins": 11.97,
-      "keystroke:zsh-plugins": 1.92,
-      "script:zsh-plugins": 4.13,
-      "exit:zsh-plugins": 4.66,
+      "first_prompt:zsh-plugins": 57.44,
+      "command:zsh-plugins": 13.61,
+      "keystroke:zsh-plugins": 2.18,
+      "script:zsh-plugins": 4.63,
+      "exit:zsh-plugins": 5.17,
       "rss:zsh-plugins": 5.5,
-      "first_prompt:bash": 6.69,
+      "first_prompt:bash": 7.29,
       "command:bash": 0.18,
       "keystroke:bash": 0.08,
-      "script:bash": 4.09,
-      "exit:bash": 1.17,
+      "script:bash": 4.44,
+      "exit:bash": 1.02,
       "rss:bash": 2.7,
-      "first_prompt:fish": 53.68,
-      "command:fish": 19.26,
-      "keystroke:fish": 0.16,
-      "script:fish": 42.92,
-      "exit:fish": 1.96,
+      "first_prompt:fish": 59.26,
+      "command:fish": 21.27,
+      "keystroke:fish": 0.18,
+      "script:fish": 47.22,
+      "exit:fish": 2.06,
       "rss:fish": 31.2,
-      "first_prompt:nu": 17.24,
-      "command:nu": 1.06,
-      "keystroke:nu": 0.21,
-      "script:nu": 13.59,
-      "exit:nu": 1.44,
-      "rss:nu": 25.6
+      "first_prompt:nu": 18.97,
+      "command:nu": 1.16,
+      "keystroke:nu": 0.22,
+      "script:nu": 14.9,
+      "exit:nu": 1.59,
+      "rss:nu": 25.5
     }
   },
   "versions": {
@@ -1179,7 +1179,7 @@ not set
           <details class="accordion-item">
             <summary><span>Is it fast?</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="accordion-content">
-              <p>In <a href="#benchmarks">the benchmarks</a> the native shell draws its first prompt and runs a one-line script faster than bash, zsh, fish and nushell. Typing a command and running it takes well under a millisecond: a little more than in a bare zsh or bash, which show no suggestions or highlighting. In zsh, bash and fish, wayu precomputes your setup into one file and caches tool <code>init</code> output, and CI fails any change that adds more than a fixed budget to their startup. <code>wayu build profile</code> times your own setup.</p>
+              <p>In <a href="#benchmarks">the benchmarks</a> the native shell draws its first prompt and runs a one-line script faster than bash, zsh, fish and nushell. Typing a command and running it takes about as long as in a bare bash or zsh, with suggestions and highlighting on. In zsh, bash and fish, wayu precomputes your setup into one file and caches tool <code>init</code> output, and CI fails any change that adds more than a fixed budget to their startup. <code>wayu build profile</code> times your own setup.</p>
             </div>
           </details>
           <details class="accordion-item">
