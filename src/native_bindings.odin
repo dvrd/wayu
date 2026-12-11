@@ -193,6 +193,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 		s.last_background_pid = 0
 		s.terminal = false
 		s.pipeline_child = true
+		native_pipeline_child_process = true
 		mark := len(s.deferred)
 		native_eval_at(s, source, s.location)
 		native_run_deferred(s, mark)

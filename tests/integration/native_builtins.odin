@@ -79,6 +79,32 @@ native_utility_builtins :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(err, "invalid number"))
 	_ = status
 
+	// A closed reader is a write error in the shell process, not a signal
+	// that ends it, so || and defer still run.
+	sh_cli := cli
+	sh_cli.binary = "/bin/sh"
+	_, broken, _ := cli_streams(
+		t,
+		sh_cli,
+		"-c",
+		`"$1" -c 'defer echo cleanup >&2; sleep 0.2; echo x || echo "recovered $?" >&2' | true`,
+		"sh",
+		cli.binary,
+	)
+	testing.expectf(
+		t,
+		strings.contains(broken, "write error") &&
+		strings.contains(broken, "recovered 1") &&
+		strings.contains(broken, "cleanup"),
+		"broken pipe: %q",
+		broken,
+	)
+
+	// A huge field goes to the printf program instead of being built in memory.
+	out, _, status = cli_streams(t, cli, "-c", `printf '[%*s]' 100000 x`)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, len(out), 100002)
+
 	// They are builtins, and a managed function with the same name wins.
 	testing.expect_value(t, checked_cli(t, cli, "-c", `type echo`), "echo is a shell builtin\n")
 	dir := fmt.tprintf("%s/.local/share/wayu/functions", cli.home)

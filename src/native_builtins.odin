@@ -1,5 +1,6 @@
 package wayu
 
+import "base:intrinsics"
 import "core:c"
 import "core:fmt"
 import "core:os"
@@ -45,13 +46,32 @@ native_utility_builtin :: proc(args: []string) -> int {
 	return 127
 }
 
-// Write all of data to standard output.
+// True in a process forked to run one pipeline stage or a command
+// substitution: there a builtin dies of SIGPIPE like the program it stands for.
+native_pipeline_child_process: bool
+
+// Write all of data to standard output. In the shell process itself a
+// closed reader is a write error (status 1), not SIGPIPE: the signal would end
+// the session before `||`, `if` or `defer` could handle the failure. Ctrl-C
+// ends a write that a full pipe holds up, with status 130.
 native_write_stdout :: proc(name: string, data: string) -> int {
+	ignore := !native_pipeline_child_process
+	previous: proc "c" (_: posix.Signal)
+	if ignore {
+		previous = posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)
+	}
+	defer if ignore {
+		posix.signal(.SIGPIPE, previous)
+	}
+
 	rest := transmute([]u8)data
 	for len(rest) > 0 {
 		n := posix.write(posix.STDOUT_FILENO, raw_data(rest), uint(len(rest)))
 		if n < 0 {
 			if posix.errno() == .EINTR {
+				if intrinsics.volatile_load(&native_interrupted) {
+					return 130
+				}
 				continue
 			}
 			fmt.eprintfln("%s: write error: %s", name, posix.strerror(posix.errno()))
@@ -68,14 +88,16 @@ native_run_external :: proc(args: []string) -> int {
 	for arg in args {append(&argv, strings.clone_to_cstring(arg, context.temp_allocator))}
 	append(&argv, nil)
 	native_spawned = true
+	native_external_sigpipe = false
 	pid := posix.fork()
 	if pid == 0 {
 		posix.signal(.SIGINT, auto_cast posix.SIG_DFL)
 		posix.signal(.SIGQUIT, auto_cast posix.SIG_DFL)
 		posix.signal(.SIGPIPE, auto_cast posix.SIG_DFL)
 		posix.execvp(argv[0], raw_data(argv[:]))
-		fmt.eprintfln("wayu: cannot find the command %s", args[0])
-		posix._exit(127)
+		err := posix.errno()
+		fmt.eprintfln("wayu: cannot run %s: %s", args[0], posix.strerror(err))
+		posix._exit(127 if err == .ENOENT else 126)
 	}
 	if pid < 0 {
 		fmt.eprintfln("%s: %s", args[0], posix.strerror(posix.errno()))
@@ -91,10 +113,16 @@ native_run_external :: proc(args: []string) -> int {
 		return int(posix.WEXITSTATUS(status))
 	}
 	if posix.WIFSIGNALED(status) {
+		// A pipeline stage passes the signal on (native_pipeline), so a
+		// reader that closed early doesn't fail the pipeline.
+		native_external_sigpipe = posix.WTERMSIG(status) == .SIGPIPE
 		return 128 + int(posix.WTERMSIG(status))
 	}
 	return 1
 }
+
+// Set when the last program native_run_external ran died of SIGPIPE.
+native_external_sigpipe: bool
 
 // ── echo ─────────────────────────────────────────────────────────────────
 
@@ -369,6 +397,21 @@ native_printf :: proc(args: []string) -> int {
 			}
 			spec.conv = format[i]
 
+			// A width or precision taken from an argument (*) can be huge: write
+			// what is formatted so far and let the printf program do this field.
+			if spec.width > NATIVE_PRINTF_MAX_FIELD || spec.precision > NATIVE_PRINTF_MAX_FIELD {
+				if out := native_write_stdout("printf", strings.to_string(b)); out != 0 {
+					return out
+				}
+				strings.builder_reset(&b)
+				arg, _ := take(operands, &next)
+				field := native_printf_spec_format(spec)
+				if out := native_run_external({"printf", field, arg}); out != 0 {
+					rc = max(rc, out)
+				}
+				continue
+			}
+
 			switch spec.conv {
 			case '%':
 				strings.write_byte(&b, '%')
@@ -412,6 +455,35 @@ native_printf :: proc(args: []string) -> int {
 	return max(rc, native_write_stdout("printf", strings.to_string(b)))
 }
 
+// One conversion as a printf format, for the printf program.
+native_printf_spec_format :: proc(spec: Native_Printf_Spec) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_byte(&b, '%')
+	if spec.minus {
+		strings.write_byte(&b, '-')
+	}
+	if spec.plus {
+		strings.write_byte(&b, '+')
+	}
+	if spec.space {
+		strings.write_byte(&b, ' ')
+	}
+	if spec.hash {
+		strings.write_byte(&b, '#')
+	}
+	if spec.zero {
+		strings.write_byte(&b, '0')
+	}
+	if spec.width > 0 {
+		fmt.sbprintf(&b, "%d", spec.width)
+	}
+	if spec.precision >= 0 {
+		fmt.sbprintf(&b, ".%d", spec.precision)
+	}
+	strings.write_byte(&b, spec.conv)
+	return strings.to_string(b)
+}
+
 // Every conversion in the format is one the builtin implements.
 native_printf_supported :: proc(format: string) -> bool {
 	for i := 0; i < len(format); i += 1 {
@@ -423,7 +495,14 @@ native_printf_supported :: proc(format: string) -> bool {
 			continue
 		}
 		i += 1
+		number := 0
 		for i < len(format) && strings.index_byte("-+ #0123456789.*hlLjzt", format[i]) >= 0 {
+			number =
+				number * 10 + int(format[i] - '0') if format[i] >= '0' && format[i] <= '9' else 0
+			// A huge field would be built in memory before it is written.
+			if number > NATIVE_PRINTF_MAX_FIELD {
+				return false
+			}
 			i += 1
 		}
 		if i < len(format) && strings.index_byte("%sbcdiouxX", format[i]) < 0 {
@@ -432,6 +511,10 @@ native_printf_supported :: proc(format: string) -> bool {
 	}
 	return true
 }
+
+// Widths and precisions up to this are formatted by the builtin; a larger
+// one runs the printf program, which streams the field.
+NATIVE_PRINTF_MAX_FIELD :: 65536
 
 // A printf numeric operand: decimal, 0x hex, 0 octal, or 'c / "c for the
 // character's code. An empty operand is 0. ok is false for trailing junk.

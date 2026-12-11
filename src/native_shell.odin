@@ -996,8 +996,11 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 				s.last_background_pid = 0
 				s.terminal = false
 				s.pipeline_child = true
+				native_pipeline_child_process = true
 				rc := native_builtin(s, args[:])
-				if s.failure_sigpipe && rc == 128 + int(posix.Signal.SIGPIPE) {
+				fallback_sigpipe := native_external_sigpipe && native_is_utility_builtin(args[0])
+				if (s.failure_sigpipe || fallback_sigpipe) &&
+				   rc == 128 + int(posix.Signal.SIGPIPE) {
 					// Preserve a producer's real signal through a native function stage.
 					posix.kill(posix.getpid(), .SIGPIPE)
 				}
