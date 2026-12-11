@@ -310,6 +310,9 @@ test_native_history_is_sensitive :: proc(t: ^testing.T) {
 	} {
 		{"wayu const add K v --secret", true},
 		{"wayu const add K v --run-only", true},
+		{"wayu env add K v --secret", true},
+		{"wayu constants add K v --run-only", true},
+		{"wayu env add K v", false},
 		{"/usr/local/bin/wayu const add K v --secret", true},
 		{"echo hi; wayu const add K v --secret", true},
 		{"wayu const add K v", false},

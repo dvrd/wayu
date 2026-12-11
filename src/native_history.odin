@@ -605,13 +605,30 @@ native_history_command_is_sensitive :: proc(tokens: []ShellToken) -> bool {
 
 	has_const, has_flag := false, false
 	for token in tokens[1:] {
-		switch token.word.text {
-		case "const":
-			has_const = true
-		case "--secret", "--run-only":
+		text := token.word.text
+		if text == "--secret" || text == "--run-only" {
 			has_flag = true
+		} else if native_history_is_constants_name(text) {
+			has_const = true
 		}
 	}
 
 	return has_const && has_flag
+}
+
+// Every name of the constants command in WAYU_COMMAND_SPECS (const, constants, env).
+@(private = "file")
+native_history_is_constants_name :: proc(word: string) -> bool {
+	for spec in WAYU_COMMAND_SPECS {
+		if spec.command != .CONSTANTS {
+			continue
+		}
+		for name in spec.names {
+			if name == word {
+				return true
+			}
+		}
+	}
+
+	return false
 }
