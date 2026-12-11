@@ -6,6 +6,14 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- `cd` no longer waits for the config lock to record a directory visit for
+  `z` / `warp`. It used to hang in every open shell while another wayu
+  command held that lock (`plugin update`, `build`). A visit is now skipped,
+  not waited for, when another wayu process is updating
+  `directories.json`.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead
