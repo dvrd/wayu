@@ -379,6 +379,7 @@ create_backup_cli :: proc(file_path: string) -> bool {
 
 // Forget which files were backed up in this process (tests that simulate
 // several separate CLI invocations in one process).
+@(require) // used only by the unit tests
 backup_run_reset :: proc() {
 	for f in _backed_up_this_run {delete(f, runtime.heap_allocator())}
 	clear(&_backed_up_this_run)
@@ -893,6 +894,7 @@ backup_table_add :: proc(table: ^Table, file_name: string, backups: []BackupInfo
 }
 
 // Helper functions for file path manipulation
+@(require) // used only by the unit tests
 get_directory_path :: proc(file_path: string) -> string {
 	last_slash := strings.last_index(file_path, "/")
 	if last_slash == -1 {

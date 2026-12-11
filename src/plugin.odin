@@ -573,6 +573,7 @@ popular_plugin_find :: proc(key: string) -> (PluginInfo, bool) {
 }
 
 // Parse shell compatibility from string
+@(require) // used only by the unit tests
 parse_shell_compat :: proc(shell_str: string) -> ShellCompat {
 	shell_lower := strings.to_lower(shell_str)
 	defer delete(shell_lower)
