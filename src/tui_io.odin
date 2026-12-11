@@ -229,6 +229,7 @@ tui_enable_raw_mode :: proc() -> bool {
 	tui_saved_termios = saved
 	tui_raw_termios = raw
 	intrinsics.volatile_store(&tui_termios_saved, true)
+	terminal_raw_enter(posix.FD(STDIN_FILENO), saved)
 	if !tui_atexit_registered {
 		// Belt and braces for exits that bypass wayu_exit (libc exit from C
 		// code): libc runs atexit handlers. Odin's os.exit runs them only on
@@ -245,6 +246,7 @@ tui_disable_raw_mode :: proc() {
 	if !intrinsics.volatile_load(&tui_termios_saved) do return
 	posix.tcsetattr(posix.FD(STDIN_FILENO), .TCSANOW, &tui_saved_termios)
 	intrinsics.volatile_store(&tui_termios_saved, false)
+	terminal_raw_leave()
 }
 
 // Mark the alternate screen active/inactive so the emergency path knows
@@ -256,11 +258,14 @@ tui_set_screen_active :: proc(active: bool) {
 // Async-signal-safe restore: only tcsetattr, write, dup2, lseek, read and
 // close. Safe to call from a signal handler, an assertion-failure proc, an
 // atexit handler, or normal cleanup. Replays captured stderr afterwards.
+// Also restores whichever other raw mode is registered (terminal.odin: the
+// CLI picker, hidden input, the native line editor).
 tui_emergency_restore :: proc "contextless" () {
 	if intrinsics.volatile_load(&tui_termios_saved) {
 		posix.tcsetattr(posix.FD(STDIN_FILENO), .TCSANOW, &tui_saved_termios)
 		intrinsics.volatile_store(&tui_termios_saved, false)
 	}
+	terminal_raw_restore()
 	if intrinsics.volatile_load(&tui_screen_active) {
 		write_all_fd(posix.FD(STDOUT_FILENO), TUI_RESTORE_SEQ)
 		intrinsics.volatile_store(&tui_screen_active, false)
@@ -268,12 +273,13 @@ tui_emergency_restore :: proc "contextless" () {
 	tui_stderr_capture_end(replay = true)
 }
 
-// Exit the process, restoring the terminal first when the TUI owns it (a
-// no-op otherwise). The only os.exit call in wayu: os.exit skips deferred
-// cleanup, and on Linux the Odin runtime exits with a raw exit_group that
-// runs no atexit handlers (OKAMI-251, OKAMI-367), so any exit reachable from
-// the TUI must come through here. Never call it in a forked child (it would
-// reset the parent's terminal): children use posix._exit.
+// Exit the process, restoring the terminal first when the TUI or another
+// registered raw mode owns it (a no-op otherwise). The only os.exit call in
+// wayu: os.exit skips deferred cleanup, and on Linux the Odin runtime exits
+// with a raw exit_group that runs no atexit handlers (OKAMI-251, OKAMI-367),
+// so any exit reachable from the TUI must come through here. Never call it in
+// a forked child (it would reset the parent's terminal): children use
+// posix._exit.
 wayu_exit :: proc "contextless" (code: int) -> ! {
 	tui_emergency_restore()
 	os.exit(code)

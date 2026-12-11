@@ -69,6 +69,8 @@ terminal_restore_signal_handler :: proc "c" (sig: libc.int) {
 		posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
 		raw_mode_active = false
 	}
+	// The outermost registered modes, when this raw mode is nested.
+	terminal_raw_restore()
 	if no_echo_active {
 		// No cursor/alt-screen state to undo for a hidden prompt.
 		libc.signal(sig, cast(proc "c" (_: libc.int))libc.SIG_DFL)
@@ -97,6 +99,7 @@ enable_raw_mode :: proc(input_fd, output_fd: posix.FD) -> bool {
 		return false
 	}
 	raw_mode_active = true
+	terminal_raw_enter(raw_input_fd, saved_termios, raw_output_fd, "\x1b[?25h")
 
 	for sig, i in RAW_RESTORE_SIGNALS {
 		prev_signal_handlers[i] = libc.signal(sig, terminal_restore_signal_handler)
@@ -124,6 +127,7 @@ disable_raw_mode :: proc() {
 	}
 	posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
 	raw_mode_active = false
+	terminal_raw_leave()
 
 	// Put back whatever handlers were installed before raw mode.
 	for sig, i in RAW_RESTORE_SIGNALS {
@@ -170,6 +174,7 @@ no_echo_mode_enable :: proc() -> bool {
 	no_echo_termios.c_lflag -= {.ECHO}
 	no_echo_active = true
 	raw_mode_active = true
+	terminal_raw_enter(raw_input_fd, saved_termios)
 	for sig, i in RAW_RESTORE_SIGNALS {
 		prev_signal_handlers[i] = libc.signal(sig, terminal_restore_signal_handler)
 	}

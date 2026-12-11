@@ -355,6 +355,8 @@ native_saved_modes: posix.termios
 native_editor_signal :: proc "c" (sig: posix.Signal) {
 	posix.tcsetattr(0, .TCSANOW, &native_saved_modes)
 	write_all_fd(2, "\x1b[?2004l")
+	// The outermost registered modes, when the editor's raw mode is nested.
+	terminal_raw_restore()
 	posix.signal(sig, auto_cast posix.SIG_DFL)
 	posix.raise(sig)
 }
@@ -382,10 +384,12 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 	if posix.tcsetattr(0, .TCSANOW, &raw) != .OK {
 		return "", false
 	}
+	terminal_raw_enter(0, s.modes, 2, "\x1b[?2004l")
 	fmt.eprint("\x1b[?2004h")
 	defer {
 		fmt.eprint("\x1b[?2004l")
 		posix.tcsetattr(0, .TCSANOW, &s.modes)
+		terminal_raw_leave()
 	}
 	e := Native_Editor {
 		pending_byte = -1,
