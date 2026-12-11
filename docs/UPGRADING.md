@@ -30,6 +30,12 @@ The native shell language now matches POSIX shells in five places:
   instead of 0. An `if` without a branch to run still leaves status 0.
 - `:` is a builtin that does nothing and succeeds; it used to exit 127.
 - `.` is a builtin that does the same as `source`.
+- **`wayu plugin add --use` patterns now match as documented.** `?` matches
+  exactly one character and a pattern may contain several `*`. Before, `?`
+  was compared literally, a pattern with two or more `*` only matched its
+  exact name, and `ab*ba` also matched `aba`. A pattern that silently
+  matched nothing before may now select files, so check `--use` patterns
+  on plugins you have added.
 
 ## 13.0.0
 
