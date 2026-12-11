@@ -133,6 +133,18 @@ nothing in such a project.
 installed Go, never a toolchain downloaded for <code class="nw">go.mod</code>&#39;s <code class="nw">toolchain</code>
 line. Control characters in a tool&#39;s version output are dropped.
 </li>
+<li>The prompt does less work on every Enter. zsh and fish stop the previous
+background job before starting a new one, so pressing Enter repeatedly in
+a large repository no longer stacks <code class="nw">git status</code> runs. <code class="nw">{localip}</code> is
+looked up again after 60 seconds (zsh, native shell) or on <code class="nw">cd</code> and every
+20 prompts (fish), not before every prompt; the native shell also gives
+the lookup 300 ms, and a failed lookup keeps the previous address. In zsh
+and the native shell a project&#39;s tool version is probed once per
+directory and language and reused until <code class="nw">PATH</code> changes (the native shell
+also drops it when you leave the directory), so a toolchain switched
+without changing <code class="nw">PATH</code> shows in a new shell (zsh) or after leaving the
+directory (native shell).
+</li>
 </ul>
 <h2 id="1300">13.0.0<a class="anchor" href="#1300" aria-label="Link to this section">#</a></h2>
 <ul>

@@ -451,6 +451,64 @@ rprompt_format = "[changes={git_pending}](yellow)"
 	}
 }
 
+// Each Enter does bounded work: the {localip} lookup and the version probe
+// run once, not before every prompt.
+@(test)
+native_prompt_cached_probes :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	project := fmt.tprintf("%s/project", cli.home)
+	bin := fmt.tprintf("%s/bin", cli.home)
+	for dir in ([]string{config, project, bin}) {
+		testing.expect_value(t, os.make_directory_all(dir), nil)
+	}
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", config),
+		`[prompt]
+enabled = true
+format = "{dir} {language_context} {localip}\n{character} "
+[prompt.contexts.rust]
+format = "rust $version"
+detect = ["Cargo.toml"]
+[prompt.interactive]
+rprompt_format = "[changes={git_pending}](yellow)"
+`,
+	)
+	write_fixture(t, fmt.tprintf("%s/config.wayu", config), `cd "$HOME/project"`)
+	write_fixture(t, fmt.tprintf("%s/Cargo.toml", project), "[package]\nname = \"x\"\n")
+	ipconfig := fmt.tprintf("%s/ipconfig", bin)
+	rustc := fmt.tprintf("%s/rustc", bin)
+	write_fixture(t, ipconfig, "#!/bin/sh\necho x >> \"$HOME/ipcalls\"\necho 10.1.2.3\n")
+	write_fixture(t, rustc, "#!/bin/sh\necho x >> \"$HOME/rustcalls\"\necho 'rustc 9.9.9'\n")
+	for tool in ([]string{ipconfig, rustc}) {
+		testing.expect_value(t, os.chmod(tool, {.Read_User, .Write_User, .Execute_User}), nil)
+	}
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", bin))
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		rc: c.int
+		for posix.waitpid(pid, &rc, {}) < 0 && posix.errno() == .EINTR {}
+	}
+	expect_text(t, fd, "rust 9.9.9 10.1.2.3")
+	for _ in 0 ..< 4 {
+		send(t, fd, "true\r")
+		expect_text(t, fd, "\x1b[?2004l")
+		expect_text(t, fd, "rust 9.9.9 10.1.2.3")
+	}
+	for name in ([]string{"ipcalls", "rustcalls"}) {
+		data, err := os.read_entire_file_from_path(
+			fmt.tprintf("%s/%s", cli.home, name),
+			context.temp_allocator,
+		)
+		testing.expect_value(t, err, nil)
+		testing.expect_value(t, strings.count(string(data), "x\n"), 1)
+	}
+}
+
 @(test)
 native_syntax_highlight :: proc(t: ^testing.T) {
 	for mode in ([]string{"enabled", "disabled", "plain"}) {

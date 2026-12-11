@@ -18,6 +18,17 @@ releases, so they are listed here too.
   `go version` runs with `GOTOOLCHAIN=local`: the version shown is the
   installed Go, never a toolchain downloaded for `go.mod`'s `toolchain`
   line. Control characters in a tool's version output are dropped.
+- The prompt does less work on every Enter. zsh and fish stop the previous
+  background job before starting a new one, so pressing Enter repeatedly in
+  a large repository no longer stacks `git status` runs. `{localip}` is
+  looked up again after 60 seconds (zsh, native shell) or on `cd` and every
+  20 prompts (fish), not before every prompt; the native shell also gives
+  the lookup 300 ms, and a failed lookup keeps the previous address. In zsh
+  and the native shell a project's tool version is probed once per
+  directory and language and reused until `PATH` changes (the native shell
+  also drops it when you leave the directory), so a toolchain switched
+  without changing `PATH` shows in a new shell (zsh) or after leaving the
+  directory (native shell).
 
 ## 13.0.0
 

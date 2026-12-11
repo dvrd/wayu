@@ -62,6 +62,7 @@ class GeneratedShellTest
       test_prompt_git_branch_without_git
       test_prompt_values_are_not_prompt_escapes
       test_prompt_version_probe_trust
+      test_prompt_per_prompt_cost
       test_login_reorder_restored_at_first_prompt
       test_login_c_reorder_restored
       test_prompt_survives_later_ps1_reset
@@ -1005,6 +1006,63 @@ class GeneratedShellTest
       results << "#{name}: ran=#{ran} out=#{out.inspect} err=#{err.strip[0, 200]}" unless ok
     end
     check('version probe', results.empty?, results.join("\n  "))
+  end
+
+  # The prompt does bounded work per Enter: one async worker at a time, a
+  # {localip} lookup at most every 60 s, a version probe once per project
+  # directory (zsh).
+  def test_prompt_per_prompt_cost
+    print "Test: native prompt: one worker, cached {localip} and version probes (zsh)... "
+    home = "#{@tmp_home}/prompt_cost"
+    FileUtils.rm_rf(home)
+    FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin", "#{home}/repo", "#{home}/proj", "#{home}/other"])
+    real_git = ENV['PATH'].split(':').map { |d| "#{d}/git" }.find { |f| File.executable?(f) }
+    env = clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin:/usr/sbin:/sbin", 'GIT_CONFIG_NOSYSTEM' => '1')
+    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    cfg = "#{home}/.config/wayu"
+    data = "#{home}/.local/share/wayu"
+    File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
+      "\n[prompt]\nenabled = true\nformat = \"{localip}<{language_context}>\"\n" \
+      "[prompt.contexts]\nrust = { format = \"v$version\", detect = [\"Cargo.toml\"] }\n")
+    Open3.capture3(env, @wayu_bin, 'build')
+    Open3.capture3(env, real_git, 'init', '-q', "#{home}/repo")
+    File.write("#{home}/repo/untracked", "x\n")
+    # git status stalls so a second worker would overlap the first.
+    File.write("#{home}/bin/git", "#!/bin/sh\ncase \"$*\" in\n  *status*) sleep 4 ;;\n  *config*) exit 1 ;;\n" \
+                                  "  *) exec #{real_git} \"$@\" ;;\nesac\n")
+    File.write("#{home}/bin/ipconfig", "#!/bin/sh\necho x >> \"$HOME/ipcalls\"\necho 10.1.2.3\n")
+    File.write("#{home}/bin/rustc", "#!/bin/sh\necho x >> \"$HOME/rustcalls\"\necho 'rustc 9.9.9'\n")
+    %w[ipconfig rustc git].each { |f| File.chmod(0o755, "#{home}/bin/#{f}") }
+    ['proj', 'other'].each { |d| File.write("#{home}/#{d}/Cargo.toml", "[package]\nname = \"x\"\n") }
+    script = <<~SH
+      zmodload zsh/zselect
+      source '#{data}/init.zsh'
+      functions[_t_usr1]=$functions[_wayu_async_on_usr1]
+      _wayu_async_on_usr1() { _t_usr1; got=1; }
+      run() { local f; for f in $precmd_functions; do $f; done; }
+      wait_got() { local n=0; while (( ! got && n++ < 500 )); do zselect -t 1; done; got=0; }
+      got=0
+      kids() { ps -A -o ppid= | grep -c "^ *$$\\$"; }
+      base=$(kids)
+      cd '#{home}/repo'; _wayu_detect_context
+      for i in {1..10}; do run; done
+      print -r -- "workers=$(( $(kids) - base ))"
+      cd '#{home}/proj'; _wayu_detect_context
+      run; wait_got
+      for i in {1..4}; do run; done
+      _wayu_prompt_full; print -r -- "prompt=$REPLY"
+      cd '#{home}/other'; _wayu_detect_context; run; wait_got
+      cd '#{home}/proj'; _wayu_detect_context; run
+      print -r -- "ver=$_WAYU_CONTEXT_VER"
+    SH
+    out, err, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+    count = ->(f) { File.exist?("#{home}/#{f}") ? File.read("#{home}/#{f}").lines.size : 0 }
+    workers = out[/workers=(\d+)/, 1].to_i
+    ok = workers <= 1 && count.call('ipcalls') == 1 && count.call('rustcalls') == 2 &&
+         out.include?('prompt=10.1.2.3<v9.9.9>') && out.include?('ver=rustc 9.9.9') == false &&
+         out.include?('ver=9.9.9')
+    check('per-prompt cost', ok, "workers=#{workers} ip=#{count.call('ipcalls')} rustc=#{count.call('rustcalls')} " \
+                                 "out=#{out.inspect} err=#{err.strip[0, 300]}")
   end
 
   # OKAMI-284: turbo.<ext> is the same generated output as core.<ext>, so a

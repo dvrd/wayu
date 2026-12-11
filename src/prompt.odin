@@ -438,7 +438,7 @@ generate_prompt_token :: proc(builder: ^strings.Builder, cfg: PromptConfigFull, 
 		fmt.sbprintln(builder)
 	} else if name == "localip" {
 		// $localip gets replaced with a shell subshell that fetches the IP
-		// Looked up once per prompt by _wayu_update_localip (precmd).
+		// Looked up at most every 60 s by _wayu_update_localip (precmd).
 		rendered := prompt_render_module(cfg.localip_format, {{`\$localip`, PROMPT_LOCALIP}})
 		strings.write_string(builder, `  result+="`)
 		strings.write_string(builder, rendered)
@@ -591,10 +591,10 @@ generate_full_prompt :: proc(cfg: PromptConfigFull) -> string {
 	fmt.sbprintln(&builder, "autoload -Uz add-zsh-hook")
 	fmt.sbprintln(&builder, "add-zsh-hook precmd _wayu_update_git_info")
 	if strings.contains(cfg.format, "{localip}") {
-		fmt.sbprintln(&builder, `typeset -g _WAYU_LOCALIP=""`)
+		fmt.sbprintln(&builder, `typeset -g _WAYU_LOCALIP="" _WAYU_LOCALIP_AT=""`)
 		fmt.sbprintln(
 			&builder,
-			`_wayu_update_localip() { _WAYU_LOCALIP="$(command ipconfig getifaddr en0 2>/dev/null || command ip -4 route get 1 2>/dev/null | command awk '{print $7; exit}')"; }`,
+			`_wayu_update_localip() { [[ -n $_WAYU_LOCALIP_AT ]] && (( SECONDS - _WAYU_LOCALIP_AT < 60 )) && return 0; _WAYU_LOCALIP="$(command ipconfig getifaddr en0 2>/dev/null || command ip -4 route get 1 2>/dev/null | command awk '{print $7; exit}')"; _WAYU_LOCALIP_AT=$SECONDS; }`,
 		)
 		fmt.sbprintln(&builder, "add-zsh-hook precmd _wayu_update_localip")
 	}
@@ -1253,10 +1253,12 @@ generate_async_feature :: proc(b: ^strings.Builder, rprompt_format: string, show
 	fmt.sbprintln(b, "    fi")
 	fmt.sbprintln(b, "  fi")
 	if show_version {
+		fmt.sbprintln(b, `  if [[ $_WAYU_CONTEXT == ${~_WAYU_VERSIONED} ]]; then`)
 		fmt.sbprintln(
 			b,
-			`  [[ $_WAYU_CONTEXT == ${~_WAYU_VERSIONED} ]] && ver="$(_wayu_version_cmd "$_WAYU_CONTEXT")"`,
+			`    if (( _wayu_have_ver )); then ver=$_wayu_cached_ver; else ver="$(_wayu_version_cmd "$_WAYU_CONTEXT")"; fi`,
 		)
+		fmt.sbprintln(b, `  fi`)
 	}
 	// Results go through the shell's private 0700 dir (_wayu_start_async):
 	// written to a file named after the worker's pid, then renamed over
@@ -1297,8 +1299,10 @@ PROMPT_ASYNC_HANDLER_ZSH :: `_wayu_async_on_usr1() {
   if [[ -n "$_WAYU_ASYNC_DIR" && -f "$f" ]]; then
     { IFS= read -r a; IFS= read -r v } < "$f" 2>/dev/null
     _WAYU_ASYNC_DATA=$a _WAYU_CONTEXT_VER=${v//[[:cntrl:]]/}
+    [[ -n $_WAYU_ASYNC_KEY ]] && _WAYU_VER_CACHE[$_WAYU_ASYNC_KEY]=$_WAYU_CONTEXT_VER
     if (( ${+builtins[zf_rm]} )); then zf_rm -f -- "$f"; else command rm -f -- "$f"; fi
   fi
+  unset _WAYU_ASYNC_PID
   _wayu_prompt_render; zle && zle reset-prompt
   return 0
 }
@@ -1311,11 +1315,30 @@ function TRAPUSR1 {
   return 0
 }
 
-typeset -g _WAYU_ASYNC_DIR="${_WAYU_ASYNC_DIR-}"
+typeset -g _WAYU_ASYNC_DIR="${_WAYU_ASYNC_DIR-}" _WAYU_ASYNC_KEY="" _WAYU_VER_PATH=""
+typeset -gA _WAYU_VER_CACHE
 _wayu_start_async() {
   local ret=$?
+  local _wayu_have_ver=0 _wayu_cached_ver="" _wayu_key=""
+  _WAYU_ASYNC_KEY=""
+  if [[ $PATH != "$_WAYU_VER_PATH" ]]; then
+    _WAYU_VER_CACHE=()
+    _WAYU_VER_PATH=$PATH
+  fi
+  if [[ -n $_WAYU_VERSIONED && $_WAYU_CONTEXT == ${~_WAYU_VERSIONED} ]]; then
+    _wayu_key="$_WAYU_CONTEXT:$PWD"
+    _WAYU_ASYNC_KEY=$_wayu_key
+    if (( ${+_WAYU_VER_CACHE[$_wayu_key]} )); then
+      _wayu_have_ver=1 _wayu_cached_ver=${_WAYU_VER_CACHE[$_wayu_key]}
+      _WAYU_CONTEXT_VER=$_wayu_cached_ver
+    fi
+  fi
   if [[ -z "$_WAYU_GIT_BRANCH" && ( -z $_WAYU_VERSIONED || $_WAYU_CONTEXT != ${~_WAYU_VERSIONED} ) ]]; then
     _WAYU_ASYNC_DATA="" _WAYU_CONTEXT_VER=""
+    return $ret
+  fi
+  if [[ -z "$_WAYU_GIT_BRANCH" ]] && (( _wayu_have_ver )); then
+    _WAYU_ASYNC_DATA=""
     return $ret
   fi
   if [[ -z "$_WAYU_ASYNC_DIR" || ! -d "$_WAYU_ASYNC_DIR" ]]; then
@@ -1330,7 +1353,12 @@ _wayu_start_async() {
       _WAYU_ASYNC_DIR="$(command mktemp -d "${TMPDIR:-/tmp}/wayu-async.XXXXXX" 2>/dev/null)" || _WAYU_ASYNC_DIR=""
     fi
   fi
-  [[ -n "$_WAYU_ASYNC_DIR" ]] && _wayu_async_worker &!
+  [[ -n "$_WAYU_ASYNC_DIR" ]] || return $ret
+  if [[ -n "$_WAYU_ASYNC_PID" ]] && builtin kill -0 $_WAYU_ASYNC_PID 2>/dev/null; then
+    builtin kill $_WAYU_ASYNC_PID 2>/dev/null
+  fi
+  _wayu_async_worker &!
+  typeset -g _WAYU_ASYNC_PID=$!
   return $ret
 }
 _wayu_async_cleanup() {
@@ -2052,7 +2080,11 @@ PROMPT_FISH_ASYNC :: `        set -g _wayu_async_data ''
         test -n "$_wayu_async_dir"; or return 0
     end
     set -l fb (status fish-path)
+    if set -q _wayu_async_pid[1]; and kill -0 $_wayu_async_pid 2>/dev/null
+        kill $_wayu_async_pid 2>/dev/null
+    end
     command $fb --no-config -c $_wayu_async_script -- $_wayu_async_dir "$_wayu_git_branch" "$_wayu_context" $fish_pid &
+    set -g _wayu_async_pid $last_pid
     disown $last_pid 2>/dev/null
     return 0
 end
@@ -2061,6 +2093,7 @@ function _wayu_async_on_usr1 --on-signal SIGUSR1
     set -l a ''
     set -l v ''
     read -L a v <"$_wayu_async_dir/data"
+    set -e _wayu_async_pid
     set -g _wayu_async_data $a
     set -g _wayu_context_ver (string replace -ra '[[:cntrl:]]' '' -- "$v")
     commandline -f repaint 2>/dev/null
@@ -2079,6 +2112,8 @@ generate_fish_prompt :: proc(cfg: PromptConfigFull, icfg: InteractiveConfig) -> 
 	has_localip := strings.contains(cfg.format, "{localip}")
 	if has_localip {
 		fmt.sbprintln(&b, "set -g _wayu_localip ''")
+		fmt.sbprintln(&b, "set -g _wayu_localip_pwd ''")
+		fmt.sbprintln(&b, "set -g _wayu_localip_n 0")
 	}
 	// Vi mode: fish's own vi bindings; the character shows the mode, so the
 	// default mode prompt ([I]) is emptied (fish then repaints the whole
@@ -2103,10 +2138,18 @@ generate_fish_prompt :: proc(cfg: PromptConfigFull, icfg: InteractiveConfig) -> 
 	fmt.sbprintln(&b, "function _wayu_prompt_pre --on-event fish_prompt")
 	fmt.sbprintln(&b, "    _wayu_update_git_info")
 	if has_localip {
+		fmt.sbprintln(&b, `    set -g _wayu_localip_n (math $_wayu_localip_n + 1)`)
 		fmt.sbprintln(
 			&b,
-			`    set -g _wayu_localip (command ipconfig getifaddr en0 2>/dev/null; or command ip -4 route get 1 2>/dev/null | command awk '{print $7; exit}')`,
+			`    if test "$_wayu_localip_pwd" != "$PWD"; or test $_wayu_localip_n -ge 20`,
 		)
+		fmt.sbprintln(&b, `        set -g _wayu_localip_pwd $PWD`)
+		fmt.sbprintln(&b, `        set -g _wayu_localip_n 0`)
+		fmt.sbprintln(
+			&b,
+			`        set -g _wayu_localip (command ipconfig getifaddr en0 2>/dev/null; or command ip -4 route get 1 2>/dev/null | command awk '{print $7; exit}')`,
+		)
+		fmt.sbprintln(&b, `    end`)
 	}
 	if icfg.async_rprompt {
 		fmt.sbprintln(&b, "    _wayu_async_start")
