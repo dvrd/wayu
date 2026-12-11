@@ -6,7 +6,7 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
-## Unreleased
+## 14.0.0
 
 - **A bracketed paste in the native shell keeps its line breaks.** Terminals
   such as xterm, VS Code and Hyper send the lines of a paste separated by CR;

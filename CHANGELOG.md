@@ -6,6 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [14.0.0] - 2026-12-11
+
+### ⚠ Upgrade notes
+
+- **native**: A paste whose lines end in CR now runs as separate lines instead of one command.
+- **native**: $? inside an else or elif branch of the native shell is the failed condition's status instead of 0, as in POSIX shells.
+- **native**: The native shell accepts ${1}, ${10}, ${0}, ${#} and ${@} (and ${1:-default}); an empty unquoted expansion produces no argument; ':' is a no-op builtin and '.' is an alias of source. See docs/UPGRADING.md.
+- **backup**: When backup restore cannot write secrets.json it now puts the previous entries.json back and prints "Restore aborted: ..." (exit 74), or "Restore incomplete: ..." naming the half-restored state; it used to exit 74 with the new entries.json left in place.
+- **plugin**: Plugin add --use patterns that silently matched nothing (those with ? or several *) now match files; check --use patterns on plugins you added.
+- **native**: The native shell does not record wayu const lines that use --secret or --run-only in history.jsonl. Earlier records stay in the file until you edit or delete them.
+- **plugin**: Plugin commands rebuild plugins.<ext> for every set-up shell, and plugin restore no longer creates loaders for shells that are not set up (run wayu init for that shell).
+- **plugin**: Plugin check now exits 74 without saving when it cannot back up plugins.json ("Could not back up plugins.json; metadata not saved").
+- **plugin**: Plugin rm exits 0 with a warning naming the leftover directory when plugins.json was saved but the checkout cannot be deleted (it used to exit 74); a failed plugins.json write now reports "Failed to write plugins.json; nothing was removed" and keeps the checkout.
+- **plugin**: When plugin add's rollback cannot rewrite plugins.json it now exits 74 with "Rollback failed: plugins.json still lists <name>; run 'wayu plugin rm <name> --yes'".
+- **prompt**: The version probe runs only when a context format shows
+$version; it is skipped in a directory (or under a parent) with a
+rust-toolchain file; Go runs with GOTOOLCHAIN=local.
+- **prompt**: {localip} refreshes every 60 s (zsh, native) or every 20 prompts / on cd (fish) instead of before every prompt; a tool version is probed once per directory until PATH changes (zsh, native).
+- **zsh**: The generated zsh suggestion widget no longer runs atuin when zsh history already has a match.
+
+### Changed
+
+- **prompt**: Cut per-prompt work in the zsh, fish and native prompts
+- **zsh**: Ask Atuin only when history has no suggestion
+- **native**: Evict history in O(1)
+- **native**: Filter Ctrl+R incrementally
+- **native**: Reuse Atuin results within a session
+- Remove the unused Style render pipeline
+- Remove unused helpers
+- **terminal**: One restore registry for every raw-mode user
+- **terminal**: One terminal size helper
+- Drop the crypto import the snapshot cleanup removal left unused
+
+### Fixed
+
+- **native**: Keep line breaks in bracketed pastes
+- **warp**: Never block cd on the config lock
+- **native**: Keep the condition's status in else branches
+- **native**: Handle braced positionals, empty fields, : and .
+- **backup**: Roll back entries.json when restoring secrets.json fails
+- **plugin**: Match --use patterns with ? and several *
+- **native**: Don't record inline secret values in history
+- **native**: Treat env and constants like const for history filtering
+- **plugin**: Rebuild every set-up shell's loader after plugin changes
+- **plugin**: Back up plugins.json before plugin check saves metadata
+- **plugin**: Delete a removed plugin's checkout only after plugins.json is saved
+- **plugin**: Stop with an error when plugin add's rollback cannot rewrite plugins.json
+- **optimize**: Remove the secrets a run stored when entries.json cannot be saved
+- **prompt**: Probe tool versions only when shown, never a repo-chosen toolchain
+- **native**: Give autosuggest's Atuin query a deadline
+- **native**: Keep the prompt's version valid after the cache update
 ## [13.0.0] - 2026-12-10
 
 ### ⚠ Upgrade notes
@@ -1610,6 +1661,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[14.0.0]: https://github.com/dvrd/wayu/releases/tag/v14.0.0
 [13.0.0]: https://github.com/dvrd/wayu/releases/tag/v13.0.0
 [12.0.0]: https://github.com/dvrd/wayu/releases/tag/v12.0.0
 [11.0.0]: https://github.com/dvrd/wayu/releases/tag/v11.0.0
