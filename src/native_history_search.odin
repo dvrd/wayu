@@ -1,5 +1,6 @@
 package wayu
 
+import "base:runtime"
 import "core:fmt"
 import "core:math/rand"
 import "core:mem"
@@ -21,6 +22,35 @@ NATIVE_SEARCH_ROWS :: 12
 NATIVE_SEARCH_ATUIN_LIMIT :: 10000
 NATIVE_SEARCH_ATUIN_TIMEOUT_MS :: 2000
 NATIVE_SEARCH_ATUIN_MAX_BYTES :: 16 * 1024 * 1024
+// How long the picker reuses Atuin's records before asking Atuin again.
+NATIVE_SEARCH_ATUIN_REUSE :: 30 * time.Second
+
+// Atuin's records for the Ctrl-R picker, kept on the session heap between
+// pickers. A failed or timed-out fetch is kept as empty for as long.
+Native_Atuin_Cache :: struct {
+	items:   []Native_Search_Item,
+	fetched: time.Time,
+	valid:   bool,
+}
+
+native_atuin_cached :: proc(c: ^Native_Atuin_Cache) -> []Native_Search_Item {
+	if c.valid && time.since(c.fetched) < NATIVE_SEARCH_ATUIN_REUSE {
+		return c.items
+	}
+
+	native_atuin_cache_destroy(c)
+	c.items = native_atuin_history(runtime.heap_allocator())
+	c.fetched = time.now()
+	c.valid = true
+	return c.items
+}
+
+native_atuin_cache_destroy :: proc(c: ^Native_Atuin_Cache) {
+	for item in c.items {delete(item.cmd, runtime.heap_allocator())}
+
+	delete(c.items, runtime.heap_allocator())
+	c^ = {}
+}
 
 // A history command and what is known about its last run: `time` 0 and
 // `duration_ms` -1 when unknown, `exit` -1 when Atuin has no status.
@@ -296,7 +326,7 @@ native_search_candidates :: proc(
 	#reverse for cmd in shell {add(&list, &seen, {cmd = cmd, duration_ms = -1, exit = -1})}
 
 	if s.suggest.atuin {
-		for item in native_atuin_history(allocator) {add(&list, &seen, item)}
+		for item in native_atuin_cached(&s.atuin_cache) {add(&list, &seen, item)}
 	}
 
 	return list[:]
