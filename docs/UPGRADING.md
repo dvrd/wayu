@@ -37,11 +37,11 @@ The native shell language now matches POSIX shells in five places:
   matched nothing before may now select files, so check `--use` patterns
   on plugins you have added.
 - The native shell no longer records a `wayu const ... --secret` or
-  `--run-only` command line in `history.jsonl`, so a value typed on the
-  command line stays out of the history file, autosuggest and Ctrl+R. Lines
-  recorded by earlier versions stay in the file until you edit or delete
-  them. The history of zsh, bash and fish is not written by wayu and is
-  unchanged.
+  `--run-only` command line (also spelled `wayu env` or `wayu constants`)
+  in `history.jsonl`, so a value typed on the command line stays out of the
+  history file, autosuggest and Ctrl+R. Lines recorded by earlier versions
+  stay in the file until you edit or delete them. The history of zsh, bash
+  and fish is not written by wayu and is unchanged.
 - `plugin add`, `remove`, `update`, `enable`, `disable` and `priority` now
   rebuild the plugin loader (`plugins.<ext>`) of every shell that is set up
   (`init.<ext>` or `core.<ext>` exists), not only the one from `$SHELL` or
@@ -77,6 +77,20 @@ The native shell language now matches POSIX shells in five places:
 - The native shell gives its Atuin autosuggest query a 250 ms deadline and a
   1 MiB output cap, so a stalled Atuin no longer freezes typing; past the
   deadline there is simply no Atuin suggestion for that prefix.
+- `backup restore` of entries.json is all or nothing: when secrets.json
+  cannot be written, the previous entries.json is put back and the command
+  prints "Restore aborted: ..." (exit 74). If even that fails, "Restore
+  incomplete: ..." names what was restored.
+- `plugin rm` saves plugins.json and regenerates the loaders before it
+  deletes the plugin's checkout. A failed write keeps the checkout ("Failed to
+  write plugins.json; nothing was removed", exit 74); a checkout that cannot
+  be deleted after a successful save is now a warning naming the directory,
+  and the command exits 0 (it used to exit 74).
+- `plugin check` takes a backup of plugins.json before saving; when the
+  backup fails it exits 74 without saving.
+- When `plugin add` cannot generate the loader and its rollback cannot
+  rewrite plugins.json, it exits 74 and names the `wayu plugin rm` command
+  that removes the half-added plugin.
 
 ## 13.0.0
 

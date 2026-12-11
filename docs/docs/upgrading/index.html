@@ -122,12 +122,106 @@ section after its version and publishes it as the GitHub release&#39;s
 releases, so they are listed here too.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>A bracketed paste in the native shell keeps its line breaks.</strong> Terminals
+<li><p><strong>A bracketed paste in the native shell keeps its line breaks.</strong> Terminals
 such as xterm, VS Code and Hyper send the lines of a paste separated by CR;
 wayu read them as blanks and ran the whole paste as one command. CR and
 CRLF in a paste now become line breaks, so each pasted line runs on its own.
 A paste is also capped at 1 MiB and ends when no byte arrives for 500 ms,
-so a lost end marker no longer turns later keystrokes into paste.
+so a lost end marker no longer turns later keystrokes into paste.</p>
+</li>
+<li><p><code class="nw">cd</code> no longer waits for the config lock to record a directory visit for
+<code class="nw">z</code> / <code class="nw">warp</code>. It used to hang in every open shell while another wayu
+command held that lock (<code class="nw">plugin update</code>, <code class="nw">build</code>). A visit is now skipped,
+not waited for, when another wayu process is updating
+<code class="nw">directories.json</code>.
+The native shell language now matches POSIX shells in five places:</p>
+</li>
+<li><p><code class="nw">${1}</code>, <code class="nw">${10}</code>, <code class="nw">${0}</code>, <code class="nw">${#}</code> and <code class="nw">${@}</code> (and <code class="nw">${1:-default}</code>) expand in
+functions and scripts. They used to fail with <code class="nw">invalid word expansion</code>.</p>
+</li>
+<li><p>An unquoted expansion that is empty (<code class="nw">f $EMPTY</code>, <code class="nw">for x in $EMPTY</code>) now
+produces no argument. It used to produce one empty argument. A quoted
+<code class="nw">&quot;$EMPTY&quot;</code> still produces one.</p>
+</li>
+<li><p><code class="nw">$?</code> inside an <code class="nw">else</code> or <code class="nw">elif</code> branch is the failed condition&#39;s status
+instead of 0. An <code class="nw">if</code> without a branch to run still leaves status 0.</p>
+</li>
+<li><p><code class="nw">:</code> is a builtin that does nothing and succeeds; it used to exit 127.</p>
+</li>
+<li><p><code class="nw">.</code> is a builtin that does the same as <code class="nw">source</code>.</p>
+</li>
+<li><p><strong><code class="nw">wayu plugin add --use</code> patterns now match as documented.</strong> <code class="nw">?</code> matches
+exactly one character and a pattern may contain several <code class="nw">*</code>. Before, <code class="nw">?</code>
+was compared literally, a pattern with two or more <code class="nw">*</code> only matched its
+exact name, and <code class="nw">ab*ba</code> also matched <code class="nw">aba</code>. A pattern that silently
+matched nothing before may now select files, so check <code class="nw">--use</code> patterns
+on plugins you have added.</p>
+</li>
+<li><p>The native shell no longer records a <code class="nw">wayu const ... --secret</code> or
+<code class="nw">--run-only</code> command line (also spelled <code class="nw">wayu env</code> or <code class="nw">wayu constants</code>)
+in <code class="nw">history.jsonl</code>, so a value typed on the command line stays out of the
+history file, autosuggest and Ctrl+R. Lines recorded by earlier versions
+stay in the file until you edit or delete them. The history of zsh, bash
+and fish is not written by wayu and is unchanged.</p>
+</li>
+<li><p><code class="nw">plugin add</code>, <code class="nw">remove</code>, <code class="nw">update</code>, <code class="nw">enable</code>, <code class="nw">disable</code> and <code class="nw">priority</code> now
+rebuild the plugin loader (<code class="nw">plugins.&lt;ext&gt;</code>) of every shell that is set up
+(<code class="nw">init.&lt;ext&gt;</code> or <code class="nw">core.&lt;ext&gt;</code> exists), not only the one from <code class="nw">$SHELL</code> or
+<code class="nw">--shell</code>. A bash loader no longer keeps sourcing a plugin removed from zsh.</p>
+</li>
+<li><p><code class="nw">plugin restore</code> writes loaders only for the shells that are set up. It used
+to create <code class="nw">plugins.zsh</code>, <code class="nw">plugins.bash</code> and <code class="nw">plugins.fish</code> regardless; run
+<code class="nw">wayu init</code> for a shell to set it up.</p>
+</li>
+<li><p>The prompt&#39;s background job (zsh, fish, native shell) runs a project&#39;s
+tool version command (<code class="nw">rustc --version</code>, <code class="nw">go version</code>, ...) only when a
+<code class="nw">[prompt.contexts]</code> format shows <code class="nw">$version</code>; without one it starts only in
+a git work tree. It no longer probes Rust in a directory with a
+<code class="nw">rust-toolchain</code> or <code class="nw">rust-toolchain.toml</code> file in it or in a parent
+(rustup can run a toolchain from the project there), so <code class="nw">$version</code> shows
+nothing in such a project.
+<code class="nw">go version</code> runs with <code class="nw">GOTOOLCHAIN=local</code>: the version shown is the
+installed Go, never a toolchain downloaded for <code class="nw">go.mod</code>&#39;s <code class="nw">toolchain</code>
+line. Control characters in a tool&#39;s version output are dropped.</p>
+</li>
+<li><p>The prompt does less work on every Enter. zsh and fish stop the previous
+background job before starting a new one, so pressing Enter repeatedly in
+a large repository no longer stacks <code class="nw">git status</code> runs. <code class="nw">{localip}</code> is
+looked up again after 60 seconds (zsh, native shell) or on <code class="nw">cd</code> and every
+20 prompts (fish), not before every prompt; the native shell also gives
+the lookup 300 ms, and a failed lookup keeps the previous address. In zsh
+and the native shell a project&#39;s tool version is probed once per
+directory and language and reused until <code class="nw">PATH</code> changes (the native shell
+also drops it when you leave the directory), so a toolchain switched
+without changing <code class="nw">PATH</code> shows in a new shell (zsh) or after leaving the
+directory (native shell).</p>
+</li>
+<li><p>The generated zsh autosuggest widget no longer runs <code class="nw">atuin search</code> when
+zsh&#39;s own history already has a match for the line; Atuin is asked only when
+history has none (cycling with Ctrl-N/Ctrl-P still loads it). The suggestion
+shown is unchanged.</p>
+</li>
+<li><p>The native shell gives its Atuin autosuggest query a 250 ms deadline and a
+1 MiB output cap, so a stalled Atuin no longer freezes typing; past the
+deadline there is simply no Atuin suggestion for that prefix.</p>
+</li>
+<li><p><code class="nw">backup restore</code> of entries.json is all or nothing: when secrets.json
+cannot be written, the previous entries.json is put back and the command
+prints &quot;Restore aborted: ...&quot; (exit 74). If even that fails, &quot;Restore
+incomplete: ...&quot; names what was restored.</p>
+</li>
+<li><p><code class="nw">plugin rm</code> saves plugins.json and regenerates the loaders before it
+deletes the plugin&#39;s checkout. A failed write keeps the checkout (&quot;Failed to
+write plugins.json; nothing was removed&quot;, exit 74); a checkout that cannot
+be deleted after a successful save is now a warning naming the directory,
+and the command exits 0 (it used to exit 74).</p>
+</li>
+<li><p><code class="nw">plugin check</code> takes a backup of plugins.json before saving; when the
+backup fails it exits 74 without saving.</p>
+</li>
+<li><p>When <code class="nw">plugin add</code> cannot generate the loader and its rollback cannot
+rewrite plugins.json, it exits 74 and names the <code class="nw">wayu plugin rm</code> command
+that removes the half-added plugin.</p>
 </li>
 </ul>
 <h2 id="1300">13.0.0<a class="anchor" href="#1300" aria-label="Link to this section">#</a></h2>

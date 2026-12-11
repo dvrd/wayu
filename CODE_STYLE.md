@@ -282,8 +282,6 @@ print_success("Done!")   // Uses get_success() internally
 table := new_table([]string{"Name", "Value"})
 defer table_destroy(&table)
 
-table_border(&table, .Normal)
-
 table_add_row(&table, []string{"key", "value"})
 
 output := table_render(table, get_cli_terminal_width())
