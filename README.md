@@ -297,6 +297,7 @@ rule), the `--json` document shapes and the exit codes.
 | `alias` | Manage aliases |
 | `constants`, `const`, `env` | Manage constants (environment variables) |
 | `search`, `find`, `f` | Fuzzy search across all configurations |
+| `secrets`, `secret` | Encrypted secret constants: list, rekey, lock, run a command with secrets set |
 | `completions` | Manage shell completion scripts |
 | `backup` | List, restore and prune backups |
 | `plugin` | Install and manage shell plugins |
@@ -310,6 +311,8 @@ rule), the `--json` document shapes and the exit codes.
 | `hooks` | Pre/post operation hooks |
 | `function`, `functions`, `func`, `fn` | Manage shell functions (data dir `functions/`) |
 | `script`, `scripts` | Manage standalone scripts on PATH (data dir `scripts/` + `bin/`) |
+| `optimize` | Move installer lines from shell startup files into wayu |
+| `warp` | Jump to the highest-scoring matching directory (`warp edit`, `warp search`) |
 | `reload`, `watch`, `hot-reload` | Watch wayu.toml, entries.json, secrets.json and script sources; regenerate on change |
 | `version` | Show version |
 | `help` | Show help |

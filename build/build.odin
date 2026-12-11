@@ -1312,7 +1312,7 @@ do_help :: proc() {
 	fmt.println("  check     Type-check only")
 	fmt.println("  clean     Remove build artifacts")
 	fmt.println(
-		"  install   Build + install to $PREFIX/bin (default ~/.local/bin) + init for bash/zsh/fish [--force]",
+		"  install   Build + install to $PREFIX/bin (default /usr/local/bin) + init for bash/zsh/fish [--force]",
 	)
 	fmt.println("  dev       Debug build + run (extra args passed through)")
 	fmt.println("  release   Run tests, commit + tag, push to main (bump.yml publishes after CI)")

@@ -63,6 +63,7 @@ Run these before opening a pull request; CI runs the same set.
 ./build_it test test_wayu.test_x,test_wayu.test_y # only these unit tests
 ./build_it integration                 # every integration suite
 odin build src -out:bin/lint -vet -warnings-as-errors   # the CI lint
+./build_it docs --check                           # generated docs pages are current
 tests/benchmark/budget.sh                         # startup-time budget (uses bin/wayu)
 ```
 
