@@ -385,54 +385,6 @@ test_event_union_key_event :: proc(t: ^testing.T) {
 	switch e in event {
 	case wayu.KeyEvent:
 		testing.expect_value(t, e.key, wayu.Key.Enter)
-	case wayu.MouseEvent:
-		testing.expect(t, false, "Should not be MouseEvent")
-	case wayu.ResizeEvent:
-		testing.expect(t, false, "Should not be ResizeEvent")
-	case wayu.PasteEvent:
-		testing.expect(t, false, "Should not be PasteEvent")
-	}
-}
-
-@(test)
-test_event_union_mouse_event :: proc(t: ^testing.T) {
-	mouse_event := wayu.MouseEvent {
-		x      = 10,
-		y      = 20,
-		button = 1,
-	}
-	event: wayu.Event = mouse_event
-
-	switch e in event {
-	case wayu.MouseEvent:
-		testing.expect_value(t, e.x, 10)
-		testing.expect_value(t, e.y, 20)
-		testing.expect_value(t, e.button, 1)
-	case wayu.KeyEvent:
-		testing.expect(t, false, "Should not be KeyEvent")
-	case wayu.ResizeEvent:
-		testing.expect(t, false, "Should not be ResizeEvent")
-	case wayu.PasteEvent:
-		testing.expect(t, false, "Should not be PasteEvent")
-	}
-}
-
-@(test)
-test_event_union_resize_event :: proc(t: ^testing.T) {
-	resize_event := wayu.ResizeEvent {
-		width  = 80,
-		height = 24,
-	}
-	event: wayu.Event = resize_event
-
-	switch e in event {
-	case wayu.ResizeEvent:
-		testing.expect_value(t, e.width, 80)
-		testing.expect_value(t, e.height, 24)
-	case wayu.KeyEvent:
-		testing.expect(t, false, "Should not be KeyEvent")
-	case wayu.MouseEvent:
-		testing.expect(t, false, "Should not be MouseEvent")
 	case wayu.PasteEvent:
 		testing.expect(t, false, "Should not be PasteEvent")
 	}

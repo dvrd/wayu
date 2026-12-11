@@ -1,9 +1,11 @@
 package wayu
 
+import "base:runtime"
 import "core:fmt"
 import "core:math/rand"
 import "core:mem"
 import "core:mem/virtual"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -20,6 +22,35 @@ NATIVE_SEARCH_ROWS :: 12
 NATIVE_SEARCH_ATUIN_LIMIT :: 10000
 NATIVE_SEARCH_ATUIN_TIMEOUT_MS :: 2000
 NATIVE_SEARCH_ATUIN_MAX_BYTES :: 16 * 1024 * 1024
+// How long the picker reuses Atuin's records before asking Atuin again.
+NATIVE_SEARCH_ATUIN_REUSE :: 30 * time.Second
+
+// Atuin's records for the Ctrl-R picker, kept on the session heap between
+// pickers. A failed or timed-out fetch is kept as empty for as long.
+Native_Atuin_Cache :: struct {
+	items:   []Native_Search_Item,
+	fetched: time.Time,
+	valid:   bool,
+}
+
+native_atuin_cached :: proc(c: ^Native_Atuin_Cache) -> []Native_Search_Item {
+	if c.valid && time.since(c.fetched) < NATIVE_SEARCH_ATUIN_REUSE {
+		return c.items
+	}
+
+	native_atuin_cache_destroy(c)
+	c.items = native_atuin_history(runtime.heap_allocator())
+	c.fetched = time.now()
+	c.valid = true
+	return c.items
+}
+
+native_atuin_cache_destroy :: proc(c: ^Native_Atuin_Cache) {
+	for item in c.items {delete(item.cmd, runtime.heap_allocator())}
+
+	delete(c.items, runtime.heap_allocator())
+	c^ = {}
+}
 
 // A history command and what is known about its last run: `time` 0 and
 // `duration_ms` -1 when unknown, `exit` -1 when Atuin has no status.
@@ -295,7 +326,7 @@ native_search_candidates :: proc(
 	#reverse for cmd in shell {add(&list, &seen, {cmd = cmd, duration_ms = -1, exit = -1})}
 
 	if s.suggest.atuin {
-		for item in native_atuin_history(allocator) {add(&list, &seen, item)}
+		for item in native_atuin_cached(&s.atuin_cache) {add(&list, &seen, item)}
 	}
 
 	return list[:]
@@ -395,17 +426,34 @@ native_search_match :: proc(
 	return tier, true
 }
 
+// Fills `results` with the indexes of the candidates matching `query`,
+// substring matches first, each tier in candidate order. `previous`, when
+// given, holds the results of a query `query` extends: a longer query only
+// narrows the matches, so only those candidates are tested again. It may
+// alias `results`.
 native_search_filter :: proc(
 	results: ^[dynamic]int,
 	candidates: []Native_Search_Item,
 	query: string,
+	previous: []int = nil,
 ) {
-	clear(results)
 	terms := strings.fields(query, context.temp_allocator)
 	fuzzy := make([dynamic]int, context.temp_allocator)
-	for item, i in candidates {
-		if tier, ok := native_search_match(item.cmd, terms); ok {
-			append(results if tier == 0 else &fuzzy, i)
+	if previous != nil {
+		order := slice.clone(previous, context.temp_allocator)
+		slice.sort(order)
+		clear(results)
+		for i in order {
+			if tier, ok := native_search_match(candidates[i].cmd, terms); ok {
+				append(results if tier == 0 else &fuzzy, i)
+			}
+		}
+	} else {
+		clear(results)
+		for item, i in candidates {
+			if tier, ok := native_search_match(item.cmd, terms); ok {
+				append(results if tier == 0 else &fuzzy, i)
+			}
 		}
 	}
 
@@ -566,6 +614,10 @@ native_history_search :: proc(
 	results := make([dynamic]int)
 	defer delete(results)
 
+	// The query `results` was last filtered for.
+	last_query := strings.builder_make(context.allocator)
+	defer strings.builder_destroy(&last_query)
+
 	color := CURRENT_COLOR_PROFILE != .ASCII
 	selected, scroll := 0, 0
 	// Rows between the picker's first row and the cursor.
@@ -585,14 +637,18 @@ native_history_search :: proc(
 		virtual.arena_free_all(&frame)
 		query := strings.to_string(query_buf)
 		if !filtered {
-			native_search_filter(&results, candidates, query)
+			last := strings.to_string(last_query)
+			// A query that extends the last one narrows its results.
+			narrowing := last != "" && strings.has_prefix(query, last)
+			native_search_filter(&results, candidates, query, results[:] if narrowing else nil)
+			strings.builder_reset(&last_query)
+			strings.write_string(&last_query, query)
 			selected, scroll, filtered = 0, 0, true
 		}
 
 		width, height := 80, 24
-		size: winsize
-		if ioctl(2, TIOCGWINSZ, &size) == 0 && size.ws_col >= 8 && size.ws_row >= 3 {
-			width, height = int(size.ws_col), int(size.ws_row)
+		if cols, rows, ok := terminal_size(2); ok && cols >= 8 && rows >= 3 {
+			width, height = cols, rows
 		}
 
 		// At least one result row, so Enter never runs a choice it did not show.

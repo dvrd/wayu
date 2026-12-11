@@ -92,6 +92,7 @@ hot_reload_init :: proc(watch_paths: []string, callback: FileWatcherCallback) {
 }
 
 // Free the watched paths and mtimes (tests; the watcher process exits).
+@(require) // used only by the unit tests
 hot_reload_reset :: proc() {
 	sync.mutex_lock(&g_watcher.mutex)
 	defer sync.mutex_unlock(&g_watcher.mutex)

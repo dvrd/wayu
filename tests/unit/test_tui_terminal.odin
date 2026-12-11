@@ -51,10 +51,6 @@ test_signal_handler :: proc(t: ^testing.T) {
 
 	// If we got here without crashing, test passes
 	testing.expect(t, true, "Signal handler setup completed without crash")
-
-	// Verify the global flag exists and can be accessed
-	initial_state := wayu.terminal_resized
-	fmt.printf("Initial terminal_resized state: %v\n", initial_state)
 }
 
 @(test)

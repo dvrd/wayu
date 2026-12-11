@@ -112,8 +112,11 @@ class PluginIntegrationTest
       test_offline_conflicts_reported
       test_ssh_batch_mode_and_timeout
       test_build_regenerates_plugin_loaders
+      test_plugin_changes_rebuild_every_shell
       test_offline_update_ignores_repo_hooks
       test_interrupted_add_kills_git_and_cleans_up
+      test_plugin_check_takes_backup
+      test_remove_keeps_dir_when_config_write_fails
     ensure
       teardown_test_env
     end
@@ -1532,6 +1535,32 @@ class PluginIntegrationTest
           st3)
   end
 
+  # Plugin changes rebuild the loader of every set-up shell, not only $SHELL's.
+  def test_plugin_changes_rebuild_every_shell
+    print "Test: plugin disable/enable/rm rebuild every set-up shell's loader... "
+    run_wayu("--shell zsh init")
+    run_wayu("--shell bash init")
+    dir = "#{@plugins_dir}/multi-x"
+    FileUtils.mkdir_p(dir)
+    File.write("#{dir}/x.plugin.zsh", "# x\n")
+    File.write("#{dir}/x.plugin.bash", "# x\n")
+    seed_plugins([plugin_entry("x", dir).merge("shell" => "BOTH")])
+    _, _, st0 = run_wayu_split("build")
+    read = ->(ext) { File.read("#{@data_dir}/plugins.#{ext}") }
+    mentions = ->(ext) { read.call(ext).include?("x.plugin") }
+    built = st0.success? && mentions.call("zsh") && mentions.call("bash")
+    _, _, st1 = run_wayu_split("--shell zsh plugin disable x")
+    off = !mentions.call("zsh") && !mentions.call("bash")
+    _, _, st2 = run_wayu_split("--shell zsh plugin enable x")
+    on = mentions.call("zsh") && mentions.call("bash")
+    _, _, st3 = run_wayu_split("--shell zsh plugin rm x --yes")
+    gone = !mentions.call("zsh") && !mentions.call("bash")
+    seed_plugins([])
+    ok = built && st1.success? && off && st2.success? && on && st3.success? && gone
+    check("plugin changes rebuild every shell", ok,
+          "built=#{built} off=#{off} on=#{on} gone=#{gone} st=#{[st0, st1, st2, st3].map(&:exitstatus)}", st3)
+  end
+
   # stdout and stderr kept apart (run_wayu merges them).
   def run_wayu_split(args)
     env = ENV.to_h.merge('HOME' => @tmp_home)
@@ -2030,7 +2059,7 @@ class PluginIntegrationTest
       FileUtils.rm_f(pid_file)
       wayu = Process.spawn(env, @wayu_bin, 'plugin', 'add', 'ssh://git.example.test/user/intr.git',
                            out: File::NULL, err: File::NULL, in: File::NULL)
-      deadline = Time.now + 10
+      deadline = Time.now + 20
       sleep 0.05 until File.exist?(pid_file) && File.size?(pid_file) || Time.now > deadline
       ssh_pid = File.read(pid_file).to_i rescue 0
       Process.kill(sig, wayu)
@@ -2040,14 +2069,57 @@ class PluginIntegrationTest
         Process.kill('KILL', wayu) rescue nil
         nil
       end
-      sleep 0.2
-      ssh_alive = ssh_pid > 0 && (Process.kill(0, ssh_pid) rescue false)
+      # A killed ssh answers kill(0) until it is reaped (git dies too, so
+      # launchd/init reaps it): poll instead of one fixed sleep, which a
+      # loaded machine overran.
+      ssh_alive = ssh_pid > 0
+      gone_by = Time.now + 5
+      while ssh_alive && Time.now < gone_by
+        ssh_alive = (Process.kill(0, ssh_pid) rescue false)
+        sleep 0.05 if ssh_alive
+      end
       Process.kill('KILL', ssh_pid) rescue nil if ssh_alive
       unless st && st.exitstatus == want && ssh_pid > 0 && !ssh_alive && !File.exist?("#{@plugins_dir}/intr")
         failures << "#{sig}: exit=#{st&.exitstatus} ssh_pid=#{ssh_pid} ssh_alive=#{ssh_alive} dir=#{File.exist?("#{@plugins_dir}/intr")}"
       end
     end
     check("interrupted add", failures.empty?, failures.join("\n  "), nil)
+  end
+
+  # plugin check rewrites plugins.json (timestamps): back it up first.
+  def test_plugin_check_takes_backup
+    print "Test 65: plugin check backs up plugins.json before saving metadata... "
+    seed_origin_plugin
+    FileUtils.rm_rf("#{@data_dir}/backup")
+
+    output, status = run_wayu("plugin check")
+    ok = status.exitstatus == 0 && backup_files.size == 1
+    check("backups: #{backup_files.size}", ok, output, status)
+  end
+
+  # plugins.json is written before the checkout is deleted: a failed write
+  # leaves the plugin listed and its files in place.
+  def test_remove_keeps_dir_when_config_write_fails
+    print "Test 66: rm keeps the checkout when plugins.json cannot be written... "
+    if Process.uid == 0
+      puts "skipped (root ignores the directory mode)"
+      return
+    end
+
+    seed_origin_plugin
+    dir = "#{@plugins_dir}/origin"
+    # A mutating command first, so the backup dir exists.
+    run_wayu("plugin disable origin")
+    mode = File.stat(@data_dir).mode & 0o7777
+    File.chmod(0o500, @data_dir)
+    begin
+      output, status = run_wayu("plugin rm origin --yes")
+    ensure
+      File.chmod(mode, @data_dir)
+    end
+
+    ok = status.exitstatus != 0 && Dir.exist?(dir) && plugin_names_in_config == ["origin"]
+    check("checkout deleted or config changed", ok, output, status)
   end
 end
 

@@ -7,23 +7,23 @@
 | Category | Convention | Example |
 |----------|-----------|---------|
 | Functions | `snake_case` | `create_backup`, `handle_path_command` |
-| Structs | `PascalCase` | `ConfigEntry`, `BackupInfo` |
+| Structs | `PascalCase` in older modules; `Ada_Case` in newer ones (`Native_Session`, `Shell_Publication`). Match the file you are editing | `ConfigEntry`, `BackupInfo`, `Native_Session` |
 | Enum types | `PascalCase` (optional suffix) | `ShellType`, `ConfigEntryType`, `Alignment`, `BorderStyle` |
 | Enum values (domain) | `SCREAMING_SNAKE` | `PATH`, `ALIAS`, `CONSTANTS` |
 | Enum values (UI) | `PascalCase` | `Left`, `Center`, `Normal`, `Rounded` |
 | Constants (`::`) | `SCREAMING_SNAKE_CASE` | `EXIT_SUCCESS`, `VERSION` |
-| Global mutables | `SCREAMING_SNAKE_CASE` | `DRY_RUN`, `HOME`, `WAYU_CONFIG` |
-| Private globals | `_` prefix | `_GLOBALS_INITIALIZED` |
+| Global mutables | App state lives in the `wayu: AppContext` global (`src/main.odin`); other globals follow the file they are in | `wayu.dry_run`, `wayu.config`, `wayu.data` |
+| File-private globals | `@(private = "file")` | `WAYU_INIT_CHECK` |
 | Local variables | `snake_case` | `backup_dir`, `shell_env`, `read_ok` |
 | Struct fields | `snake_case` | `original_file`, `error_message` |
-| Files | `snake_case.odin` | `config_entry.odin`, `exit_codes.odin` |
+| Files | `snake_case.odin` | `config_entry.odin`, `init_generator.odin` |
 | Packages | `lowercase` / `snake_case` | `wayu`, `test_wayu` |
 | Test functions | `test_<what>_<scenario>` | `test_create_backup_existing_file` |
 
 ### Function naming patterns
 
 - `verb_noun`: `create_backup`, `detect_shell`, `parse_args`
-- Module-scoped: `module_verb_noun`: `table_add_row`, `style_foreground`
+- Module-scoped: `module_verb_noun`: `table_add_row`, `table_render`
 - Handlers: `handle_<command>_command`: `handle_path_command`
 
 ## File Organization
@@ -34,13 +34,11 @@
 ### Logical groupings in `src/`
 
 ```
-Core/Entry (4):     main, exit_codes, shell, types
-Commands (6):       path, alias, constants, completions, backup, plugin
-Config Infra (3):   config_entry, config_specs, preload
-Input/Valid (3):    validation, input, special_chars
-UI/Style (8):       style, theme, colors, layout, table, progress, spinner, form
-Interactive (2):    fuzzy, comp_testing
-Cross-cutting (2):  errors, debug
+Entry/CLI:         main, cli_parser, interfaces, completions, help
+Commands:          path, alias, constants, secrets*, backup, plugin*, doctor, function, script*, search, templates, optimize, hooks, hot_reload, profile, turbo_export, toml*, config_command
+Config infra:      config_entry, config_specs, entries, atomic_io, init_generator, preload, validation, shell, shell_words
+Terminal UI:       colors, style (unicode width helpers), table, tui_core, tui_io, fuzzy
+Native shell:      native_*, prompt, highlight (see AGENTS.md "Key Source Files")
 ```
 
 ## Import Style
@@ -161,10 +159,10 @@ No Result/Error types — just `ok` bools. The only struct-based error is `Valid
 ### Three tiers of error printing
 
 ```odin
-// Tier 1: Simple colored error (stdout via fmt.printf) — for user-facing command errors
+// Tier 1: Simple colored error (stderr) — for user-facing command errors
 print_error("Missing required arguments for '%s %s'", spec.file_name, action)
 
-// Tier 2: Simple error to stderr — for system/internal errors
+// Tier 2: Same output as tier 1 (stderr), the older name — kept for existing callers
 print_error_simple("ERROR: %s", shell_msg)
 
 // Tier 3: Rich error with suggestions (stderr) — for file/config errors
@@ -269,20 +267,6 @@ write_ok := safe_write_file(extra_file, transmute([]byte)final_content)
 if !write_ok { wayu_exit(EXIT_IOERR) }
 ```
 
-### Style system — value-copy builders
-
-```odin
-s := new_style()
-s = style_foreground(s, "green")
-s = style_bold(s, true)
-s = style_border(s, .Rounded)
-s = style_padding(s, 1)
-result := render(s, "Hello World")
-defer delete(result)
-```
-
-Each builder copies the struct, mutates one field, returns the copy. **Not** fluent chaining.
-
 ### Adaptive colors
 
 ```odin
@@ -298,13 +282,9 @@ print_success("Done!")   // Uses get_success() internally
 table := new_table([]string{"Name", "Value"})
 defer table_destroy(&table)
 
-table_style(&table, style_foreground(new_style(), "white"))
-table_header_style(&table, style_bold(style_foreground(new_style(), "cyan"), true))
-table_border(&table, .Normal)
-
 table_add_row(&table, []string{"key", "value"})
 
-output := table_render(table)
+output := table_render(table, get_cli_terminal_width())
 defer delete(output)
 fmt.print(output)
 ```
@@ -312,8 +292,8 @@ fmt.print(output)
 ### Dry-run guard
 
 ```odin
-if DRY_RUN {
-    print_header("DRY RUN - No changes will be made", EMOJI_INFO)
+if wayu.dry_run {
+    print_header("DRY RUN - No changes will be made")
     fmt.printfln("Would add to path.zsh:")
     fmt.printfln("  %s", line)
     fmt.printfln("To apply changes, remove --dry-run flag")

@@ -459,7 +459,8 @@ that as an error, and a value in <code class="nw">secrets.json</code> with no se
 a terminal; one trailing newline is dropped), so it stays out of argv and
 shell history: <code>wayu const get OLD | wayu const add NEW --secret</code>. A value
 given as an argument is accepted with a warning on stderr (other local users
-can read argv with <code class="nw">ps</code>, and it lands in shell history). Like
+can read argv with <code class="nw">ps</code>, and it lands in the history of zsh, bash and fish;
+wayu&#39;s own native shell does not record such a line in <code class="nw">history.jsonl</code>). Like
 <code class="nw">--dry-run</code>, a <code class="nw">--secret</code> at the end of the line is a flag, not part of the
 value. An existing plain constant is converted (its <code class="nw">entries.json</code> entry
 keeps its place, without the value). A plain <code class="nw">add</code> of a name that is a secret exits <code class="nw">65</code>; <code class="nw">--secret</code>
@@ -1467,8 +1468,9 @@ All keyword lookups use Wayu’s history.</p>
 as child processes. Directory and environment changes inside a managed
 function are local to that process. Shell-specific editor plugins and rc files
 belong to their respective interpreters. Use native functions to change the current session, for example
-<code>mkcd() { mkdir -p &quot;$1&quot; &amp;&amp; cd &quot;$1&quot;; }</code>. Functions accept positional parameters,
-<code class="nw">&quot;$@&quot;</code>, <code class="nw">$#</code>, and <code class="nw">return [status]</code>. Use <code class="nw">if/elif/else/fi</code>, <code>for name in ...; do ...; done</code>,
+<code>mkcd() { mkdir -p &quot;$1&quot; &amp;&amp; cd &quot;$1&quot;; }</code>. Functions accept positional parameters
+(<code class="nw">$1</code>, <code class="nw">${1}</code>, <code class="nw">${1:-default}</code>), <code class="nw">&quot;$@&quot;</code>, <code class="nw">$#</code>, <code class="nw">${#}</code>, <code class="nw">${@}</code>, and <code class="nw">return [status]</code>.
+<code class="nw">:</code> does nothing and succeeds, and <code class="nw">.</code> is the same as <code class="nw">source</code>. Use <code class="nw">if/elif/else/fi</code>, <code>for name in ...; do ...; done</code>,
 <code class="nw">while</code>, and <code class="nw">until</code> at the prompt, in a sourced file, or with <code class="nw">-c</code>. Use <code class="nw">break</code> to leave the nearest loop and <code class="nw">continue</code> to skip to its next iteration.</p>
 <p>A standalone assignment such as <code class="nw">editor=vim</code> sets a shell variable. Use
 <code class="nw">export editor</code> to pass it to children or <code class="nw">EDITOR=vim git commit</code> for one command.

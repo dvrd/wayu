@@ -161,6 +161,20 @@ generate_plugins_runtime_config :: proc(shell: ShellType) -> bool {
 	return write_file_atomic(config_path, transmute([]byte)content) == nil
 }
 
+// Regenerate plugins.<ext> for every set-up shell (shells_to_generate).
+// Returns false if any loader could not be written; the others are still written.
+generate_plugins_files_all :: proc() -> bool {
+	shells, n := shells_to_generate()
+	ok := true
+	for shell in shells[:n] {
+		if !generate_plugins_file(shell) {
+			ok = false
+		}
+	}
+
+	return ok
+}
+
 // Generate plugins.{zsh,bash} loader file
 generate_plugins_file :: proc(shell: ShellType, report: ^Shell_Publication = nil) -> bool {
 	if report != nil {
@@ -607,25 +621,37 @@ match_files_with_globs :: proc(dir: string, globs: []string) -> []string {
 	return matches[:]
 }
 
-// Simple glob matching (* and ?)
+// Glob matching: `*` matches any run of bytes (including none), `?` matches
+// exactly one byte, everything else is literal. Byte-wise: plugin file names
+// are ASCII in practice.
 match_simple_glob :: proc(name, pattern: string) -> bool {
-	// Common patterns
-	if pattern == "*" {
-		return true
-	}
-	if pattern == "*.zsh" || pattern == "*.bash" || pattern == "*.sh" {
-		return strings.has_suffix(name, pattern[1:]) // Skip the *
-	}
-	if strings.contains(pattern, "*") {
-		// Handle patterns like "*.plugin.zsh"
-		parts := strings.split(pattern, "*")
-		defer delete(parts)
-		if len(parts) == 2 {
-			return strings.has_prefix(name, parts[0]) && strings.has_suffix(name, parts[1])
+	n := 0
+	p := 0
+	star := -1
+	mark := 0
+
+	for n < len(name) {
+		if p < len(pattern) && pattern[p] == '*' {
+			star = p
+			mark = n
+			p += 1
+		} else if p < len(pattern) && (pattern[p] == '?' || pattern[p] == name[n]) {
+			p += 1
+			n += 1
+		} else if star >= 0 {
+			p = star + 1
+			mark += 1
+			n = mark
+		} else {
+			return false
 		}
 	}
-	// Exact match
-	return name == pattern
+
+	for p < len(pattern) && pattern[p] == '*' {
+		p += 1
+	}
+
+	return p == len(pattern)
 }
 
 // Quote `s` as a single shell word. POSIX (zsh/bash): wrap in '...' and

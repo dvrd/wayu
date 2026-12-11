@@ -24,7 +24,7 @@ Leave a blank line after every complete `defer` statement, including between con
 
 ## Project Overview
 
-wayu is a native shell and shell configuration manager written in Odin. It manages PATH entries, aliases, environment constants, `[tools]` loaders, a native prompt (zsh, fish), plugins, functions and completions. User-edited files live in the config dir `~/.config/wayu/` (`WAYU_CONFIG_DIR`): wayu.toml, hooks.conf, extra.<ext>, tools.<ext>, functions/. Data wayu manages lives in the data dir `${XDG_DATA_HOME:-~/.local/share}/wayu/` (`WAYU_DATA_DIR`): entries.json (PATH entries, aliases, constants), plugins.json, and the generated runtime files (init.<ext>, core.<ext>, path_sync.<ext>, plugins, completions, backups, the lock).
+wayu is a native shell and shell configuration manager written in Odin. It manages PATH entries, aliases, environment constants, `[tools]` loaders, a native prompt (zsh, fish), plugins, functions and completions. User-edited files live in the config dir `~/.config/wayu/` (`WAYU_CONFIG_DIR`): wayu.toml, hooks.conf, extra.<ext>, tools.<ext>. Data wayu manages lives in the data dir `${XDG_DATA_HOME:-~/.local/share}/wayu/` (`WAYU_DATA_DIR`): entries.json (PATH entries, aliases, constants), plugins.json, functions/, scripts/, bin/, and the generated runtime files (init.<ext>, core.<ext>, path_sync.<ext>, plugins, completions, backups, the lock).
 
 User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md](docs/cli.md) (every command/flag, `--json` shapes, exit codes), [docs/config-reference.md](docs/config-reference.md) (wayu.toml, entries.json and the other config files), [docs/UPGRADING.md](docs/UPGRADING.md) (behavior changes per release), [docs/STABILITY.md](docs/STABILITY.md) (what is stable, migration and deprecation policy).
 
@@ -128,7 +128,7 @@ needs a deprecation warning for at least one minor release first.
 |------|---------|
 | `src/main.odin` | Entry point, argument parsing, init command, CLI dispatch |
 | `src/cli_parser.odin` | CLI argument parsing: global flags, command + action resolution |
-| `src/shell.odin` | Shell detection, extension mapping, Fish init generation |
+| `src/shell.odin` | Shell detection, extension mapping, rc/startup file paths, shell and fish quoting/escaping helpers (Fish init generation is `build_core_content_fish` in `src/init_generator.odin`) |
 | `src/entries.odin` | Entry store `<data>/entries.json`: strict parse, stable serialize, atomic save, upsert/delete under the lock |
 | `src/path.odin` | PATH management (entries.json) |
 | `src/alias.odin` | Alias management + alias sources |
@@ -172,13 +172,31 @@ needs a deprecation warning for at least one minor release first.
 | `src/hot_reload.odin` | `wayu reload`/`watch`: file watcher, debounced core regeneration |
 | `src/profile.odin` | `wayu build profile`: startup timing + per-section/tool/plugin breakdown (zsh, bash 5+) |
 | `src/tui_core.odin` | Shared terminal lifecycle and rendering for interactive commands |
-| `src/tui_io.odin` | Terminal I/O for the pickers (fuzzy select, warp): raw mode, input, screen buffer, events, colors |
+| `src/tui_io.odin` | Terminal I/O for `warp edit`: raw mode, input, screen buffer, events, colors; `wayu_exit` |
+| `src/native_shell.odin` | The native shell: `Native_Session`, `run_native_shell` (the default entry point), parsing into pipelines, expansion, builtins, redirection, pipeline execution, `native_eval` |
+| `src/native_language.odin` | Shell language: `Native_Parser` (keywords, lists, `if` bodies) and the node runner (`native_run_list`, `native_run_node`) |
+| `src/native_bindings.odin` | Variable bindings: `native_value`, `native_assign`, `native_bind` / `native_restore` (saved bindings) |
+| `src/native_arithmetic.odin` | Arithmetic expression evaluator (`native_arithmetic`) |
+| `src/native_defer.odin` | Deferred commands (`native_register_defer`, `native_run_deferred`) |
+| `src/native_diagnostics.odin` | Source locations, function definitions (`native_define`), `native_eval_at`, failure reports |
+| `src/native_jobs.odin` | Job and process tracking: status, wait, resume, reap |
+| `src/native_config.odin` | Session configuration: resource limits, login PATH, config stamp and reload when files change |
+| `src/native_editor.odin` | Line editor: edit/undo/redo, display, key decoding (`native_edit_line`), word motion |
+| `src/native_history.odin` | Command history file: load, retain, sync between sessions, foreign shell history import |
+| `src/native_history_search.odin` | History search (including atuin records): candidates, matching, parsing of atuin durations and times |
+| `src/native_completion.odin` | Tab completion: commands, arguments, directories |
+| `src/native_suggest.odin` | Inline suggestions (config, history and atuin matches) |
+| `src/native_highlight.odin` | Live syntax highlighting of the line being edited (style table, regions, bracket matching) |
+| `src/native_prompt.odin` | Native prompt rendering: values (pwd, git branch, ...), module formats, caching |
+| `src/native_jump.odin` | Directory jump (`z`) scoring and visit store: record, age, score, match |
+| `src/native_directory_browser.odin` | `wayu warp`: `warp_jump`, `handle_warp`, the directory picker and `warp edit` editor |
+| `src/help.odin` | Help screen layout: usage lines, panels, example blocks, width and frame colors |
 | `src/prompt.odin` | Native zsh + fish prompt (opt-in: `[prompt] enabled = true`) + vi-mode; values escaped |
 | `src/highlight.odin` | Built-in zsh syntax highlighting (opt-in: `[settings] highlight`): style table (`HIGHLIGHT_STYLES`), `highlight_styles` reading/validation, emits `src/highlight.zsh` (embedded with `#load`) into core.zsh |
-| `src/fuzzy.odin` | Fuzzy matching, interactive terminal selection, completions extraction |
+| `src/fuzzy.odin` | Fuzzy matching, interactive terminal selection |
 | `src/interfaces.odin` | Shared types (TomlConfig, etc.), exit codes, debug |
 | `src/colors.odin` | ANSI color profiles + output helpers |
-| `src/style.odin` | Terminal styling: render pipeline, text styling, unicode width utilities |
+| `src/style.odin` | Terminal width utilities (`visual_width`, rune widths) and `BorderStyle` |
 
 ### Config File Format
 
@@ -239,12 +257,17 @@ if !wayu.yes_flag {
 
 Every exit goes through `wayu_exit(code)` (`src/tui_io.odin`), which restores the terminal first when a terminal picker owns it: on Linux the Odin runtime's `os.exit` is a raw `exit_group` that skips atexit handlers, so a bare `os.exit` reachable from a picker would leave the shell in raw mode on the alternate screen. Forked children use `posix._exit`.
 
+Any code that switches the terminal out of its cooked modes registers with the restore registry in `src/terminal.odin`: call `terminal_raw_enter(fd, saved_modes, …)` right after the `tcsetattr` into raw mode succeeds and `terminal_raw_leave()` where it puts the saved modes back. `wayu_exit`, the atexit handler and the fatal-signal handlers restore the terminal through `terminal_raw_restore()` (async-signal-safe; nested raw modes keep the outermost saved state), so an exit while the picker, the TUI or the native line editor owns the terminal never leaves it raw. Read the window size with `terminal_size(fd)`.
+
 ## Testing Structure
 
 ```
 tests/
 ├── unit/          # Odin unit tests, one file per module (test_cli_doc.odin checks docs/cli.md against WAYU_COMMAND_SPECS)
-├── integration/   # Ruby, end-to-end CLI behavior (run_all.rb; fixtures/init-prev.zsh = previous release's init.zsh; test_exit_codes.rb runs docs/cli.md's exit code table)
+├── integration/   # End-to-end CLI behavior: Odin suites (*.odin; exit_codes.odin runs docs/cli.md's exit code table) and Ruby suites (test_*.rb; run_all.rb; fixtures/init-prev.zsh = previous release's init.zsh)
+├── scenarios/     # Ruby scenario campaigns (campaign.json/.md, entry_model.rb, publication_phases.rb)
+├── ecosystem/     # Tool ecosystem smoke test (fetch.py, smoke.rb, tools.json)
+├── highlight_diff/ # Highlight corpus comparison (run.rb, corpus.txt, expected.txt)
 ├── tui/           # Unicode width table generator
 ├── release/       # Pre-ship checks, run by hand (macOS): upgrade_from_release.sh (previous tag → this build), fresh_shells.sh (clean install, zsh/bash/fish), bash_trial.sh
 └── benchmark/     # startup.sh: shell startup timing (hyperfine); compare.sh: vs other zsh setups (zsh-bench); budget.sh: CI startup budget
@@ -252,7 +275,7 @@ tests/
 
 **Startup budget** (`tests/benchmark/budget.sh`, CI workflow `startup-budget.yml`, ubuntu + macOS): fixed config in a temp HOME (PATH entries, aliases, constants, a file-backend secret, one `[tools]` entry, native prompt), median of interleaved `zsh -i -c exit` / `bash -i -c exit` runs with wayu vs an empty rc; fails when wayu adds more than max(30 ms, 2x the empty shell). Run it locally with `./build_it && tests/benchmark/budget.sh` before merging anything that touches generated shell code; the header has the calibration. Raise the budget only with numbers.
 
-Unit tests: `tests/unit/test_<module>.odin`. Scratch files/dirs go under `test_tmp(name)` (`tests/unit/test_tmp.odin`, per-process root) — never a fixed `/tmp/...` path: other worktrees run the suite concurrently. Process-lifetime caches in `src/` allocate from `runtime.heap_allocator()`, or the first test to fill them reports a leak. Integration tests spawn the compiled binary and check stdout/stderr/exit codes.
+Unit tests: `tests/unit/test_<module>.odin`. Scratch files/dirs go under `test_tmp(name)` (`tests/unit/test_tmp.odin`, per-process root) — never a fixed `/tmp/...` path: other worktrees run the suite concurrently. Process-lifetime caches in `src/` allocate from `runtime.heap_allocator()`, or the first test to fill them reports a leak. Integration tests spawn the compiled binary and check stdout/stderr/exit codes. `./build_it integration` runs the Odin suites first, then the Ruby suites; naming tests (`./build_it integration integration.NAME`) runs only those Odin tests and skips the Ruby suites.
 
 ## Shell-Specific Notes
 

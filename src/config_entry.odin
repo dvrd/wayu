@@ -159,13 +159,6 @@ entry_add_is_valid :: proc(spec: ^ConfigEntrySpec, entry: ConfigEntry) -> bool {
 	return v.valid
 }
 
-// True when `name` is an alias / constant of the store. An unreadable store
-// counts as present: the writer reports that error itself.
-entry_exists_in_store :: proc(spec: ^ConfigEntrySpec, name: string) -> bool {
-	_, found := entry_store_value(spec, name)
-	return found
-}
-
 // The stored value of alias / constant `name`, for the remove hooks' {value}
 // (OKAMI-334): the alias command or the constant value, "" for an encrypted
 // secret (hooks never see one). found=false when `name` is not in the store,
@@ -291,20 +284,6 @@ handle_config_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []st
 		print_config_help(spec)
 		wayu_exit(EXIT_USAGE)
 	}
-}
-
-// Helper: Read all entries of `spec`'s type from the entry store (exits
-// EXIT_CONFIG when entries.json is malformed). Free with cleanup_entries.
-read_config_entries :: proc(spec: ^ConfigEntrySpec) -> []ConfigEntry {
-	switch spec.type {
-	case .PATH:
-		return read_path_config_entries()
-	case .ALIAS:
-		return read_alias_entries()
-	case .CONSTANT:
-		return read_env_entries()
-	}
-	return {}
 }
 
 // Helper: Parse command line args to entry

@@ -37,6 +37,7 @@ class FishIntegrationTest
       test_all_generated_fish_files_parse
       test_fish_parity_tools_functions_path_sync
       test_fish_native_prompt
+      test_fish_prompt_localip_cache
       test_fish_turbo_export
     ensure
       teardown_test_env
@@ -453,6 +454,46 @@ class FishIntegrationTest
       else
         puts "✗"
         puts "  build=#{berr[0, 200]} out=#{out.inspect} err=#{err.strip[0, 400]}"
+        @failed += 1
+      end
+    ensure
+      FileUtils.rm_rf(home)
+    end
+  end
+
+  # {localip} is looked up on cd or every 20th prompt, not before every prompt.
+  def test_fish_prompt_localip_cache
+    print "Test: fish prompt caches {localip} (5 prompts, 1 lookup; cd refreshes)... "
+    fish = fish_bin
+    unless fish
+      puts "SKIP (fish not installed)"; return
+    end
+    toml = "\n[prompt]\nenabled = true\nformat = \"{localip} {character} \"\n[prompt.interactive]\nasync_rprompt = false\n"
+    home, env, berr = fish_home('wayu_fish_localip', toml)
+    begin
+      data = "#{home}/.local/share/wayu"
+      FileUtils.mkdir_p(["#{home}/bin", "#{home}/sub"])
+      File.write("#{home}/bin/ipconfig", "#!/bin/sh\necho x >> \"$HOME/ipcalls\"\necho 10.1.2.3\n")
+      File.chmod(0o755, "#{home}/bin/ipconfig")
+      script = <<~FISH
+        source #{data}/init.fish
+        for i in 1 2 3 4 5
+            emit fish_prompt
+        end
+        echo "[p]"(fish_prompt | string collect)
+        cd #{home}/sub
+        emit fish_prompt
+      FISH
+      out, err, st = Open3.capture3(env.merge('PATH' => "#{home}/bin:#{File.dirname(fish)}:/usr/bin:/bin", 'TERM' => 'dumb'),
+                                    fish, '-i', '--no-config', '-c', script)
+      err = err.lines.reject { |l| l.match?(/\Awarning: (TERM|Using fallback|Could not set up terminal)/) }.join
+      calls = File.exist?("#{home}/ipcalls") ? File.read("#{home}/ipcalls").lines.size : 0
+      ok = berr.empty? && st.success? && err.strip.empty? && calls == 2 && out.include?('10.1.2.3')
+      if ok
+        puts "✓"; @passed += 1
+      else
+        puts "✗"
+        puts "  calls=#{calls} out=#{out.inspect} err=#{err.strip[0, 400]}"
         @failed += 1
       end
     ensure

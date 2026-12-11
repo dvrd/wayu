@@ -561,38 +561,17 @@ secrets_names :: proc() -> []string {
 	return names
 }
 
-// Is `name` stored as a secret? (Malformed store: false.)
-secrets_has :: proc(name: string) -> bool {
-	for n in secrets_names() {
-		if n == name {
-			return true
-		}
-	}
-	return false
-}
-
 // ---------------------------------------------------------------------------
 // Master key for a store operation
 // ---------------------------------------------------------------------------
 
-// keystore_load, plus the one-time move of a wayu 6.0 key: when the
+// keystore_load_item, plus the one-time move of a wayu 6.0 key: when the
 // per-data-dir item is missing but the shared 6.0 item (keystore_load_legacy)
 // decrypts this data dir's secrets.json, the key is stored under the new
 // item and used. The 6.0 item is kept (another data dir may still need it);
 // the notice names the command that deletes it. Reads secrets.json directly
 // (not secrets_store_load, which calls back here through rekey recovery).
-secrets_key_load :: proc(
-	backend: Secrets_Backend,
-) -> (
-	key: [SECRETS_KEY_SIZE]byte,
-	status: Key_Status,
-	msg: string,
-) {
-	key, _, status, msg = secrets_key_load_item(backend)
-	return
-}
-
-// secrets_key_load, plus the local state stored after the key
+// Also returns the local state stored after the key
 // (keystore_decode_item; "" for a moved 6.0 key).
 secrets_key_load_item :: proc(
 	backend: Secrets_Backend,

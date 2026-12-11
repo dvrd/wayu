@@ -140,6 +140,7 @@ rc_keep :: proc(reason: string) -> RcClass {
 
 // Classify one line (or a `\`-continued statement) on its own. For tests and
 // callers holding a single statement; rc files go through rc_scan_content.
+@(require) // used only by the unit tests
 rc_classify_line :: proc(line: string, ctx: RcContext) -> RcClass {
 	context.allocator = context.temp_allocator
 	stmts := shell_parse_statements(line, .FISH if ctx.shell == .FISH else .POSIX)
@@ -1573,6 +1574,9 @@ optimize_apply :: proc(
 	}
 	defer entries_store_destroy(&store)
 
+	// Secrets this run created (not secret before, not in secrets.json): the
+	// ones to remove again when entries.json cannot be saved.
+	added_secrets := make([dynamic]string, context.temp_allocator)
 	for &f in plan.files {
 		for &fd in f.findings {
 			c := &fd.class
@@ -1580,13 +1584,20 @@ optimize_apply :: proc(
 				continue
 			}
 			secret := c.secret
+			was_secret := false
 			if i := entries_find(&store, .ENV, c.name); i >= 0 && store.env[i].secret {
 				secret = true
+				was_secret = true
 			}
 			if !secret {
 				continue
 			}
-			if _, ok2, e := secrets_set(c.name, c.value); !ok2 {
+			existed, ok2, e := secrets_set(c.name, c.value)
+			if ok2 && !existed && !was_secret {
+				append(&added_secrets, c.name)
+			}
+
+			if !ok2 {
 				if !quiet {
 					print_warning(
 						"%s stays in %s: cannot store it encrypted (%s)",
@@ -1603,6 +1614,18 @@ optimize_apply :: proc(
 
 	if optimize_merge_store(&store, plan) {
 		if !entries_save(&store) {
+			// Undo this run's secrets: nothing references them now.
+			for name in added_secrets {
+				if _, rok, rerr := secrets_remove(name); !rok {
+					return 0, false, fmt.tprintf(
+						"could not update %s; %s stays in secrets.json (%s)",
+						ENTRIES_FILE,
+						name,
+						rerr,
+					)
+				}
+			}
+
 			return 0, false, fmt.tprintf("could not update %s", ENTRIES_FILE)
 		}
 	}

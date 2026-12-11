@@ -4,6 +4,7 @@ import wayu "../../src"
 import "core:c"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
@@ -108,6 +109,9 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	send(t, master, "\x1b[200~printf '%s' 'first\nsecond界'\x1b[201~\r")
 	expect_text(t, master, "\x1b[?2004lfirst\r\nsecond界")
 	expect_text(t, master, "wayu> ")
+	send(t, master, "\x1b[200~echo pa\recho pb\x1b[201~\r")
+	expect_text(t, master, "pa\r\npb\r\n")
+	expect_text(t, master, "wayu> ")
 	send(t, master, "cat ~/file\t\r")
 	expect_text(t, master, "\x1b[?2004lcompleted file\r\n")
 	expect_text(t, master, "wayu> ")
@@ -174,6 +178,87 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	modes: posix.termios
 	testing.expect_value(t, posix.tcgetattr(master, &modes), .OK)
 	testing.expect(t, .ECHO in modes.c_lflag && .ICANON in modes.c_lflag)
+}
+
+Restore_Case :: struct {
+	name:   string,
+	signal: posix.Signal,
+	keys:   string,
+}
+
+@(test)
+native_terminal_restore :: proc(t: ^testing.T) {
+	cases := []Restore_Case {
+		{"SIGTERM", .SIGTERM, ""},
+		{"SIGHUP", .SIGHUP, ""},
+		{"exit", nil, "exit\r"},
+		{"ctrl-d", nil, "\x04"},
+	}
+	for c_ in cases {
+		restore_case(t, c_, "")
+	}
+	restore_case(t, {"picker SIGTERM", .SIGTERM, ""}, "\x12")
+}
+
+restore_case :: proc(t: ^testing.T, c_: Restore_Case, open_keys: string) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	if open_keys != "" {
+		data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+		testing.expect_value(t, os.make_directory_all(data), nil)
+		write_fixture(t, fmt.tprintf("%s/history.jsonl", data), "\"echo one\"\n\"echo two\"\n")
+	}
+	master, pid := start_native_pty(t, cli)
+	reaped := false
+	status: c.int
+	defer {
+		posix.close(master)
+		if !reaped {
+			posix.kill(pid, .SIGKILL)
+			for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+		}
+	}
+
+	expect_text(t, master, "wayu> ")
+	raw: posix.termios
+	testing.expect_value(t, posix.tcgetattr(master, &raw), .OK)
+	testing.expectf(t, .ECHO not_in raw.c_lflag, "%s: prompt is not in raw mode", c_.name)
+
+	if open_keys != "" {
+		send(t, master, open_keys)
+		expect_text(t, master, "2/2")
+	}
+	if c_.signal != nil {
+		testing.expect_value(t, posix.kill(pid, c_.signal), .OK)
+		expect_text(t, master, "\x1b[?2004l")
+	} else {
+		send(t, master, c_.keys)
+	}
+	for {
+		r := posix.waitpid(pid, &status, {})
+		if r == pid {
+			reaped = true
+			break
+		}
+		if r < 0 && posix.errno() != .EINTR {
+			break
+		}
+	}
+	testing.expectf(t, reaped, "%s: child was not reaped", c_.name)
+
+	modes: posix.termios
+	testing.expect_value(t, posix.tcgetattr(master, &modes), .OK)
+	testing.expectf(
+		t,
+		.ECHO in modes.c_lflag && .ICANON in modes.c_lflag,
+		"%s: terminal left in raw mode",
+		c_.name,
+	)
+	if c_.signal == .SIGHUP {
+		testing.expect(t, posix.WIFSIGNALED(status), "SIGHUP: child did not die by signal")
+		testing.expect_value(t, posix.WTERMSIG(status), posix.Signal.SIGHUP)
+	}
 }
 
 @(test)
@@ -363,6 +448,152 @@ rprompt_format = "[branch={git_branch},changes={git_pending}](yellow)"
 	expect_text(t, fd, "\x1b[2mALPHA")
 }
 
+// A project with its own rust-toolchain.toml, in the directory or a parent
+// (rustup could run a binary from the repo), gets no version probe;
+// elsewhere the version is shown without its control characters.
+@(test)
+native_prompt_version_probe_trust :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	pinned := fmt.tprintf("%s/pinned", cli.home)
+	sub := fmt.tprintf("%s/pinned/src", cli.home)
+	plain := fmt.tprintf("%s/plain", cli.home)
+	bin := fmt.tprintf("%s/bin", cli.home)
+	for dir in ([]string{config, sub, plain, bin}) {
+		testing.expect_value(t, os.make_directory_all(dir), nil)
+	}
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", config),
+		`[prompt]
+enabled = true
+format = "{dir} {language_context}\n{character} "
+[prompt.dir]
+format = "[$basename](cyan bold)"
+[prompt.contexts.rust]
+format = "rust $version"
+detect = ["Cargo.toml"]
+[prompt.interactive]
+rprompt_format = "[changes={git_pending}](yellow)"
+`,
+	)
+	for dir in ([]string{pinned, sub, plain}) {
+		write_fixture(t, fmt.tprintf("%s/Cargo.toml", dir), "[package]\nname = \"x\"\n")
+	}
+	write_fixture(
+		t,
+		fmt.tprintf("%s/rust-toolchain.toml", pinned),
+		"[toolchain]\npath = \"./tc\"\n",
+	)
+	rustc := fmt.tprintf("%s/rustc", bin)
+	write_fixture(
+		t,
+		rustc,
+		"#!/bin/sh\ntouch \"$HOME/ran\"\nprintf 'rustc 9.9.9\\033]0;pwned\\007\\n'\n",
+	)
+	testing.expect_value(t, os.chmod(rustc, {.Read_User, .Write_User, .Execute_User}), nil)
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", bin))
+	sh := cli
+	sh.binary = "/bin/sh"
+	checked_cli(t, sh, "-c", `cd "$HOME/pinned" && git init -q`)
+	// One session per start dir: the pin in the dir itself, then in its
+	// parent. The worker counts first and probes the version last: once the
+	// count (Cargo.toml, rust-toolchain.toml, src/) is shown, a probe would
+	// have run.
+	for start in ([]string{"pinned", "pinned/src"}) {
+		write_fixture(
+			t,
+			fmt.tprintf("%s/config.wayu", config),
+			fmt.tprintf(`cd "$HOME/%s"`, start),
+		)
+		fd, pid := start_native_pty(t, cli)
+		defer {
+			posix.close(fd)
+			posix.kill(pid, .SIGKILL)
+			rc: c.int
+			for posix.waitpid(pid, &rc, {}) < 0 && posix.errno() == .EINTR {}
+		}
+
+		_, _, base := strings.partition(start, "/")
+		expect_text(t, fd, fmt.tprintf("%s rust ", base if base != "" else start))
+		expect_text(t, fd, "changes=3")
+		testing.expect(
+			t,
+			!os.exists(fmt.tprintf("%s/ran", cli.home)),
+			fmt.tprintf("rustc ran under rust-toolchain.toml (%s)", start),
+		)
+		if start == "pinned/src" {
+			send(t, fd, "cd ../../plain\r")
+			frame := expect_text(t, fd, "plain rust 9.9.9]0;pwned")
+			testing.expect(t, os.exists(fmt.tprintf("%s/ran", cli.home)), "rustc not probed")
+			testing.expect(
+				t,
+				!strings.contains(frame, "\x1b]0;"),
+				"version wrote an escape sequence",
+			)
+		}
+	}
+}
+
+// Each Enter does bounded work: the {localip} lookup and the version probe
+// run once, not before every prompt.
+@(test)
+native_prompt_cached_probes :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	project := fmt.tprintf("%s/project", cli.home)
+	bin := fmt.tprintf("%s/bin", cli.home)
+	for dir in ([]string{config, project, bin}) {
+		testing.expect_value(t, os.make_directory_all(dir), nil)
+	}
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", config),
+		`[prompt]
+enabled = true
+format = "{dir} {language_context} {localip}\n{character} "
+[prompt.contexts.rust]
+format = "rust $version"
+detect = ["Cargo.toml"]
+[prompt.interactive]
+rprompt_format = "[changes={git_pending}](yellow)"
+`,
+	)
+	write_fixture(t, fmt.tprintf("%s/config.wayu", config), `cd "$HOME/project"`)
+	write_fixture(t, fmt.tprintf("%s/Cargo.toml", project), "[package]\nname = \"x\"\n")
+	ipconfig := fmt.tprintf("%s/ipconfig", bin)
+	rustc := fmt.tprintf("%s/rustc", bin)
+	write_fixture(t, ipconfig, "#!/bin/sh\necho x >> \"$HOME/ipcalls\"\necho 10.1.2.3\n")
+	write_fixture(t, rustc, "#!/bin/sh\necho x >> \"$HOME/rustcalls\"\necho 'rustc 9.9.9'\n")
+	for tool in ([]string{ipconfig, rustc}) {
+		testing.expect_value(t, os.chmod(tool, {.Read_User, .Write_User, .Execute_User}), nil)
+	}
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", bin))
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		rc: c.int
+		for posix.waitpid(pid, &rc, {}) < 0 && posix.errno() == .EINTR {}
+	}
+	expect_text(t, fd, "rust 9.9.9 10.1.2.3")
+	for _ in 0 ..< 4 {
+		send(t, fd, "true\r")
+		expect_text(t, fd, "\x1b[?2004l")
+		expect_text(t, fd, "rust 9.9.9 10.1.2.3")
+	}
+	for name in ([]string{"ipcalls", "rustcalls"}) {
+		data, err := os.read_entire_file_from_path(
+			fmt.tprintf("%s/%s", cli.home, name),
+			context.temp_allocator,
+		)
+		testing.expect_value(t, err, nil)
+		testing.expect_value(t, strings.count(string(data), "x\n"), 1)
+	}
+}
+
 @(test)
 native_syntax_highlight :: proc(t: ^testing.T) {
 	for mode in ([]string{"enabled", "disabled", "plain"}) {
@@ -479,6 +710,70 @@ done
 	expect_text(t, fd, "\x1b[38;5;244mexecutable")
 }
 
+
+// Types "echo zzz-" and Enter into a native shell whose Atuin is the given
+// script, and returns what the terminal showed up to the command's output.
+atuin_typing_session :: proc(t: ^testing.T, atuin_script: string) -> string {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	testing.expect_value(t, os.make_directory_all(config), nil)
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", config),
+		`[autosuggest]
+enabled = true
+style = "fg=244"
+[tools]
+atuin = {kind = "evalcache", args = "init zsh"}
+`,
+	)
+	history := fmt.tprintf("%s/.zsh_history", cli.home)
+	write_fixture(t, history, ": 1700000000:0;echo unrelated\n")
+	set_cli_env(&cli, "HISTFILE", history)
+	set_cli_env(&cli, "NO_COLOR", "")
+	set_cli_env(&cli, "WAYU_PLAIN", "")
+	set_cli_env(&cli, "TERM", "xterm-256color")
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", cli.home))
+	path := fmt.tprintf("%s/atuin", cli.home)
+	write_fixture(t, path, atuin_script)
+	testing.expect_value(t, os.chmod(path, {.Read_User, .Write_User, .Execute_User}), nil)
+
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		rc: c.int
+		for posix.waitpid(pid, &rc, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo zzz-\r")
+	shown := expect_text(t, fd, "\x1b[?2004lzzz-\r\n")
+	return strings.clone(shown, context.temp_allocator)
+}
+
+@(test)
+native_autosuggest_atuin_deadline :: proc(t: ^testing.T) {
+	// A stalled Atuin (the sleep outlasts expect_text's 5 s) must not block typing.
+	atuin_typing_session(t, "#!/bin/sh\nsleep 20\n")
+
+	// Output cut mid-record (no closing marker) is never offered.
+	shown := atuin_typing_session(
+		t,
+		`#!/bin/sh
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = --format ]; then shift; format=$1; fi
+  shift
+done
+marker=${format%%\{command\}*}
+printf '%s%s%s\n' "$marker" 'echo zzz-whole' "$marker"
+printf '%s%s' "$marker" 'echo zzz-partial'
+`,
+	)
+	testing.expect(t, !strings.contains(shown, "partial"), shown)
+}
 
 @(test)
 native_argument_completion :: proc(t: ^testing.T) {
@@ -870,4 +1165,56 @@ native_history_picker :: proc(t: ^testing.T) {
 			lines[5],
 		)
 	}
+}
+
+// A secret passed on the command line runs, but wayu's own history file
+// never records it; the next command is recorded as usual.
+@(test)
+native_history_skips_inline_secrets :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	launching := fmt.tprintf("%s/empty_history", cli.home)
+	write_fixture(t, launching, "")
+	set_cli_env(&cli, "HISTFILE", launching)
+	set_cli_env(&cli, "ATUIN_SESSION", "")
+	path, _ := os.lookup_env("PATH", context.temp_allocator)
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:%s", filepath.dir(cli.binary), path))
+	cfg := fmt.tprintf("%s/.config/wayu", cli.home)
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	os.make_directory_all(cfg)
+	os.make_directory_all(data)
+	// The file backend keeps the test away from the real keychain.
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", cfg),
+		"[secrets]\nbackend = \"file\"\n\n[autosuggest]\naccept_keybind = \"ctrl+m\"\n",
+	)
+	history := fmt.tprintf("%s/history.jsonl", data)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "wayu const add DEMO_TOKEN plain-value-123 --secret\r")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo after\r")
+	expect_text(t, fd, "after\r\n")
+	expect_text(t, fd, "wayu> ")
+
+	commands := history_commands(t, history)
+	testing.expectf(t, strings.contains(commands, "echo after"), "history: %s", commands)
+	testing.expectf(
+		t,
+		!strings.contains(commands, "plain-value-123"),
+		"secret recorded: %s",
+		commands,
+	)
+	raw := read_fixture(t, history)
+	testing.expectf(t, !strings.contains(raw, "plain-value-123"), "secret in file: %s", raw)
+	testing.expect(t, os.exists(fmt.tprintf("%s/secrets.json", data)))
 }

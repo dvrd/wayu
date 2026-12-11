@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
+import "core:time"
 
 Native_Prompt_Values :: struct {
 	pwd, dir, basename, branch, context_name, version, pending, localip: string,
@@ -14,7 +15,16 @@ Native_Prompt_Values :: struct {
 // metadata on the session heap, scoped to its directory, branch and language.
 Native_Prompt_Cache :: struct {
 	pwd, branch, context_name, version, pending: string,
+	// PATH the cached version was probed under, and the last {localip}
+	// lookup: both outlive prompts whose directory or branch changed.
+	path, localip:                               string,
+	localip_at:                                  time.Tick,
+	localip_set:                                 bool,
 }
+
+NATIVE_LOCALIP_TTL :: 60 * time.Second
+NATIVE_LOCALIP_TIMEOUT_MS :: 300
+NATIVE_LOCALIP_MAX_BYTES :: 256
 
 native_prompt_cache_matches :: proc(c: ^Native_Prompt_Cache, v: Native_Prompt_Values) -> bool {
 	return c.pwd == v.pwd && c.branch == v.branch && c.context_name == v.context_name
@@ -30,6 +40,10 @@ native_prompt_cache_update :: proc(c: ^Native_Prompt_Cache, v: Native_Prompt_Val
 		context_name = strings.clone(v.context_name),
 		version      = strings.clone(v.version),
 		pending      = strings.clone(v.pending),
+		path         = c.path,
+		localip      = c.localip,
+		localip_at   = c.localip_at,
+		localip_set  = c.localip_set,
 	}
 	delete(c.pwd)
 	delete(c.branch)
@@ -87,6 +101,13 @@ native_prompt_values :: proc(s: ^Native_Session) -> (v: Native_Prompt_Values) {
 	}
 	v.pwd, _ = os.get_working_directory(context.temp_allocator)
 	v.dir = v.pwd
+	// A cached version came from the toolchains on the old PATH.
+	if path := os.get_env("PATH", context.temp_allocator); path != s.prompt_cache.path {
+		delete(s.prompt_cache.path)
+		delete(s.prompt_cache.version)
+		s.prompt_cache.path = strings.clone(path)
+		s.prompt_cache.version = ""
+	}
 	home := os.get_env("HOME", context.temp_allocator)
 	if home != "" {
 		if resolved, err := os.get_absolute_path(home, context.temp_allocator); err == nil {
@@ -104,15 +125,29 @@ native_prompt_values :: proc(s: ^Native_Session) -> (v: Native_Prompt_Values) {
 		v.branch = native_prompt_branch(v.pwd)
 	}
 	if strings.contains(s.prompt.format, "{localip}") {
-		output := capture_command(
-			{
-				"sh",
-				"-c",
-				`ipconfig getifaddr en0 2>/dev/null || ip -4 route get 1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1);exit}}'`,
-			},
-		)
-		v.localip = strings.clone(output, context.temp_allocator)
-		delete(output)
+		c := &s.prompt_cache
+		if !c.localip_set || time.tick_since(c.localip_at) >= NATIVE_LOCALIP_TTL {
+			r := run_command_timeout(
+				{
+					"sh",
+					"-c",
+					`ipconfig getifaddr en0 2>/dev/null || ip -4 route get 1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1);exit}}'`,
+				},
+				NATIVE_LOCALIP_TIMEOUT_MS,
+				max_capture = NATIVE_LOCALIP_MAX_BYTES,
+			)
+			defer command_result_destroy(&r)
+
+			// A failed or timed-out lookup keeps the previous value; the
+			// time still advances so a stalled lookup is not retried every prompt.
+			if r.ok {
+				delete(c.localip)
+				c.localip = strings.clone(r.stdout)
+			}
+			c.localip_at = time.tick_now()
+			c.localip_set = true
+		}
+		v.localip = strings.clone(c.localip, context.temp_allocator)
 	}
 	if s.prompt_options.context_aware &&
 	   (strings.contains(s.prompt.format, "{language_context}") ||
@@ -317,9 +352,12 @@ native_prompt_render :: proc(s: ^Native_Session, v: Native_Prompt_Values, normal
 // A worker owns its process group so leaving the editor also cancels any
 // version or Git command it launched. The polling editor remains responsive.
 Native_Prompt_Worker :: struct {
-	pid:    posix.pid_t,
-	fd:     posix.FD,
-	output: strings.Builder,
+	pid:         posix.pid_t,
+	fd:          posix.FD,
+	output:      strings.Builder,
+	// Whether the worker probed the version; otherwise the one in the
+	// values (from the cache) stays.
+	has_version: bool,
 }
 
 native_prompt_worker_start :: proc(
@@ -338,6 +376,10 @@ native_prompt_worker_start :: proc(
 				version = pair[1]; break
 			}
 		}
+	}
+	// A version cached for this directory and language is not probed again.
+	if v.version != "" {
+		version = ""
 	}
 	if v.branch == "" && version == "" {
 		return
@@ -388,7 +430,7 @@ fi`,
 		posix.close(fds[0]); return
 	}
 	posix.setpgid(pid, pid)
-	return {pid, fds[0], strings.builder_make(context.temp_allocator)}
+	return {pid, fds[0], strings.builder_make(context.temp_allocator), version != ""}
 }
 
 native_prompt_worker_close :: proc(w: ^Native_Prompt_Worker, cancel: bool) {
@@ -424,9 +466,21 @@ native_prompt_wait :: proc(
 			if n > 0 {
 				strings.write_string(&w.output, string(buf[:n]))
 			} else if n == 0 {
+				w_has_version := w.has_version
 				native_prompt_worker_close(w, false)
 				count, _, version := strings.partition(strings.to_string(w.output), "\n")
-				new_version := strings.trim_space(version)
+				// The tool's output: control bytes (escape sequences) dropped.
+				clean := strings.builder_make(context.temp_allocator)
+				for i in 0 ..< len(version) {
+					if version[i] >= 0x20 && version[i] != 0x7f {
+						strings.write_byte(&clean, version[i])
+					}
+				}
+
+				new_version := v.version
+				if w_has_version {
+					new_version = strings.trim_space(strings.to_string(clean))
+				}
 				changed := v.pending != count || v.version != new_version
 				v.pending = count
 				v.version = new_version
