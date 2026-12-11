@@ -67,6 +67,7 @@ native_run_external :: proc(args: []string) -> int {
 	argv := make([dynamic]cstring, 0, len(args) + 1, context.temp_allocator)
 	for arg in args {append(&argv, strings.clone_to_cstring(arg, context.temp_allocator))}
 	append(&argv, nil)
+	native_spawned = true
 	pid := posix.fork()
 	if pid == 0 {
 		posix.signal(.SIGINT, auto_cast posix.SIG_DFL)

@@ -34,6 +34,9 @@ Native_Editor :: struct {
 	highlight:                  Native_Highlight,
 	operator:                   string,
 	row:                        int,
+	// Written with the next redraw, in the same write: each separate
+	// write to the terminal is a system call on the way to the prompt.
+	out_prefix, out_suffix:     string,
 }
 
 native_edit_drop :: proc(e: ^Native_Editor, change: ^Native_Edit_Change) {
@@ -184,6 +187,7 @@ native_display :: proc(e: ^Native_Editor, prompt, hint: string, right := "") {
 		width = cols
 	}
 	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, e.out_prefix)
 	strings.write_string(&b, "\r")
 	if e.row > 0 {
 		fmt.sbprintf(&b, "\x1b[%dA", e.row)
@@ -278,6 +282,8 @@ native_display :: proc(e: ^Native_Editor, prompt, hint: string, right := "") {
 	if at_col > 0 {
 		fmt.sbprintf(&b, "\x1b[%dC", at_col)
 	}
+	strings.write_string(&b, e.out_suffix)
+	e.out_prefix, e.out_suffix = "", ""
 	fmt.eprint(strings.to_string(b))
 	e.row = at_row
 }
@@ -393,9 +399,13 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 		return "", false
 	}
 	terminal_raw_enter(0, s.modes, 2, "\x1b[?2004l")
-	fmt.eprint("\x1b[?2004h")
+	// Bracketed paste is switched on with the first redraw, and off with the
+	// last one when Enter submits the line.
+	paste_off := false
 	defer {
-		fmt.eprint("\x1b[?2004l")
+		if !paste_off {
+			fmt.eprint("\x1b[?2004l")
+		}
 		posix.tcsetattr(0, .TCSANOW, &s.modes)
 		terminal_raw_leave()
 	}
@@ -403,14 +413,20 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 		pending_byte = -1,
 		undo_limit   = s.undo_bytes,
 		matches      = make([dynamic]string, context.temp_allocator),
+		out_prefix   = "\n\x1b[?2004h" if s.prompt_gap else "\x1b[?2004h",
 	}
 	defer native_edit_destroy(&e)
 
-	draw: virtual.Arena
-	if virtual.arena_init_growing(&draw) != nil {
-		return "", false
+	// The drawing arena lives for the session: reserving and releasing one
+	// for every prompt cost two system calls per command.
+	if !s.editor_draw_ready {
+		if virtual.arena_init_growing(&s.editor_draw) != nil {
+			return "", false
+		}
+		s.editor_draw_ready = true
 	}
-	defer virtual.arena_destroy(&draw)
+	draw := &s.editor_draw
+	defer virtual.arena_free_all(draw)
 
 	e.hint_style = s.suggest.style
 	values := native_prompt_values(s)
@@ -441,8 +457,14 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			refresh_prompt = false
 		}
 		shown := normal_prompt if e.vi else prompt
-		native_editor_redraw(&draw, &e, s, shown, hint, right)
+		native_editor_redraw(draw, &e, s, shown, hint, right)
 		if start_worker {
+			// The prompt is up: write the previous command's history now, and
+			// start Up/Down from the end of the history it wrote (no key has
+			// been read yet).
+			if native_history_flush(h) {
+				history_pos, history_end = h.offset, h.offset
+			}
 			worker = native_prompt_worker_start(s, values)
 			start_worker = false
 		}
@@ -545,8 +567,9 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 				continue
 			}
 			e.cursor = len(e.line)
-			native_editor_redraw(&draw, &e, s, shown, "", right)
-			fmt.eprint("\r\n")
+			e.out_suffix = "\r\n\x1b[?2004l"
+			paste_off = true
+			native_editor_redraw(draw, &e, s, shown, "", right)
 			return strings.clone(e.line, context.temp_allocator), true
 		case "\x0e", "\x10":
 			had := e.has_matches && len(e.matches) > 0

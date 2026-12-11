@@ -161,6 +161,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	}
 
 	foreground := root && posix.tcgetpgrp(0) == posix.getpgrp()
+	native_spawned = true
 	pid := posix.fork()
 	if pid == 0 {
 		posix.close(fds[0])

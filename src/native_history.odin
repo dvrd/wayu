@@ -19,6 +19,37 @@ Native_History :: struct {
 	offset:                            i64,
 	inode:                             u64,
 	byte_limit, entry_limit, retained: int,
+	// A finished command waits here until the next prompt is drawn, so
+	// writing history.jsonl isn't between Enter and the prompt.
+	pending:                           Maybe(string),
+	pending_meta:                      Native_History_Meta,
+	// Scratch memory for decoding records, kept between syncs: mapping a
+	// fresh arena on every sync cost two system calls per command.
+	scratch:                           virtual.Arena,
+	scratch_ready:                     bool,
+}
+
+// Queue a finished command for history; native_history_flush writes it.
+native_history_defer :: proc(h: ^Native_History, record: string, meta: Native_History_Meta) {
+	native_history_flush(h)
+	if len(record) == 0 || record[0] == ' ' {
+		return
+	}
+	h.pending = strings.clone(record)
+	h.pending_meta = meta
+}
+
+// Write a queued command, if any. Returns false when there was none, so a
+// caller can sync on its own.
+native_history_flush :: proc(h: ^Native_History) -> bool {
+	record, queued := h.pending.?
+	if !queued {
+		return false
+	}
+	h.pending = nil
+	_ = native_history_sync(h, record, h.pending_meta)
+	delete(record)
+	return true
 }
 
 // What the native shell knows about a command once it has run. A record
@@ -177,13 +208,16 @@ native_history_sync_fd :: proc(
 	partial := strings.builder_make(context.allocator)
 	defer strings.builder_destroy(&partial)
 
-	scratch: virtual.Arena
-	if virtual.arena_init_growing(&scratch) != nil {
-		return false
+	if !h.scratch_ready {
+		if virtual.arena_init_growing(&h.scratch) != nil {
+			return false
+		}
+		h.scratch_ready = true
 	}
-	defer virtual.arena_destroy(&scratch)
+	scratch := &h.scratch
+	defer virtual.arena_free_all(scratch)
 
-	context.temp_allocator = virtual.arena_allocator(&scratch)
+	context.temp_allocator = virtual.arena_allocator(scratch)
 
 	raw_length: i64
 	encoded_limit := native_history_encoded_limit(h.byte_limit)
@@ -216,14 +250,14 @@ native_history_sync_fd :: proc(
 			if raw_length <= i64(encoded_limit) {
 				if entry, ok := native_history_decode(
 					transmute([]u8)data,
-					virtual.arena_allocator(&scratch),
+					virtual.arena_allocator(scratch),
 				); ok {
 					native_history_retain(h, entry.cmd)
 				}
 			}
 			h.offset += raw_length + 1
 			raw_length = 0
-			virtual.arena_free_all(&scratch)
+			virtual.arena_free_all(scratch)
 			strings.builder_reset(&partial)
 		}
 	}
@@ -242,8 +276,11 @@ native_history_sync_fd :: proc(
 		return false
 	}
 	// Replace an incomplete trailing record left by an interrupted writer.
-	if posix.lseek(fd, auto_cast h.offset, .SET) < 0 ||
-	   posix.ftruncate(fd, auto_cast h.offset) != .OK {
+	// Without one the read stopped at the end of the file, where the record
+	// goes.
+	if raw_length > 0 &&
+	   (posix.lseek(fd, auto_cast h.offset, .SET) < 0 ||
+			   posix.ftruncate(fd, auto_cast h.offset) != .OK) {
 		return false
 	}
 	line := fmt.tprintf("%s\n", string(encoded))

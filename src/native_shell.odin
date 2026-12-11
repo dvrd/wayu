@@ -26,6 +26,9 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	prompt_gap:                                                bool,
+	editor_draw:                                               virtual.Arena,
+	editor_draw_ready:                                         bool,
 	undo_bytes, capture_bytes, history_bytes, history_entries: int,
 	capture_group:                                             posix.pid_t,
 	capture_notice:                                            posix.FD,
@@ -76,6 +79,12 @@ Native_Session :: struct {
 	pipeline_child:                                            bool,
 	failure_sigpipe:                                           bool,
 }
+
+// Set when the shell starts a process (a command, a pipeline stage, a
+// command substitution); the check for config changes after a line runs only
+// then.
+native_spawned: bool
+
 Native_Redirect :: struct {
 	target: posix.FD,
 	op:     string,
@@ -941,6 +950,7 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			failed = true
 			break
 		}
+		native_spawned = true
 		pid := posix.fork()
 		if pid == 0 {
 			posix.signal(.SIGINT, auto_cast posix.SIG_DFL)
@@ -1283,11 +1293,18 @@ run_native_shell :: proc(
 	stdin_line := 1
 	for first_prompt := true; !s.exiting && (interactive || !s.unhandled); first_prompt = false {
 		s.unhandled = false
-		native_reload_if_changed(&s)
+		// Only a process the line started can have changed the config files:
+		// after a line of builtins the check before the next line suffices.
+		if first_prompt || native_spawned || !s.terminal {
+			native_reload_if_changed(&s)
+		}
+		native_spawned = false
 		native_jobs_reap(&s)
-		if interactive && !first_prompt {
+		// The editor writes the blank line with the prompt, in one write.
+		if interactive && !first_prompt && !s.terminal {
 			fmt.eprintln()
 		}
+		s.prompt_gap = !first_prompt
 
 		if s.terminal {
 			if s.jump_hook == "prompt" {
@@ -1296,7 +1313,11 @@ run_native_shell :: proc(
 				}
 			}
 
-			_ = native_history_sync(&history)
+			// A queued command is written, with whatever other sessions
+			// appended, once the prompt is up; otherwise read their records now.
+			if history.pending == nil {
+				_ = native_history_sync(&history)
+			}
 			line, ok := native_edit_line(&s, &history)
 			if !ok {
 				break
@@ -1307,8 +1328,9 @@ run_native_shell :: proc(
 				native_reload_if_changed(&s)
 				started := time.now()
 				native_eval_at(&s, line, {"", 1})
-				// Recorded once it has run, so the record carries its outcome.
-				_ = native_history_sync(
+				// Recorded once it has run, so the record carries its outcome,
+				// and written after the next prompt is drawn.
+				native_history_defer(
 					&history,
 					"" if native_history_is_sensitive(line) else line,
 					{
@@ -1357,6 +1379,7 @@ run_native_shell :: proc(
 			break
 		}
 	}
+	native_history_flush(&history)
 	native_atuin_cache_destroy(&s.atuin_cache)
 	native_run_deferred(&s, 0)
 	wayu_exit(s.status)
