@@ -35,6 +35,7 @@ class BackupIntegrationTest
       test_retention_after_many_writes
       test_restore_chosen_backup
       test_restore_waits_for_config_lock
+      test_restore_rolls_back_when_secrets_fail
     ensure
       cleanup
       teardown_test_env
@@ -104,6 +105,50 @@ class BackupIntegrationTest
              "waited=#{waited.round(2)}s exit=#{st.exitstatus} #{out[0, 200]}")
     end
     run_wayu("alias rm lockt")
+  end
+
+  # entries.json and its secrets.json copy are restored all or nothing: when
+  # writing secrets.json fails, entries.json is put back as it was.
+  def test_restore_rolls_back_when_secrets_fail
+    label = "Test 12: restore rolls entries.json back when secrets.json cannot be restored"
+    if Process.uid == 0
+      puts "#{label}... SKIP (root ignores mode 555)"
+      return
+    end
+    toml = "#{@config_dir}/wayu.toml"
+    saved_toml = File.read(toml)
+    # The file key backend: the default backend calls the macOS keychain.
+    File.open(toml, 'a') { |f| f.puts "\n[secrets]\nbackend = \"file\"" }
+    store = "#{@data_dir}/secrets.json"
+    ro = "#{@scratch}/ro"
+    run_wayu("const add RB_PLAIN one")
+    run_wayu("const add RB_SECRET rb-secret-0001 --secret")
+    # Newest backup: RB_PLAIN + RB_SECRET, with its secrets.json copy.
+    run_wayu("const add RB_LATER two")
+    before = File.binread(@entries_file)
+    had_store = File.file?(store)
+
+    # secrets.json -> a missing file in a read-only directory: the pre-restore
+    # backup sees no secrets.json, but the atomic write (which follows the
+    # link) cannot create its temp file there.
+    FileUtils.mkdir_p(ro)
+    FileUtils.rm_f(store)
+    File.symlink("#{ro}/secrets.json", store)
+    File.chmod(0o555, ro)
+    output, status = run_wayu("backup restore entries --yes")
+    after = File.binread(@entries_file)
+
+    report(label,
+           had_store && !status.success? && output.include?("Restore aborted") && before == after,
+           "had_store=#{had_store} exit=#{status.exitstatus} unchanged=#{before == after} out=#{output[0, 300]}")
+  ensure
+    if ro && Dir.exist?(ro)
+      File.chmod(0o755, ro)
+      FileUtils.rm_rf(ro)
+    end
+    FileUtils.rm_f(store) if store && File.symlink?(store)
+    %w[RB_PLAIN RB_SECRET RB_LATER].each { |c| run_wayu("const rm #{c}") } if saved_toml
+    File.write(toml, saved_toml) if saved_toml
   end
 
   def test_automatic_backup_creation
