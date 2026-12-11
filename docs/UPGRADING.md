@@ -6,6 +6,16 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- The generated zsh autosuggest widget no longer runs `atuin search` when
+  zsh's own history already has a match for the line; Atuin is asked only when
+  history has none (cycling with Ctrl-N/Ctrl-P still loads it). The suggestion
+  shown is unchanged.
+- The native shell gives its Atuin autosuggest query a 250 ms deadline and a
+  1 MiB output cap, so a stalled Atuin no longer freezes typing; past the
+  deadline there is simply no Atuin suggestion for that prefix.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead
