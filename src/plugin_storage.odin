@@ -477,7 +477,7 @@ handle_plugin_update :: proc(args: []string) {
 
 	// Regenerate plugins loader file for current shell
 	if !wayu.dry_run {
-		if !generate_plugins_file(wayu.shell) {
+		if !generate_plugins_files_all() {
 			print_warning("Warning: Failed to regenerate plugins loader")
 		}
 	}
@@ -611,7 +611,7 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 
 	// 7. Regenerate shell loader
 	if !wayu.dry_run {
-		if !generate_plugins_file(wayu.shell) {
+		if !generate_plugins_files_all() {
 			cleanup_plugin_config_json(&config)
 			print_error_simple("Failed to regenerate plugins loader")
 			wayu_exit(EXIT_IOERR)
@@ -726,7 +726,7 @@ handle_plugin_priority :: proc(args: []string) {
 	}
 
 	// 7. Regenerate loader (load order changed)
-	if !generate_plugins_file(wayu.shell) {
+	if !generate_plugins_files_all() {
 		print_warning("Warning: Failed to regenerate plugin loader")
 		// Don't exit - config was saved successfully
 	}
@@ -1001,7 +1001,7 @@ handle_plugin_add :: proc(args: []string) {
 	}
 
 	// Generate plugins file for current shell
-	if !generate_plugins_file(wayu.shell) {
+	if !generate_plugins_files_all() {
 		// Roll back: drop the new entry, rewrite config, remove the clone.
 		last := pop(&config.plugins)
 		cleanup_plugin_metadata(&last)
@@ -1009,7 +1009,7 @@ handle_plugin_add :: proc(args: []string) {
 		if !existed_before {
 			remove_cloned_plugin_dir(plugin_path, plugins_dir)
 		}
-		generate_plugins_file(wayu.shell)
+		generate_plugins_files_all()
 		print_error_simple("Failed to generate plugins loader")
 		wayu_exit(EXIT_IOERR)
 	}
@@ -1410,7 +1410,7 @@ plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: Plu
 		res.err = "Failed to write plugins.json"
 		return
 	}
-	if !generate_plugins_file(wayu.shell) {
+	if !generate_plugins_files_all() {
 		res.err = "Failed to generate plugins loader"
 	}
 	return

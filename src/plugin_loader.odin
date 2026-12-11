@@ -161,6 +161,20 @@ generate_plugins_runtime_config :: proc(shell: ShellType) -> bool {
 	return write_file_atomic(config_path, transmute([]byte)content) == nil
 }
 
+// Regenerate plugins.<ext> for every set-up shell (shells_to_generate).
+// Returns false if any loader could not be written; the others are still written.
+generate_plugins_files_all :: proc() -> bool {
+	shells, n := shells_to_generate()
+	ok := true
+	for shell in shells[:n] {
+		if !generate_plugins_file(shell) {
+			ok = false
+		}
+	}
+
+	return ok
+}
+
 // Generate plugins.{zsh,bash} loader file
 generate_plugins_file :: proc(shell: ShellType, report: ^Shell_Publication = nil) -> bool {
 	if report != nil {

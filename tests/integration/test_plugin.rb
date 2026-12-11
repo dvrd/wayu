@@ -112,6 +112,7 @@ class PluginIntegrationTest
       test_offline_conflicts_reported
       test_ssh_batch_mode_and_timeout
       test_build_regenerates_plugin_loaders
+      test_plugin_changes_rebuild_every_shell
       test_offline_update_ignores_repo_hooks
       test_interrupted_add_kills_git_and_cleans_up
     ensure
@@ -1530,6 +1531,32 @@ class PluginIntegrationTest
     check("build/plugin loaders", ok,
           "st=#{[st1, st2, st3].map(&:exitstatus)} on=#{on.include?('regen-p')} bash=#{bash_ok} off=#{off.include?('regen-p')} err3=#{err3[0, 300]}",
           st3)
+  end
+
+  # Plugin changes rebuild the loader of every set-up shell, not only $SHELL's.
+  def test_plugin_changes_rebuild_every_shell
+    print "Test: plugin disable/enable/rm rebuild every set-up shell's loader... "
+    run_wayu("--shell zsh init")
+    run_wayu("--shell bash init")
+    dir = "#{@plugins_dir}/multi-x"
+    FileUtils.mkdir_p(dir)
+    File.write("#{dir}/x.plugin.zsh", "# x\n")
+    File.write("#{dir}/x.plugin.bash", "# x\n")
+    seed_plugins([plugin_entry("x", dir).merge("shell" => "BOTH")])
+    _, _, st0 = run_wayu_split("build")
+    read = ->(ext) { File.read("#{@data_dir}/plugins.#{ext}") }
+    mentions = ->(ext) { read.call(ext).include?("x.plugin") }
+    built = st0.success? && mentions.call("zsh") && mentions.call("bash")
+    _, _, st1 = run_wayu_split("--shell zsh plugin disable x")
+    off = !mentions.call("zsh") && !mentions.call("bash")
+    _, _, st2 = run_wayu_split("--shell zsh plugin enable x")
+    on = mentions.call("zsh") && mentions.call("bash")
+    _, _, st3 = run_wayu_split("--shell zsh plugin rm x --yes")
+    gone = !mentions.call("zsh") && !mentions.call("bash")
+    seed_plugins([])
+    ok = built && st1.success? && off && st2.success? && on && st3.success? && gone
+    check("plugin changes rebuild every shell", ok,
+          "built=#{built} off=#{off} on=#{on} gone=#{gone} st=#{[st0, st1, st2, st3].map(&:exitstatus)}", st3)
   end
 
   # stdout and stderr kept apart (run_wayu merges them).
