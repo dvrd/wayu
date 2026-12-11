@@ -128,6 +128,14 @@ handle_plugin_check :: proc(args: []string) {
 
 	// Save updated metadata (last_checked timestamps)
 	if !wayu.dry_run {
+		config_file := get_plugins_json_config_file()
+		defer delete(config_file)
+
+		if !create_backup_cli(config_file) {
+			print_error_simple("Could not back up plugins.json; metadata not saved")
+			wayu_exit(EXIT_IOERR)
+		}
+
 		if !write_plugin_config_json(&config) {
 			print_error_simple("Failed to save plugin metadata")
 			wayu_exit(EXIT_CONFIG)

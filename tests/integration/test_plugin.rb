@@ -115,6 +115,7 @@ class PluginIntegrationTest
       test_plugin_changes_rebuild_every_shell
       test_offline_update_ignores_repo_hooks
       test_interrupted_add_kills_git_and_cleans_up
+      test_plugin_check_takes_backup
     ensure
       teardown_test_env
     end
@@ -2076,6 +2077,18 @@ class PluginIntegrationTest
     end
     check("interrupted add", failures.empty?, failures.join("\n  "), nil)
   end
+
+  # plugin check rewrites plugins.json (timestamps): back it up first.
+  def test_plugin_check_takes_backup
+    print "Test 65: plugin check backs up plugins.json before saving metadata... "
+    seed_origin_plugin
+    FileUtils.rm_rf("#{@data_dir}/backup")
+
+    output, status = run_wayu("plugin check")
+    ok = status.exitstatus == 0 && backup_files.size == 1
+    check("backups: #{backup_files.size}", ok, output, status)
+  end
+
 end
 
 
