@@ -179,10 +179,9 @@ native_editor_redraw :: proc(
 }
 
 native_display :: proc(e: ^Native_Editor, prompt, hint: string, right := "") {
-	size: winsize
 	width := 80
-	if ioctl(2, TIOCGWINSZ, &size) == 0 && size.ws_col >= 2 {
-		width = int(size.ws_col)
+	if cols, _, ok := terminal_size(2); ok && cols >= 2 {
+		width = cols
 	}
 	b := strings.builder_make(context.temp_allocator)
 	strings.write_string(&b, "\r")

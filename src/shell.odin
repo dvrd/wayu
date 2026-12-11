@@ -1,5 +1,4 @@
 package wayu
-import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
@@ -234,11 +233,10 @@ get_cli_terminal_width :: proc() -> int {
 	}
 
 	// Method 2: ioctl TIOCGWINSZ (direct syscall, no subprocess)
-	ws: winsize
 	// Try stdout (fd 1), then stderr (fd 2), then stdin (fd 0)
-	for fd in ([3]c.int{1, 2, 0}) {
-		if ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 {
-			return int(ws.ws_col)
+	for fd in ([3]posix.FD{1, 2, 0}) {
+		if cols, _, ok := terminal_size(fd); ok && cols > 0 {
+			return cols
 		}
 	}
 

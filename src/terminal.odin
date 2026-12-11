@@ -1,6 +1,7 @@
 package wayu
 
 import "base:intrinsics"
+import "core:c"
 import "core:sys/posix"
 
 // ============================================================================
@@ -75,4 +76,15 @@ terminal_raw_restore :: proc "contextless" () {
 	if terminal_out >= 0 && len(terminal_leave_seq) > 0 {
 		write_all_fd(terminal_out, terminal_leave_seq)
 	}
+}
+
+// The window size of the terminal on `fd` (ioctl TIOCGWINSZ); ok is false when
+// the ioctl fails (fd is not a terminal). Callers keep their own fallbacks and
+// minimum sizes.
+terminal_size :: proc(fd: posix.FD) -> (cols, rows: int, ok: bool) {
+	ws: winsize
+	if ioctl(c.int(fd), TIOCGWINSZ, &ws) != 0 {
+		return 0, 0, false
+	}
+	return int(ws.ws_col), int(ws.ws_row), true
 }

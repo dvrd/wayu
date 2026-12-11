@@ -55,9 +55,8 @@ SIGWINCH :: 28 // Signal number for window resize (macOS/Linux)
 //   4. Fallback to 80x24
 get_terminal_size :: proc(probe := true, fd: c.int = 1) -> (width, height: int, ok: bool) {
 	// Method 1: ioctl (fast, no I/O).
-	ws: winsize
-	if ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0 {
-		return int(ws.ws_col), int(ws.ws_row), true
+	if cols, rows, size_ok := terminal_size(posix.FD(fd)); size_ok && cols > 0 && rows > 0 {
+		return cols, rows, true
 	}
 
 	// Method 2: environment variables (shells like zsh/bash export these).

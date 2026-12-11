@@ -68,3 +68,37 @@ test_terminal_registry_restores_outermost :: proc(t: ^testing.T) {
 	testing.expect(t, posix.tcgetattr(slave, &got) == .OK)
 	testing.expect(t, .ICANON not_in got.c_lflag, "a second restore is a no-op")
 }
+
+@(test)
+test_terminal_size_needs_a_terminal :: proc(t: ^testing.T) {
+	fds: [2]posix.FD
+	if !testing.expect(t, posix.pipe(&fds) == .OK) do return
+	defer posix.close(fds[0])
+
+	defer posix.close(fds[1])
+
+	_, _, ok := wayu.terminal_size(fds[0])
+	testing.expect(t, !ok, "a pipe has no window size")
+
+	master := posix.posix_openpt({.RDWR, .NOCTTY})
+	if master < 0 {
+		log.info("skipped: no pseudo-terminal available")
+		return
+	}
+	defer posix.close(master)
+
+	if posix.grantpt(master) != .OK || posix.unlockpt(master) != .OK {
+		log.info("skipped: grantpt/unlockpt failed")
+		return
+	}
+
+	slave := posix.open(posix.ptsname(master), {.RDWR, .NOCTTY})
+	if slave < 0 {
+		log.info("skipped: cannot open the pty slave")
+		return
+	}
+	defer posix.close(slave)
+
+	_, _, ok = wayu.terminal_size(slave)
+	testing.expect(t, ok, "a pseudo-terminal has a window size")
+}
