@@ -301,3 +301,25 @@ test_foreign_history_window_limits :: proc(t: ^testing.T) {
 	)
 	testing.expect_value(t, foreign_history("bash", bash, byte_limit = 10), "echo last")
 }
+
+@(test)
+test_native_history_is_sensitive :: proc(t: ^testing.T) {
+	cases := []struct {
+		line:      string,
+		sensitive: bool,
+	} {
+		{"wayu const add K v --secret", true},
+		{"wayu const add K v --run-only", true},
+		{"wayu env add K v --secret", true},
+		{"wayu constants add K v --run-only", true},
+		{"wayu env add K v", false},
+		{"/usr/local/bin/wayu const add K v --secret", true},
+		{"echo hi; wayu const add K v --secret", true},
+		{"wayu const add K v", false},
+		{"echo --secret", false},
+		{"wayu const add K 'unterminated --secret", true},
+	}
+	for c in cases {
+		testing.expect_value(t, wayu.native_history_is_sensitive(c.line), c.sensitive)
+	}
+}

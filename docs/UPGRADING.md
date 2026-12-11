@@ -36,6 +36,12 @@ The native shell language now matches POSIX shells in five places:
   exact name, and `ab*ba` also matched `aba`. A pattern that silently
   matched nothing before may now select files, so check `--use` patterns
   on plugins you have added.
+- The native shell no longer records a `wayu const ... --secret` or
+  `--run-only` command line in `history.jsonl`, so a value typed on the
+  command line stays out of the history file, autosuggest and Ctrl+R. Lines
+  recorded by earlier versions stay in the file until you edit or delete
+  them. The history of zsh, bash and fish is not written by wayu and is
+  unchanged.
 
 ## 13.0.0
 

@@ -1302,7 +1302,7 @@ run_native_shell :: proc(
 				// Recorded once it has run, so the record carries its outcome.
 				_ = native_history_sync(
 					&history,
-					line,
+					"" if native_history_is_sensitive(line) else line,
 					{
 						time = time.to_unix_seconds(started),
 						duration_ms = i64(time.duration_milliseconds(time.since(started))),

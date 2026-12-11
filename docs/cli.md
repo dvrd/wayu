@@ -187,7 +187,8 @@ that as an error, and a value in `secrets.json` with no secret entry in
 a terminal; one trailing newline is dropped), so it stays out of argv and
 shell history: `wayu const get OLD | wayu const add NEW --secret`. A value
 given as an argument is accepted with a warning on stderr (other local users
-can read argv with `ps`, and it lands in shell history). Like
+can read argv with `ps`, and it lands in the history of zsh, bash and fish;
+wayu's own native shell does not record such a line in `history.jsonl`). Like
 `--dry-run`, a `--secret` at the end of the line is a flag, not part of the
 value. An existing plain constant is converted (its `entries.json` entry
 keeps its place, without the value). A plain `add` of a name that is a secret exits `65`; `--secret`
