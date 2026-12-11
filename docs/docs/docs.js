@@ -200,7 +200,7 @@
   function search(query) {
     var terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) {
-      resultsEl.hidden = true; emptyEl.hidden = true; pagesNav.hidden = false; statusEl.textContent = '';
+      resultsEl.hidden = true; emptyEl.hidden = true; pagesNav.hidden = false; statusEl.textContent = ''; setActive(-1);
       return;
     }
     loadAll().then(function (all) {
@@ -221,14 +221,16 @@
       emptyEl.hidden = hits.length > 0;
       resultsEl.hidden = hits.length === 0;
       statusEl.textContent = hits.length ? hits.length + (hits.length === 40 ? '+' : '') + ' results' : 'No results';
+      var k = 0;
       resultsEl.innerHTML = hits.map(function (h) {
         var s = h.s;
-        return '<li><a href="' + esc(s.page.url + (s.id ? '#' + s.id : '')) + '">' +
+        return '<li><a id="r-' + (k++) + '" href="' + esc(s.page.url + (s.id ? '#' + s.id : '')) + '">' +
           '<span class="r-where">' + esc(s.page.title) + '</span>' +
           '<span class="r-title">' + highlight(s.title, terms) + '</span>' +
           (s.text ? '<span class="r-snip">' + highlight(snippet(s.text, terms), terms) + '</span>' : '') +
           '</a></li>';
       }).join('');
+      setActive(hits.length ? 0 : -1);
     }, function () {
       pagesNav.hidden = false; resultsEl.hidden = true; emptyEl.hidden = false;
       emptyEl.textContent = 'Search could not load the pages.';
@@ -237,16 +239,36 @@
   var debounce;
   q.addEventListener('input', function () { clearTimeout(debounce); debounce = setTimeout(function () { search(q.value); }, 70); });
   q.addEventListener('focus', function () { loadAll(); }, { once: true });
+  // Like a command menu: focus stays in the box while Up/Down (or Ctrl+P/N)
+  // move the highlighted result and Enter opens it.
+  var active = -1;
+  function links() { return resultsEl.hidden ? [] : Array.prototype.slice.call(resultsEl.querySelectorAll('a')); }
+  function setActive(i) {
+    var ls = links();
+    active = ls.length ? Math.max(0, Math.min(i, ls.length - 1)) : -1;
+    ls.forEach(function (a, k) { a.classList.toggle('active', k === active); a.setAttribute('aria-selected', k === active ? 'true' : 'false'); });
+    if (active >= 0) { q.setAttribute('aria-activedescendant', ls[active].id); ls[active].scrollIntoView({ block: 'nearest' }); }
+    else q.removeAttribute('aria-activedescendant');
+  }
+  function step(e) {
+    if (e.key === 'ArrowDown' || (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'n')) return 1;
+    if (e.key === 'ArrowUp' || (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'p')) return -1;
+    return 0;
+  }
   q.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown') { var f = resultsEl.querySelector('a'); if (f && !resultsEl.hidden) { e.preventDefault(); f.focus(); } }
-    else if (e.key === 'Enter') { var first = resultsEl.querySelector('a'); if (first && !resultsEl.hidden) { e.preventDefault(); first.click(); } }
+    var d = step(e);
+    if (d && links().length) { e.preventDefault(); setActive(active + d); }
+    else if (e.key === 'Enter') { var a = links()[Math.max(active, 0)]; if (a) { e.preventDefault(); a.click(); } }
     else if (e.key === 'Escape') { if (q.value) { e.preventDefault(); e.stopPropagation(); q.value = ''; search(''); } }
   });
+  resultsEl.addEventListener('mousemove', function (e) {
+    var a = e.target.closest && e.target.closest('a');
+    if (a) setActive(links().indexOf(a));
+  });
   resultsEl.addEventListener('keydown', function (e) {
-    var links = Array.prototype.slice.call(resultsEl.querySelectorAll('a'));
-    var i = links.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); (links[i + 1] || links[i]).focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); if (i <= 0) q.focus(); else links[i - 1].focus(); }
+    var ls = links(), i = ls.indexOf(document.activeElement), d = step(e);
+    if (d > 0) { e.preventDefault(); (ls[i + 1] || ls[i]).focus(); }
+    else if (d < 0) { e.preventDefault(); if (i <= 0) q.focus(); else ls[i - 1].focus(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); q.focus(); }
   });
   document.addEventListener('keydown', function (e) {

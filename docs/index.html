@@ -967,13 +967,16 @@ not set
     /* Tabs: roving tabindex, arrow keys, Home/End. onSelect(index). */
     function tabs(list, onSelect) {
       var items = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+      // Tabs that all control one panel (the benchmark chart) re-render it
+      // instead of showing and hiding panels.
+      var shared = items.every(function (t) { return t.getAttribute('aria-controls') === items[0].getAttribute('aria-controls'); });
       function select(i, focus) {
         items.forEach(function (t, k) {
           var on = k === i;
           t.setAttribute('aria-selected', on ? 'true' : 'false');
           t.tabIndex = on ? 0 : -1;
           var p = t.getAttribute('aria-controls') && $(t.getAttribute('aria-controls'));
-          if (p) p.hidden = !on;
+          if (p && !shared) p.hidden = !on;
         });
         if (focus) items[i].focus();
         if (onSelect) onSelect(i);
