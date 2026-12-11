@@ -504,7 +504,7 @@ get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> 
 
 	for candidate in candidates {
 		full_path := fmt.aprintf("%s/%s", plugin.installed_path, candidate)
-		if os.exists(full_path) {
+		if regular_file_within(full_path, plugin.installed_path) {
 			append(&auto_files, full_path)
 			break
 		}
@@ -611,6 +611,11 @@ match_files_with_globs :: proc(dir: string, globs: []string) -> []string {
 			for glob in globs {
 				if match_simple_glob(entry.name, glob) {
 					full_path := fmt.aprintf("%s/%s", dir, entry.name)
+					// A symlink must lead to a regular file inside the plugin.
+					if entry.type == .Symlink && !regular_file_within(full_path, dir) {
+						delete(full_path)
+						break
+					}
 					append(&matches, full_path)
 					break
 				}

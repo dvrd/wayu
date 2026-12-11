@@ -6,6 +6,27 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **The native shell refuses a line whose aliases expand past a limit.** An
+  alias whose definition runs another alias twice doubles with each level;
+  a chain of 18 such aliases made one command take about 1 GB. A line whose
+  aliases nest more than 64 levels or expand to more than 65,536 words now
+  fails with status 2 and `aliases expand to more than …`, and runs nothing.
+- **At most 1,024 background jobs run at once in the native shell.** Starting
+  one more fails with status 1 and a message. Finished background jobs are
+  now collected before each new one starts, so a script that starts jobs in a
+  loop no longer leaves them as zombie processes.
+- **Plugin files that are symlinks must lead to a regular file inside the
+  plugin.** A symlink in a plugin checkout that points outside it, or to a
+  device such as `/dev/zero`, is no longer sourced by the generated loader or
+  read by the conflict check; the conflict check also skips plugin files over
+  4 MiB.
+- The native shell releases the memory of each `for` iteration and of each
+  top-level command of a script or command line as it goes. A `for` over
+  200,000 words used 48 MB and now uses 18 MB; a 300-line script that
+  captured 200 KB per line used 69 MB and now uses under 6 MB.
+
 ## 15.0.0
 
 - **`echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are native

@@ -1250,11 +1250,17 @@ free_string_list :: proc(list: ^[dynamic]string) {
 	list^ = make([dynamic]string)
 }
 
+// The largest plugin file scanned for conflicts. Real plugin scripts are
+// tens of KiB; zsh-syntax-highlighting's largest is about 60 KiB.
+PLUGIN_SCAN_BYTES_MAX :: 4 * 1024 * 1024
+
 // Scan one script file and record exports/functions/aliases.
 @(private = "file")
 scan_conflicts_in_file :: proc(plugin: ^PluginMetadata, path: string) -> bool {
-	content, read_err := os.read_entire_file(path, context.allocator)
-	if read_err != nil {
+	// Plugin files come from a cloned repository: read only a regular file
+	// of a plausible size (the loader also refuses symlinks leaving it).
+	content, read_err := read_file_capped(path, PLUGIN_SCAN_BYTES_MAX)
+	if read_err != .None {
 		return false
 	}
 	defer delete(content)

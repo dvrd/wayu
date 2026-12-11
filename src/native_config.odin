@@ -423,6 +423,15 @@ native_load_alias :: proc(s: ^Native_Session, name, command: string) {
 	s.aliases[strings.clone(name)] = parts
 }
 
+// Limits on what one line's aliases expand to. An alias whose definition
+// runs another alias twice doubles with each level: 18 such entries once made
+// one command take 962 MB. Each alias may still expand once per command head.
+NATIVE_ALIAS_DEPTH_MAX :: 64
+NATIVE_ALIAS_TOKENS_MAX :: 65536
+
+// Expand aliases at command heads into output. False when the expansion would
+// nest deeper than NATIVE_ALIAS_DEPTH_MAX or produce more than
+// NATIVE_ALIAS_TOKENS_MAX tokens; output is then incomplete and must not run.
 native_alias_tokens :: proc(
 	s: ^Native_Session,
 	tokens: []ShellToken,
@@ -430,7 +439,7 @@ native_alias_tokens :: proc(
 	active: ^map[string]bool,
 	at_head: ^bool,
 	target: ^bool,
-) {
+) -> bool {
 	for t in tokens {
 		if t.kind == .Op {
 			_, _, redirect := native_redirection(t.op)
@@ -451,9 +460,14 @@ native_alias_tokens :: proc(
 				}
 			}
 			if found && literal && !active^[name] {
+				if len(active^) >= NATIVE_ALIAS_DEPTH_MAX {
+					return false
+				}
 				active^[name] = true
 				start := len(output^)
-				native_alias_tokens(s, alias[0].tokens[:], output, active, at_head, target)
+				if !native_alias_tokens(s, alias[0].tokens[:], output, active, at_head, target) {
+					return false
+				}
 				for &expanded in output^[start:] {
 					expanded.line = t.line
 				}
@@ -463,8 +477,12 @@ native_alias_tokens :: proc(
 			}
 			at_head^ = native_assignment(t.word)
 		}
+		if len(output^) >= NATIVE_ALIAS_TOKENS_MAX {
+			return false
+		}
 		append(output, t)
 	}
+	return true
 }
 
 Native_Function :: struct {

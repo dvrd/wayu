@@ -26,6 +26,7 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	eval_depth:                                                int,
 	prompt_gap:                                                bool,
 	editor_draw:                                               virtual.Arena,
 	editor_draw_ready:                                         bool,
@@ -849,6 +850,19 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	s.failed_stage = 0
 	s.failure_sigpipe = false
 	s.expansion_failure = 0
+	if p.background {
+		// Finished jobs are collected only at the prompt and by jobs/wait:
+		// a script that started jobs in a loop kept each one as a zombie
+		// until fork failed. Collect them here, and cap the running ones.
+		native_jobs_reap(s)
+		if len(s.jobs) >= NATIVE_ACTIVE_JOB_LIMIT {
+			fmt.eprintfln(
+				"wayu: %d background jobs are running; wait for some before starting more",
+				len(s.jobs),
+			)
+			return 1
+		}
+	}
 	grouped := s.terminal || p.background
 	job: Native_Job
 	gate: [2]posix.FD
@@ -1203,7 +1217,12 @@ native_eval :: proc(s: ^Native_Session, source: string) {
 		s.unhandled = true
 		return
 	}
-	native_run_list(s, nodes)
+	// Only the outermost evaluation releases memory per command: a nested
+	// one (a function body, a sourced file) runs inside a command that does.
+	s.eval_depth += 1
+	defer s.eval_depth -= 1
+
+	native_run_list(s, nodes, scratch = s.eval_depth == 1)
 }
 
 run_native_shell :: proc(
