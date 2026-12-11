@@ -283,6 +283,15 @@ native_display :: proc(e: ^Native_Editor, prompt, hint: string, right := "") {
 	e.row = at_row
 }
 
+// Bracketed pastes from xterm-style terminals end lines with CR. Turn CRLF and
+// lone CR into LF so a pasted script runs line by line.
+native_paste_normalize :: proc(text: string, allocator := context.temp_allocator) -> string {
+	crlf, _ := strings.replace_all(text, "\r\n", "\n", allocator)
+	lf, _ := strings.replace_all(crlf, "\r", "\n", allocator)
+
+	return lf
+}
+
 native_key_byte :: proc() -> (u8, bool) {
 	ch: u8
 	for {
@@ -599,18 +608,47 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			}
 		case "\x1b[200~":
 			b := strings.builder_make(context.temp_allocator)
+			PASTE_MAX :: 1 << 20
+			PASTE_END :: "\x1b[201~"
+			tail: [6]u8
+			tail_n := 0
+			paste_fd := posix.pollfd {
+				fd     = 0,
+				events = {.IN},
+			}
 			for {
+				if posix.poll(&paste_fd, 1, 500) == 0 {
+					break
+				}
 				ch, ok := native_key_byte()
 				if !ok {
 					return "", false
 				}
-				strings.write_byte(&b, ch)
-				if strings.has_suffix(strings.to_string(b), "\x1b[201~") {
-					break
+				if len(b.buf) < PASTE_MAX {
+					strings.write_byte(&b, ch)
+					if strings.has_suffix(strings.to_string(b), PASTE_END) {
+						resize(&b.buf, len(b.buf) - len(PASTE_END))
+						break
+					}
+				} else {
+					// Over the cap: discard, keeping a tail to find the end marker.
+					if tail_n == len(tail) {
+						copy(tail[:], tail[1:])
+						tail_n -= 1
+					}
+					tail[tail_n] = ch
+					tail_n += 1
+					if tail_n == len(tail) && string(tail[:]) == PASTE_END {
+						break
+					}
 				}
 			}
-			paste := strings.to_string(b)
-			native_edit_replace(&e, e.cursor, e.cursor, paste[:len(paste) - 6])
+			native_edit_replace(
+				&e,
+				e.cursor,
+				e.cursor,
+				native_paste_normalize(strings.to_string(b)),
+			)
 		case "\x1b":
 			if s.vi_mode {
 				e.vi = true

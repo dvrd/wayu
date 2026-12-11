@@ -6,6 +6,15 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **A bracketed paste in the native shell keeps its line breaks.** Terminals
+  such as xterm, VS Code and Hyper send the lines of a paste separated by CR;
+  wayu read them as blanks and ran the whole paste as one command. CR and
+  CRLF in a paste now become line breaks, so each pasted line runs on its own.
+  A paste is also capped at 1 MiB and ends when no byte arrives for 500 ms,
+  so a lost end marker no longer turns later keystrokes into paste.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead
