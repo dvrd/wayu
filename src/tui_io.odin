@@ -46,8 +46,6 @@ winsize :: struct {
 // Signal constants
 SIGWINCH :: 28 // Signal number for window resize (macOS/Linux)
 
-// Global resize flag
-terminal_resized: bool
 
 // Get terminal dimensions.
 // Tries three methods in order:
@@ -57,9 +55,8 @@ terminal_resized: bool
 //   4. Fallback to 80x24
 get_terminal_size :: proc(probe := true, fd: c.int = 1) -> (width, height: int, ok: bool) {
 	// Method 1: ioctl (fast, no I/O).
-	ws: winsize
-	if ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0 {
-		return int(ws.ws_col), int(ws.ws_row), true
+	if cols, rows, size_ok := terminal_size(posix.FD(fd)); size_ok && cols > 0 && rows > 0 {
+		return cols, rows, true
 	}
 
 	// Method 2: environment variables (shells like zsh/bash export these).
@@ -114,11 +111,10 @@ get_terminal_size :: proc(probe := true, fd: c.int = 1) -> (width, height: int, 
 	return 80, 24, false // Last resort fallback.
 }
 
-// SIGWINCH handler (MUST be "c" convention)
-// Uses volatile_store to ensure the write is visible to the main loop
-sigwinch_handler :: proc "c" (sig: i32) {
-	intrinsics.volatile_store(&terminal_resized, true)
-}
+// SIGWINCH handler (MUST be "c" convention). It does nothing: installing it
+// makes a resize interrupt a blocking read/poll (EINTR) so the loops re-read
+// the terminal size.
+sigwinch_handler :: proc "c" (sig: i32) {}
 
 // Setup resize signal handler
 setup_resize_handler :: proc() {
@@ -232,6 +228,7 @@ tui_enable_raw_mode :: proc() -> bool {
 	tui_saved_termios = saved
 	tui_raw_termios = raw
 	intrinsics.volatile_store(&tui_termios_saved, true)
+	terminal_raw_enter(posix.FD(STDIN_FILENO), saved)
 	if !tui_atexit_registered {
 		// Belt and braces for exits that bypass wayu_exit (libc exit from C
 		// code): libc runs atexit handlers. Odin's os.exit runs them only on
@@ -248,6 +245,7 @@ tui_disable_raw_mode :: proc() {
 	if !intrinsics.volatile_load(&tui_termios_saved) do return
 	posix.tcsetattr(posix.FD(STDIN_FILENO), .TCSANOW, &tui_saved_termios)
 	intrinsics.volatile_store(&tui_termios_saved, false)
+	terminal_raw_leave()
 }
 
 // Mark the alternate screen active/inactive so the emergency path knows
@@ -259,11 +257,14 @@ tui_set_screen_active :: proc(active: bool) {
 // Async-signal-safe restore: only tcsetattr, write, dup2, lseek, read and
 // close. Safe to call from a signal handler, an assertion-failure proc, an
 // atexit handler, or normal cleanup. Replays captured stderr afterwards.
+// Also restores whichever other raw mode is registered (terminal.odin: the
+// CLI picker, hidden input, the native line editor).
 tui_emergency_restore :: proc "contextless" () {
 	if intrinsics.volatile_load(&tui_termios_saved) {
 		posix.tcsetattr(posix.FD(STDIN_FILENO), .TCSANOW, &tui_saved_termios)
 		intrinsics.volatile_store(&tui_termios_saved, false)
 	}
+	terminal_raw_restore()
 	if intrinsics.volatile_load(&tui_screen_active) {
 		write_all_fd(posix.FD(STDOUT_FILENO), TUI_RESTORE_SEQ)
 		intrinsics.volatile_store(&tui_screen_active, false)
@@ -271,12 +272,13 @@ tui_emergency_restore :: proc "contextless" () {
 	tui_stderr_capture_end(replay = true)
 }
 
-// Exit the process, restoring the terminal first when the TUI owns it (a
-// no-op otherwise). The only os.exit call in wayu: os.exit skips deferred
-// cleanup, and on Linux the Odin runtime exits with a raw exit_group that
-// runs no atexit handlers (OKAMI-251, OKAMI-367), so any exit reachable from
-// the TUI must come through here. Never call it in a forked child (it would
-// reset the parent's terminal): children use posix._exit.
+// Exit the process, restoring the terminal first when the TUI or another
+// registered raw mode owns it (a no-op otherwise). The only os.exit call in
+// wayu: os.exit skips deferred cleanup, and on Linux the Odin runtime exits
+// with a raw exit_group that runs no atexit handlers (OKAMI-251, OKAMI-367),
+// so any exit reachable from the TUI must come through here. Never call it in
+// a forked child (it would reset the parent's terminal): children use
+// posix._exit.
 wayu_exit :: proc "contextless" (code: int) -> ! {
 	tui_emergency_restore()
 	os.exit(code)
@@ -365,8 +367,7 @@ tui_suspend_terminal :: proc "contextless" () {
 	}
 }
 
-// Re-enter the TUI's terminal state after tui_suspend_terminal. Sets
-// terminal_resized so the main loop re-reads the size and repaints every cell.
+// Re-enter the TUI's terminal state after tui_suspend_terminal.
 tui_resume_terminal :: proc "contextless" () {
 	if file := intrinsics.volatile_load(&tui_stderr_file); file >= 0 {
 		posix.dup2(file, posix.FD(STDERR_FILENO))
@@ -377,7 +378,6 @@ tui_resume_terminal :: proc "contextless" () {
 	if intrinsics.volatile_load(&tui_screen_active) {
 		write_all_fd(posix.FD(STDOUT_FILENO), TUI_RESUME_SEQ)
 	}
-	intrinsics.volatile_store(&terminal_resized, true)
 }
 
 // SIGTSTP (Ctrl+Z, `kill -TSTP`): restore the terminal, stop with the default
@@ -540,29 +540,6 @@ screen_destroy :: proc(screen: ^Screen) {
 	screen_free_buffers(screen)
 }
 
-// The screen buffer as plain text (no ANSI codes), for tests.
-screen_to_string :: proc(screen: ^Screen) -> string {
-	builder: strings.Builder
-	strings.builder_init(&builder)
-	defer strings.builder_destroy(&builder)
-
-	for y in 0 ..< screen.height {
-		for x in 0 ..< screen.width {
-			cell := screen.buffer[y][x]
-			if cell.char == CELL_CONTINUATION do continue
-			strings.write_rune(&builder, cell.char)
-			if cell.comb != 0 do strings.write_rune(&builder, cell.comb)
-		}
-		// Add newline after each row except the last
-		if y < screen.height - 1 {
-			fmt.sbprintf(&builder, "\n")
-		}
-	}
-
-	// Clone the string before builder is destroyed
-	return strings.clone(strings.to_string(builder))
-}
-
 // Resize screen, preserving content
 screen_resize :: proc(screen: ^Screen, new_width, new_height: int) {
 	// Allocate new buffers
@@ -690,8 +667,6 @@ screen_clear :: proc(screen: ^Screen) {
 // Event types
 Event :: union {
 	KeyEvent,
-	MouseEvent,
-	ResizeEvent,
 	PasteEvent,
 }
 
@@ -710,15 +685,6 @@ KeyEvent :: struct {
 	key:       Key,
 	char:      rune,
 	modifiers: KeyModifiers,
-}
-
-MouseEvent :: struct {
-	x, y:   int,
-	button: int,
-}
-
-ResizeEvent :: struct {
-	width, height: int,
 }
 
 Key :: enum {

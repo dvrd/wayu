@@ -601,7 +601,7 @@ git_output :: proc(args: ..string) -> (out: string, ok: bool) {
 
 do_check :: proc() {
 	bld.log_info("Checking code...")
-	ok := bld.check({package_path = SRC_DIR})
+	ok := bld.check({package_path = SRC_DIR, vet = {.Unused_Procedures}, vet_packages = {"wayu"}})
 	if !ok {
 		bld.log_error("Check failed")
 		os.exit(1)

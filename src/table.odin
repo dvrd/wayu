@@ -59,12 +59,6 @@ table_add_row :: proc(table: ^Table, row: []string) {
 	}
 }
 
-// Set table border style
-table_border :: proc(table: ^Table, border: BorderStyle) -> ^Table {
-	table.border_style = border
-	return table
-}
-
 // Clamp column widths so the total table fits within max_width.
 // Strategy: shrink the widest columns first, keeping a minimum of 4 chars per column.
 clamp_table_widths :: proc(table: ^Table, max_width: int) {
@@ -196,10 +190,6 @@ table_render :: proc(table: Table, max_width: int = 0) -> string {
 	header_color := get_help_accent()
 	name_color := get_primary()
 
-	bar :: proc(b: ^strings.Builder, frame: string) {
-		fmt.sbprintf(b, "%s│%s", frame, RESET)
-	}
-
 	line :: proc(b: ^strings.Builder, t: Table, frame: string, l, m, r: rune) {
 		border := render_border_line(t, '─', l, r, m)
 		defer delete(border)
@@ -208,7 +198,7 @@ table_render :: proc(table: Table, max_width: int = 0) -> string {
 
 	cells :: proc(b: ^strings.Builder, t: Table, frame: string, row: []string, colors: []string) {
 		strings.write_byte(b, ' ')
-		bar(b, frame)
+		fmt.sbprintf(b, "%s│%s", frame, RESET)
 		for cell, i in row {
 			padded := pad_string(cell, t.column_widths[i])
 			defer delete(padded)
@@ -219,7 +209,7 @@ table_render :: proc(table: Table, max_width: int = 0) -> string {
 				fmt.sbprintf(b, " %s ", padded)
 			}
 
-			bar(b, frame)
+			fmt.sbprintf(b, "%s│%s", frame, RESET)
 		}
 
 		strings.write_byte(b, '\n')

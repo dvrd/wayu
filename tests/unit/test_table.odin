@@ -61,17 +61,6 @@ test_table_column_widths :: proc(t: ^testing.T) {
 	testing.expect_value(t, table.column_widths[1], 16) // Should keep header width
 }
 
-// Test border style setting
-@(test)
-test_table_border :: proc(t: ^testing.T) {
-	headers := []string{"Test"}
-	table := wayu.new_table(headers)
-	defer wayu.table_destroy(&table)
-
-	wayu.table_border(&table, .Rounded)
-	testing.expect_value(t, table.border_style, wayu.BorderStyle.Rounded)
-}
-
 // Test table rendering
 @(test)
 test_table_render :: proc(t: ^testing.T) {

@@ -164,10 +164,6 @@ test_render_combining_and_selectors :: proc(t: ^testing.T) {
 	testing.expect_value(t, screen.buffer[0][3].char, wayu.CELL_CONTINUATION)
 	testing.expect_value(t, screen.buffer[0][4].char, '👩') // ZWJ dropped
 	testing.expect_value(t, screen.buffer[0][2].comb, rune(0))
-
-	out := wayu.screen_to_string(&screen)
-	defer delete(out)
-	testing.expect_value(t, out, "❤x👨👩  ")
 }
 
 // ---------------------------------------------------------------------------

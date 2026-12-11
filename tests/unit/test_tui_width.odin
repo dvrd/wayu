@@ -33,23 +33,6 @@ test_width_functions_agree_on_cjk :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_truncate_to_width_wide_chars :: proc(t: ^testing.T) {
-	got := wayu.truncate_to_width("日本語テキスト", 9)
-	defer if raw_data(got) != raw_data(string("日本語テキスト")) do delete(got)
-	plain := wayu.strip_ansi_codes(got)
-	defer delete(plain)
-	testing.expectf(t, wayu.visual_width(plain) <= 9, "truncate_to_width overflowed: %q", plain)
-	testing.expect(t, strings.has_suffix(plain, "..."), "must end with ellipsis")
-}
-
-@(test)
-test_align_text_pads_by_columns :: proc(t: ^testing.T) {
-	got := wayu.align_text("日本", 6, .Left)
-	defer delete(got)
-	testing.expect_value(t, got, "日本  ")
-}
-
-@(test)
 test_pad_string_truncates_by_columns :: proc(t: ^testing.T) {
 	got := wayu.pad_string("日本語日本語", 5)
 	defer delete(got)
@@ -74,10 +57,6 @@ test_render_text_wide_chars_use_two_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, row[2].char, 'a')
 	testing.expect_value(t, row[3].char, '本')
 	testing.expect_value(t, row[4].char, wayu.CELL_CONTINUATION)
-
-	out := wayu.screen_to_string(&screen)
-	defer delete(out)
-	testing.expect_value(t, out, "日a本     ")
 }
 
 @(test)

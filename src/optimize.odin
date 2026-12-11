@@ -140,6 +140,7 @@ rc_keep :: proc(reason: string) -> RcClass {
 
 // Classify one line (or a `\`-continued statement) on its own. For tests and
 // callers holding a single statement; rc files go through rc_scan_content.
+@(require) // used only by the unit tests
 rc_classify_line :: proc(line: string, ctx: RcContext) -> RcClass {
 	context.allocator = context.temp_allocator
 	stmts := shell_parse_statements(line, .FISH if ctx.shell == .FISH else .POSIX)

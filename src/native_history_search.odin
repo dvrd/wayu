@@ -647,9 +647,8 @@ native_history_search :: proc(
 		}
 
 		width, height := 80, 24
-		size: winsize
-		if ioctl(2, TIOCGWINSZ, &size) == 0 && size.ws_col >= 8 && size.ws_row >= 3 {
-			width, height = int(size.ws_col), int(size.ws_row)
+		if cols, rows, ok := terminal_size(2); ok && cols >= 8 && rows >= 3 {
+			width, height = cols, rows
 		}
 
 		// At least one result row, so Enter never runs a choice it did not show.
