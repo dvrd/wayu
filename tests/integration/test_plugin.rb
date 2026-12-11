@@ -2059,7 +2059,7 @@ class PluginIntegrationTest
       FileUtils.rm_f(pid_file)
       wayu = Process.spawn(env, @wayu_bin, 'plugin', 'add', 'ssh://git.example.test/user/intr.git',
                            out: File::NULL, err: File::NULL, in: File::NULL)
-      deadline = Time.now + 10
+      deadline = Time.now + 20
       sleep 0.05 until File.exist?(pid_file) && File.size?(pid_file) || Time.now > deadline
       ssh_pid = File.read(pid_file).to_i rescue 0
       Process.kill(sig, wayu)
@@ -2069,8 +2069,15 @@ class PluginIntegrationTest
         Process.kill('KILL', wayu) rescue nil
         nil
       end
-      sleep 0.2
-      ssh_alive = ssh_pid > 0 && (Process.kill(0, ssh_pid) rescue false)
+      # A killed ssh answers kill(0) until it is reaped (git dies too, so
+      # launchd/init reaps it): poll instead of one fixed sleep, which a
+      # loaded machine overran.
+      ssh_alive = ssh_pid > 0
+      gone_by = Time.now + 5
+      while ssh_alive && Time.now < gone_by
+        ssh_alive = (Process.kill(0, ssh_pid) rescue false)
+        sleep 0.05 if ssh_alive
+      end
       Process.kill('KILL', ssh_pid) rescue nil if ssh_alive
       unless st && st.exitstatus == want && ssh_pid > 0 && !ssh_alive && !File.exist?("#{@plugins_dir}/intr")
         failures << "#{sig}: exit=#{st&.exitstatus} ssh_pid=#{ssh_pid} ssh_alive=#{ssh_alive} dir=#{File.exist?("#{@plugins_dir}/intr")}"
