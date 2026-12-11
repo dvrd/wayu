@@ -324,7 +324,7 @@ run_native_launcher :: proc(t: ^testing.T, cli: CLI, shell, path: string) {
 	expect_text(t, fd, "\x1b[?2004llauncher-test\r\n")
 	expect_text(t, fd, "wayu> ")
 	history := fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)
-	record := read_fixture(t, history)
+	record := history_commands(t, history)
 	testing.expectf(
 		t,
 		strings.contains(record, "echo launcher-test"),
