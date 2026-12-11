@@ -10,7 +10,16 @@ import "core:sys/posix"
 
 NATIVE_LIMIT_KEYS :: []string{"capture_bytes", "undo_bytes", "history_bytes", "history_entries"}
 
+// Default history window per source (native, and the launching shell's):
+// 10,000 commands or 4 MiB, whichever is reached first. Older commands stay
+// on disk for Up/Down and Ctrl+R. [settings] history_entries/history_bytes
+// override them; 0 means no limit.
+NATIVE_HISTORY_ENTRIES_DEFAULT :: 10_000
+NATIVE_HISTORY_BYTES_DEFAULT :: 4 * 1024 * 1024
+
 native_resource_limits :: proc(s: ^Native_Session) {
+	s.history_entries = NATIVE_HISTORY_ENTRIES_DEFAULT
+	s.history_bytes = NATIVE_HISTORY_BYTES_DEFAULT
 	content, ok := get_cached_toml_content()
 	if !ok {
 		return

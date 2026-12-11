@@ -60,8 +60,14 @@ Native_Search_Item :: struct {
 	exit:              int,
 }
 
-// Every native record in file order (oldest first). The whole file is read,
-// whatever the in-memory history window retains.
+// The newest NATIVE_SEARCH_FILE_BYTES_MAX of history.jsonl: Ctrl+R searches
+// past the in-memory window, but a file that grew for years is not read
+// whole on every search.
+NATIVE_SEARCH_FILE_BYTES_MAX :: 32 * 1024 * 1024
+
+// The native records in file order (oldest first), from the newest
+// NATIVE_SEARCH_FILE_BYTES_MAX of the file, whatever the in-memory history
+// window retains.
 native_history_records :: proc(
 	h: ^Native_History,
 	allocator: mem.Allocator,
@@ -76,11 +82,12 @@ native_history_records :: proc(
 	}
 	defer posix.close(fd)
 
-	data := make([]u8, h.offset, allocator)
+	start := max(0, h.offset - NATIVE_SEARCH_FILE_BYTES_MAX)
+	data := make([]u8, h.offset - start, allocator)
 	count := 0
 	for count < len(data) {
 		remaining := len(data) - count
-		got := posix.pread(fd, &data[count], uint(remaining), posix.off_t(count))
+		got := posix.pread(fd, &data[count], uint(remaining), posix.off_t(start + i64(count)))
 		if got < 0 && posix.errno() == .EINTR {
 			continue
 		}
@@ -94,6 +101,12 @@ native_history_records :: proc(
 
 	records := make([dynamic]Native_Search_Item, allocator)
 	text := string(data[:count])
+	// Starting mid-file, the first line is the end of an older record.
+	if start > 0 {
+		if newline := strings.index_byte(text, '\n'); newline >= 0 {
+			text = text[newline + 1:]
+		}
+	}
 	for line in strings.split_lines_iterator(&text) {
 		if entry, ok := native_history_decode(transmute([]u8)line, allocator); ok {
 			item := Native_Search_Item{entry.cmd, entry.time, entry.duration_ms, entry.exit}
@@ -320,7 +333,7 @@ native_search_candidates :: proc(
 	shell := h.shell_commands
 	if shell == nil {
 		context.allocator = allocator
-		shell = native_read_shell_history(0, 0)
+		shell = native_read_shell_history(s.history_bytes, s.history_entries)
 	}
 
 	#reverse for cmd in shell {add(&list, &seen, {cmd = cmd, duration_ms = -1, exit = -1})}

@@ -38,6 +38,12 @@ releases, so they are listed here too.
   recorded at a later prompt. A command that still can't be written is
   reported once (`cannot write … commands are not being recorded`) instead
   of being dropped silently.
+- **The native shell keeps at most 10,000 commands (4 MiB) of each history
+  source in memory by default** (`[settings] history_entries` and
+  `history_bytes`, which used to default to unlimited; `0` still means no
+  limit). Older commands stay in `history.jsonl` and are reached with
+  Up/Down; Ctrl+R searches the newest 32 MiB of the file. Up/Down skips a
+  single record larger than 16 MiB.
 - The native shell releases the memory of each `for` iteration and of each
   top-level command of a script or command line as it goes. A `for` over
   200,000 words used 48 MB and now uses 18 MB; a 300-line script that

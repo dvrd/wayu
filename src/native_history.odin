@@ -12,6 +12,9 @@ import "core:unicode/utf8"
 
 NATIVE_HISTORY_LOCK_WAIT_MS :: 1000
 
+// The largest single history record Up/Down recalls (a pasted file, say).
+NATIVE_HISTORY_RECORD_BYTES_MAX :: 16 * 1024 * 1024
+
 // Set once a command could not be written to history.jsonl, so the warning
 // is printed once per session.
 native_history_write_warned: bool
@@ -433,6 +436,11 @@ native_history_page :: proc(
 
 		n := int(end - start - 1)
 		if n <= 0 {
+			continue
+		}
+		// Recall reaches records too large for the in-memory window, but not
+		// one so large that reading it whole would be the problem.
+		if n > NATIVE_HISTORY_RECORD_BYTES_MAX {
 			continue
 		}
 
