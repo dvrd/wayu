@@ -72,10 +72,13 @@ runs:
       shell: bash
       env:
         LLVM_MAJOR: ${{ steps.pin.outputs.llvm }}
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
       run: |
         set -euo pipefail
         if ! brew list --versions "llvm@${LLVM_MAJOR}" >/dev/null 2>&1; then
-          brew install "llvm@${LLVM_MAJOR}"
+          brew install "llvm@${LLVM_MAJOR}" || HOMEBREW_NO_AUTO_UPDATE= brew install "llvm@${LLVM_MAJOR}"
         fi
         "$(brew --prefix "llvm@${LLVM_MAJOR}")/bin/llvm-config" --version
 
