@@ -176,6 +176,87 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	testing.expect(t, .ECHO in modes.c_lflag && .ICANON in modes.c_lflag)
 }
 
+Restore_Case :: struct {
+	name:   string,
+	signal: posix.Signal,
+	keys:   string,
+}
+
+@(test)
+native_terminal_restore :: proc(t: ^testing.T) {
+	cases := []Restore_Case {
+		{"SIGTERM", .SIGTERM, ""},
+		{"SIGHUP", .SIGHUP, ""},
+		{"exit", nil, "exit\r"},
+		{"ctrl-d", nil, "\x04"},
+	}
+	for c_ in cases {
+		restore_case(t, c_, "")
+	}
+	restore_case(t, {"picker SIGTERM", .SIGTERM, ""}, "\x12")
+}
+
+restore_case :: proc(t: ^testing.T, c_: Restore_Case, open_keys: string) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	if open_keys != "" {
+		data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+		testing.expect_value(t, os.make_directory_all(data), nil)
+		write_fixture(t, fmt.tprintf("%s/history.jsonl", data), "\"echo one\"\n\"echo two\"\n")
+	}
+	master, pid := start_native_pty(t, cli)
+	reaped := false
+	status: c.int
+	defer {
+		posix.close(master)
+		if !reaped {
+			posix.kill(pid, .SIGKILL)
+			for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+		}
+	}
+
+	expect_text(t, master, "wayu> ")
+	raw: posix.termios
+	testing.expect_value(t, posix.tcgetattr(master, &raw), .OK)
+	testing.expectf(t, .ECHO not_in raw.c_lflag, "%s: prompt is not in raw mode", c_.name)
+
+	if open_keys != "" {
+		send(t, master, open_keys)
+		expect_text(t, master, "2/2")
+	}
+	if c_.signal != nil {
+		testing.expect_value(t, posix.kill(pid, c_.signal), .OK)
+		expect_text(t, master, "\x1b[?2004l")
+	} else {
+		send(t, master, c_.keys)
+	}
+	for {
+		r := posix.waitpid(pid, &status, {})
+		if r == pid {
+			reaped = true
+			break
+		}
+		if r < 0 && posix.errno() != .EINTR {
+			break
+		}
+	}
+	testing.expectf(t, reaped, "%s: child was not reaped", c_.name)
+
+	modes: posix.termios
+	testing.expect_value(t, posix.tcgetattr(master, &modes), .OK)
+	testing.expectf(
+		t,
+		.ECHO in modes.c_lflag && .ICANON in modes.c_lflag,
+		"%s: terminal left in raw mode",
+		c_.name,
+	)
+	if c_.signal == .SIGHUP {
+		testing.expect(t, posix.WIFSIGNALED(status), "SIGHUP: child did not die by signal")
+		testing.expect_value(t, posix.WTERMSIG(status), posix.Signal.SIGHUP)
+	}
+}
+
 @(test)
 native_shell_launchers :: proc(t: ^testing.T) {
 	cli := new_cli(t)
