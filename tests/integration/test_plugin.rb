@@ -116,6 +116,7 @@ class PluginIntegrationTest
       test_offline_update_ignores_repo_hooks
       test_interrupted_add_kills_git_and_cleans_up
       test_plugin_check_takes_backup
+      test_remove_keeps_dir_when_config_write_fails
     ensure
       teardown_test_env
     end
@@ -2089,6 +2090,30 @@ class PluginIntegrationTest
     check("backups: #{backup_files.size}", ok, output, status)
   end
 
+  # plugins.json is written before the checkout is deleted: a failed write
+  # leaves the plugin listed and its files in place.
+  def test_remove_keeps_dir_when_config_write_fails
+    print "Test 66: rm keeps the checkout when plugins.json cannot be written... "
+    if Process.uid == 0
+      puts "skipped (root ignores the directory mode)"
+      return
+    end
+
+    seed_origin_plugin
+    dir = "#{@plugins_dir}/origin"
+    # A mutating command first, so the backup dir exists.
+    run_wayu("plugin disable origin")
+    mode = File.stat(@data_dir).mode & 0o7777
+    File.chmod(0o500, @data_dir)
+    begin
+      output, status = run_wayu("plugin rm origin --yes")
+    ensure
+      File.chmod(mode, @data_dir)
+    end
+
+    ok = status.exitstatus != 0 && Dir.exist?(dir) && plugin_names_in_config == ["origin"]
+    check("checkout deleted or config changed", ok, output, status)
+  end
 end
 
 

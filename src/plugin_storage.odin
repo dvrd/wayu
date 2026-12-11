@@ -1336,7 +1336,12 @@ handle_plugin_remove :: proc(args: []string) {
 	case .Outside:
 		print_warning("Not deleting '%s': outside the plugins directory", installed_path)
 	case .Failed:
+		print_warning(
+			"Could not delete the plugin directory %s; remove it by hand",
+			installed_path,
+		)
 	}
+
 	if len(res.err) > 0 {
 		print_error_simple("%s", res.err)
 		wayu_exit(EXIT_IOERR)
@@ -1371,11 +1376,12 @@ PluginRemoveResult :: struct {
 	err:         string,
 }
 
-// Remove plugin `name` (exact) without printing or exiting: back up plugins.json first (no backup, nothing
-// removed), delete its checkout when it lies inside the plugins dir (a
-// symlink is only unlinked), drop the entry from `config`, write it and
-// regenerate the loader. The caller holds the config lock and handles
-// --dry-run and confirmation.
+// Remove plugin `name` (exact) without printing or exiting: back up
+// plugins.json first (no backup, nothing removed), drop the entry from
+// `config`, write it and regenerate the loaders, then delete its checkout when
+// it lies inside the plugins dir (a symlink is only unlinked). A failed write
+// or regeneration leaves the checkout in place. The caller holds the config
+// lock and handles --dry-run and confirmation.
 plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: PluginRemoveResult) {
 	idx := -1
 	for p, i in config.plugins {
@@ -1396,18 +1402,9 @@ plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: Plu
 		return
 	}
 
-	plugins_dir := get_plugins_dir()
-	defer delete(plugins_dir)
-	installed_path := config.plugins[idx].installed_path
-	res.dir = .Missing
-	if len(installed_path) > 0 {
-		res.was_symlink = is_symlink(installed_path)
-		res.dir = remove_plugin_dir_safely(installed_path, plugins_dir)
-		if res.dir == .Failed {
-			res.err = fmt.tprintf("Failed to remove plugin directory %s", installed_path)
-			return
-		}
-	}
+	// Cloned: the entry it points into is freed below, and the checkout is
+	// deleted only after plugins.json and the loaders no longer reference it.
+	installed_path := strings.clone(config.plugins[idx].installed_path, context.temp_allocator)
 
 	// config.plugins keeps ownership of the remaining entries; the removed
 	// entry is freed here exactly once.
@@ -1415,12 +1412,27 @@ plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: Plu
 	ordered_remove(&config.plugins, idx)
 
 	if !write_plugin_config_json(config) {
-		res.err = "Failed to write plugins.json"
+		res.err = "Failed to write plugins.json; nothing was removed"
 		return
 	}
+
 	if !generate_plugins_files_all() {
+		// The old loaders may still source the checkout: keep it.
 		res.err = "Failed to generate plugins loader"
+		return
 	}
+
+	plugins_dir := get_plugins_dir()
+	defer delete(plugins_dir)
+
+	res.dir = .Missing
+	if len(installed_path) > 0 {
+		res.was_symlink = is_symlink(installed_path)
+		// .Failed is not an error: the plugin is gone from the config and
+		// the loaders; the caller warns about the leftover directory.
+		res.dir = remove_plugin_dir_safely(installed_path, plugins_dir)
+	}
+
 	return
 }
 
