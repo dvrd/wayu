@@ -70,6 +70,13 @@ The native shell language now matches POSIX shells in five places:
   also drops it when you leave the directory), so a toolchain switched
   without changing `PATH` shows in a new shell (zsh) or after leaving the
   directory (native shell).
+- The generated zsh autosuggest widget no longer runs `atuin search` when
+  zsh's own history already has a match for the line; Atuin is asked only when
+  history has none (cycling with Ctrl-N/Ctrl-P still loads it). The suggestion
+  shown is unchanged.
+- The native shell gives its Atuin autosuggest query a 250 ms deadline and a
+  1 MiB output cap, so a stalled Atuin no longer freezes typing; past the
+  deadline there is simply no Atuin suggestion for that prefix.
 
 ## 13.0.0
 

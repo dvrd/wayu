@@ -62,6 +62,7 @@ Native_Session :: struct {
 	prompt_cache:                                              Native_Prompt_Cache,
 	highlight:                                                 ^Native_Highlight_Styles,
 	suggest:                                                   Native_Suggest_Config,
+	atuin_cache:                                               Native_Atuin_Cache,
 	minimal_prompt:                                            bool,
 	status:                                                    int,
 	exiting:                                                   bool,
@@ -1349,6 +1350,7 @@ run_native_shell :: proc(
 			break
 		}
 	}
+	native_atuin_cache_destroy(&s.atuin_cache)
 	native_run_deferred(&s, 0)
 	wayu_exit(s.status)
 }

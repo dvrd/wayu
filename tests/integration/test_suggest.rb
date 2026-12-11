@@ -40,6 +40,7 @@ class SuggestTest
         test_suggest_in_line_editor
         test_suggest_cycle
         test_suggest_atuin
+        test_suggest_history_skips_atuin
         test_suggest_with_defer_and_lazy
         test_suggest_vi_mode
         test_suggest_wide_and_multiline
@@ -348,6 +349,30 @@ class SuggestTest
     expected = [[prefix, first], [prefix, 'second'], [prefix, first], [prefix + first, '']]
     count = File.readlines("#{home}/queries", chomp: true).count(prefix)
     check('atuin', rows == expected && count == 1, "rows=#{rows.inspect} prefix queries=#{count}")
+  end
+
+  def test_suggest_history_skips_atuin
+    print "Test: a zsh history match does not run Atuin... "
+    rc = <<~'ZSH'
+      path=($HOME/mockbin $path)
+      _test_atuin_widget() { :; }
+      zle -N atuin-search _test_atuin_widget
+    ZSH
+    home, _, env = setup_home('atuin_skip', rc_extra: rc)
+    FileUtils.mkdir_p("#{home}/mockbin")
+    tool = "#{home}/mockbin/atuin"
+    File.write(tool, <<~'ZSH')
+      #!/bin/zsh -f
+      print -r -- "$9" >> "$HOME/queries"
+    ZSH
+    File.chmod(0o755, tool)
+    File.write("#{home}/.zsh_history", "tool histonly-suffix\n")
+    prefix = 'tool histonly'
+    _, log = pty_session(home, env, [prefix, PROBE])
+    rows = log.grep(/^P\|/).map { |line| [field(line, 'B'), field(line, 'S')] }
+    queries = File.exist?("#{home}/queries") ? File.read("#{home}/queries") : ''
+    check('history_skips_atuin', rows == [[prefix, '-suffix']] && !queries.include?(prefix),
+          "rows=#{rows.inspect} queries=#{queries.inspect}")
   end
 
   # One line-editor session covering suggest / accept / partial accept /

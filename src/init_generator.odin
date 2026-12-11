@@ -1808,9 +1808,9 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
       if [[ -z $_wayu_suggest_buf || $BUFFER != "$_wayu_suggest_buf"* ||
             ( -n $_wayu_suggest_full && $_wayu_suggest_full != "$BUFFER"* ) ]]; then
         _wayu_suggest_full=${history[(r)${(b)BUFFER}*]}
-        _wayu_suggest_load_atuin
-        if [[ -z $_wayu_suggest_full || $_wayu_suggest_full == "$BUFFER" ]] && (( $#_wayu_atuin_matches )); then
-          _wayu_suggest_full=$_wayu_atuin_matches[1]
+        if [[ -z $_wayu_suggest_full || $_wayu_suggest_full == "$BUFFER" ]]; then
+          _wayu_suggest_load_atuin
+          (( $#_wayu_atuin_matches )) && _wayu_suggest_full=$_wayu_atuin_matches[1]
         fi
         # No history match on the first word: complete a command name from
         # PATH (shortest, then alphabetical).
