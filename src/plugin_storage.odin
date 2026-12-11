@@ -1013,10 +1013,21 @@ handle_plugin_add :: proc(args: []string) {
 		// Roll back: drop the new entry, rewrite config, remove the clone.
 		last := pop(&config.plugins)
 		cleanup_plugin_metadata(&last)
-		write_plugin_config_json(&config)
+		rolled_back := write_plugin_config_json(&config)
 		if !existed_before {
 			remove_cloned_plugin_dir(plugin_path, plugins_dir)
 		}
+
+		if !rolled_back {
+			print_error_simple("Failed to generate plugins loader")
+			print_error_simple(
+				"Rollback failed: plugins.json still lists %s; run 'wayu plugin rm %s --yes'",
+				info.name,
+				info.name,
+			)
+			wayu_exit(EXIT_IOERR)
+		}
+
 		generate_plugins_files_all()
 		print_error_simple("Failed to generate plugins loader")
 		wayu_exit(EXIT_IOERR)
