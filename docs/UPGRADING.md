@@ -49,6 +49,27 @@ The native shell language now matches POSIX shells in five places:
 - `plugin restore` writes loaders only for the shells that are set up. It used
   to create `plugins.zsh`, `plugins.bash` and `plugins.fish` regardless; run
   `wayu init` for a shell to set it up.
+- The prompt's background job (zsh, fish, native shell) runs a project's
+  tool version command (`rustc --version`, `go version`, ...) only when a
+  `[prompt.contexts]` format shows `$version`; without one it starts only in
+  a git work tree. It no longer probes Rust in a directory with a
+  `rust-toolchain` or `rust-toolchain.toml` file in it or in a parent
+  (rustup can run a toolchain from the project there), so `$version` shows
+  nothing in such a project.
+  `go version` runs with `GOTOOLCHAIN=local`: the version shown is the
+  installed Go, never a toolchain downloaded for `go.mod`'s `toolchain`
+  line. Control characters in a tool's version output are dropped.
+- The prompt does less work on every Enter. zsh and fish stop the previous
+  background job before starting a new one, so pressing Enter repeatedly in
+  a large repository no longer stacks `git status` runs. `{localip}` is
+  looked up again after 60 seconds (zsh, native shell) or on `cd` and every
+  20 prompts (fish), not before every prompt; the native shell also gives
+  the lookup 300 ms, and a failed lookup keeps the previous address. In zsh
+  and the native shell a project's tool version is probed once per
+  directory and language and reused until `PATH` changes (the native shell
+  also drops it when you leave the directory), so a toolchain switched
+  without changing `PATH` shows in a new shell (zsh) or after leaving the
+  directory (native shell).
 
 ## 13.0.0
 

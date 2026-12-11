@@ -582,7 +582,7 @@ One line per project type: `name = { format = "...", detect = [...] }`.
 
 | Field | Meaning |
 |---|---|
-| `format` | What `{language_context}` shows. `$version` = the tool version, fetched in the background (needs `async_rprompt`); only the built-in names `rust`, `bun`, `dart`, `ruby`, `elixir`, `odin`, `golang`, `deno`, `nodejs`, `python`, `zig` have a version command. |
+| `format` | What `{language_context}` shows. `$version` = the tool version, fetched in the background (needs `async_rprompt`); only the built-in names `rust`, `bun`, `dart`, `ruby`, `elixir`, `odin`, `golang`, `deno`, `nodejs`, `python`, `zig` have a version command. The version is probed only when some context's `format` shows `$version`; it is skipped in a directory with a `rust-toolchain` or `rust-toolchain.toml` file in it or in a parent (which can make rustup run a binary from the project), and Go runs with `GOTOOLCHAIN=local` (no toolchain download). Control characters in the output are dropped. |
 | `detect` | File names or globs (`*`, `?`) checked in the current directory on `cd`. The first entry (in file order) with a match wins. Entries with characters other than letters, digits, `. _ - / + @ * ?` or non-ASCII are ignored. |
 
 User entries are tested before the built-in detectors (rust, bun, gleam,
@@ -600,7 +600,7 @@ name. A built-in match without a user `format` shows the shell name.
 | `transient_enabled` | boolean | `true` | Minimal prompt = current dir + success/error symbol. `false`: minimal prompt = `%~ ➜ `. Only reachable through the toggle. |
 | `vi_mode_indicator` | boolean | `true` | With `vi_mode`, track the keymap in `{character}`. `zle-line-init` / `zle-keymap-select` already defined are kept and run first. |
 | `context_aware` | boolean | `true` | Detect the project type on `cd` (for `{language_context}`). |
-| `async_rprompt` | boolean | `true` | Background job after each command: git changed-file count (right prompt) and context version. Started only in a git work tree or a context with a version command; elsewhere the right prompt is cleared without forking. |
+| `async_rprompt` | boolean | `true` | Background job after each command: git changed-file count (right prompt) and context version. Started only in a git work tree or, when a context `format` shows `$version`, a context with a version command; elsewhere the right prompt is cleared without forking. |
 | `rprompt_format` | string | `"[ {git_pending}](242)"` | Right prompt, shown when the work tree has changes. `{git_pending}` = number of changed files, `{git_branch}` = branch. |
 
 #### Prompt in the native shell
