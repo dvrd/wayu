@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:math/rand"
 import "core:mem"
 import "core:mem/virtual"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -395,17 +396,34 @@ native_search_match :: proc(
 	return tier, true
 }
 
+// Fills `results` with the indexes of the candidates matching `query`,
+// substring matches first, each tier in candidate order. `previous`, when
+// given, holds the results of a query `query` extends: a longer query only
+// narrows the matches, so only those candidates are tested again. It may
+// alias `results`.
 native_search_filter :: proc(
 	results: ^[dynamic]int,
 	candidates: []Native_Search_Item,
 	query: string,
+	previous: []int = nil,
 ) {
-	clear(results)
 	terms := strings.fields(query, context.temp_allocator)
 	fuzzy := make([dynamic]int, context.temp_allocator)
-	for item, i in candidates {
-		if tier, ok := native_search_match(item.cmd, terms); ok {
-			append(results if tier == 0 else &fuzzy, i)
+	if previous != nil {
+		order := slice.clone(previous, context.temp_allocator)
+		slice.sort(order)
+		clear(results)
+		for i in order {
+			if tier, ok := native_search_match(candidates[i].cmd, terms); ok {
+				append(results if tier == 0 else &fuzzy, i)
+			}
+		}
+	} else {
+		clear(results)
+		for item, i in candidates {
+			if tier, ok := native_search_match(item.cmd, terms); ok {
+				append(results if tier == 0 else &fuzzy, i)
+			}
 		}
 	}
 
@@ -566,6 +584,10 @@ native_history_search :: proc(
 	results := make([dynamic]int)
 	defer delete(results)
 
+	// The query `results` was last filtered for.
+	last_query := strings.builder_make(context.allocator)
+	defer strings.builder_destroy(&last_query)
+
 	color := CURRENT_COLOR_PROFILE != .ASCII
 	selected, scroll := 0, 0
 	// Rows between the picker's first row and the cursor.
@@ -585,7 +607,12 @@ native_history_search :: proc(
 		virtual.arena_free_all(&frame)
 		query := strings.to_string(query_buf)
 		if !filtered {
-			native_search_filter(&results, candidates, query)
+			last := strings.to_string(last_query)
+			// A query that extends the last one narrows its results.
+			narrowing := last != "" && strings.has_prefix(query, last)
+			native_search_filter(&results, candidates, query, results[:] if narrowing else nil)
+			strings.builder_reset(&last_query)
+			strings.write_string(&last_query, query)
 			selected, scroll, filtered = 0, 0, true
 		}
 

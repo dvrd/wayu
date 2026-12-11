@@ -2,6 +2,8 @@ package test_wayu
 
 import wayu "../../src"
 import "core:os"
+import "core:slice"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -57,6 +59,81 @@ test_history_search_filter_order :: proc(t: ^testing.T) {
 	wayu.native_search_filter(&results, candidates, "")
 	testing.expect_value(t, len(results), 4)
 	testing.expect_value(t, results[0], 0)
+}
+
+// Narrowing the last results gives what filtering every candidate gives.
+@(test)
+test_history_search_filter_incremental :: proc(t: ^testing.T) {
+	commands := []string {
+		"git commit -m fix",
+		"go test ./...",
+		"git checkout develop",
+		"grep -rn TODO src",
+		"git Commit --amend",
+		"make",
+		"gitk --all",
+		"git status",
+		"ls -la",
+		"git push origin develop",
+		"cargo build",
+		"git log --oneline",
+		"gi tc",
+		"docker compose up",
+		"git cherry-pick abc",
+		"vim .gitconfig",
+		"git diff --cached",
+		"echo git C",
+		"git clone repo",
+		"g i t c",
+		"npm install",
+		"git rebase -i HEAD~3",
+		"GIT_TRACE=1 git fetch",
+		"git config --global user.name",
+		"brew upgrade",
+		"git stash push -m wip",
+		"kubectl get pods",
+		"git Checkout main",
+		"cd ~/git/projects",
+		"git add -p",
+		"tig",
+		"git c",
+	}
+	candidates := make([]wayu.Native_Search_Item, len(commands), context.temp_allocator)
+	for cmd, i in commands {
+		candidates[i] = {
+			cmd = cmd,
+		}
+	}
+
+	incremental := make([dynamic]int)
+	defer delete(incremental)
+
+	full := make([dynamic]int)
+	defer delete(full)
+
+	// As the picker does: narrow when the query extends the last one ("git C"
+	// does not extend "git c" and filters every candidate).
+	last := ""
+	for query in ([]string{"g", "gi", "git", "git c", "git C"}) {
+		narrowing := last != "" && strings.has_prefix(query, last)
+		last = query
+		wayu.native_search_filter(
+			&incremental,
+			candidates,
+			query,
+			incremental[:] if narrowing else nil,
+		)
+		wayu.native_search_filter(&full, candidates, query)
+		testing.expectf(t, len(full) > 0, "%q matches nothing", query)
+		testing.expectf(
+			t,
+			slice.equal(incremental[:], full[:]),
+			"%q: incremental %v, full %v",
+			query,
+			incremental[:],
+			full[:],
+		)
+	}
 }
 
 @(test)
