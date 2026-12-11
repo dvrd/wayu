@@ -239,6 +239,8 @@ if !wayu.yes_flag {
 
 Every exit goes through `wayu_exit(code)` (`src/tui_io.odin`), which restores the terminal first when a terminal picker owns it: on Linux the Odin runtime's `os.exit` is a raw `exit_group` that skips atexit handlers, so a bare `os.exit` reachable from a picker would leave the shell in raw mode on the alternate screen. Forked children use `posix._exit`.
 
+Any code that switches the terminal out of its cooked modes registers with the restore registry in `src/terminal.odin`: call `terminal_raw_enter(fd, saved_modes, …)` right after the `tcsetattr` into raw mode succeeds and `terminal_raw_leave()` where it puts the saved modes back. `wayu_exit`, the atexit handler and the fatal-signal handlers restore the terminal through `terminal_raw_restore()` (async-signal-safe; nested raw modes keep the outermost saved state), so an exit while the picker, the TUI or the native line editor owns the terminal never leaves it raw. Read the window size with `terminal_size(fd)`.
+
 ## Testing Structure
 
 ```
