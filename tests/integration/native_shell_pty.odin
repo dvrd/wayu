@@ -363,6 +363,94 @@ rprompt_format = "[branch={git_branch},changes={git_pending}](yellow)"
 	expect_text(t, fd, "\x1b[2mALPHA")
 }
 
+// A project with its own rust-toolchain.toml, in the directory or a parent
+// (rustup could run a binary from the repo), gets no version probe;
+// elsewhere the version is shown without its control characters.
+@(test)
+native_prompt_version_probe_trust :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	pinned := fmt.tprintf("%s/pinned", cli.home)
+	sub := fmt.tprintf("%s/pinned/src", cli.home)
+	plain := fmt.tprintf("%s/plain", cli.home)
+	bin := fmt.tprintf("%s/bin", cli.home)
+	for dir in ([]string{config, sub, plain, bin}) {
+		testing.expect_value(t, os.make_directory_all(dir), nil)
+	}
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", config),
+		`[prompt]
+enabled = true
+format = "{dir} {language_context}\n{character} "
+[prompt.dir]
+format = "[$basename](cyan bold)"
+[prompt.contexts.rust]
+format = "rust $version"
+detect = ["Cargo.toml"]
+[prompt.interactive]
+rprompt_format = "[changes={git_pending}](yellow)"
+`,
+	)
+	for dir in ([]string{pinned, sub, plain}) {
+		write_fixture(t, fmt.tprintf("%s/Cargo.toml", dir), "[package]\nname = \"x\"\n")
+	}
+	write_fixture(
+		t,
+		fmt.tprintf("%s/rust-toolchain.toml", pinned),
+		"[toolchain]\npath = \"./tc\"\n",
+	)
+	rustc := fmt.tprintf("%s/rustc", bin)
+	write_fixture(
+		t,
+		rustc,
+		"#!/bin/sh\ntouch \"$HOME/ran\"\nprintf 'rustc 9.9.9\\033]0;pwned\\007\\n'\n",
+	)
+	testing.expect_value(t, os.chmod(rustc, {.Read_User, .Write_User, .Execute_User}), nil)
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", bin))
+	sh := cli
+	sh.binary = "/bin/sh"
+	checked_cli(t, sh, "-c", `cd "$HOME/pinned" && git init -q`)
+	// One session per start dir: the pin in the dir itself, then in its
+	// parent. The worker counts first and probes the version last: once the
+	// count (Cargo.toml, rust-toolchain.toml, src/) is shown, a probe would
+	// have run.
+	for start in ([]string{"pinned", "pinned/src"}) {
+		write_fixture(
+			t,
+			fmt.tprintf("%s/config.wayu", config),
+			fmt.tprintf(`cd "$HOME/%s"`, start),
+		)
+		fd, pid := start_native_pty(t, cli)
+		defer {
+			posix.close(fd)
+			posix.kill(pid, .SIGKILL)
+			rc: c.int
+			for posix.waitpid(pid, &rc, {}) < 0 && posix.errno() == .EINTR {}
+		}
+
+		_, _, base := strings.partition(start, "/")
+		expect_text(t, fd, fmt.tprintf("%s rust ", base if base != "" else start))
+		expect_text(t, fd, "changes=3")
+		testing.expect(
+			t,
+			!os.exists(fmt.tprintf("%s/ran", cli.home)),
+			fmt.tprintf("rustc ran under rust-toolchain.toml (%s)", start),
+		)
+		if start == "pinned/src" {
+			send(t, fd, "cd ../../plain\r")
+			frame := expect_text(t, fd, "plain rust 9.9.9]0;pwned")
+			testing.expect(t, os.exists(fmt.tprintf("%s/ran", cli.home)), "rustc not probed")
+			testing.expect(
+				t,
+				!strings.contains(frame, "\x1b]0;"),
+				"version wrote an escape sequence",
+			)
+		}
+	}
+}
+
 @(test)
 native_syntax_highlight :: proc(t: ^testing.T) {
 	for mode in ([]string{"enabled", "disabled", "plain"}) {

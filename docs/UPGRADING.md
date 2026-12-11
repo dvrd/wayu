@@ -6,6 +6,19 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- The prompt's background job (zsh, fish, native shell) runs a project's
+  tool version command (`rustc --version`, `go version`, ...) only when a
+  `[prompt.contexts]` format shows `$version`; without one it starts only in
+  a git work tree. It no longer probes Rust in a directory with a
+  `rust-toolchain` or `rust-toolchain.toml` file in it or in a parent
+  (rustup can run a toolchain from the project there), so `$version` shows
+  nothing in such a project.
+  `go version` runs with `GOTOOLCHAIN=local`: the version shown is the
+  installed Go, never a toolchain downloaded for `go.mod`'s `toolchain`
+  line. Control characters in a tool's version output are dropped.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead

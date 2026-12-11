@@ -1190,7 +1190,7 @@ kotlin = { format = &quot;kt &quot;, detect = [&quot;*.kt&quot;, &quot;build.gra
 <tbody>
 <tr>
 <td><code class="nw">format</code></td>
-<td>What <code class="nw">{language_context}</code> shows. <code class="nw">$version</code> = the tool version, fetched in the background (needs <code class="nw">async_rprompt</code>); only the built-in names <code class="nw">rust</code>, <code class="nw">bun</code>, <code class="nw">dart</code>, <code class="nw">ruby</code>, <code class="nw">elixir</code>, <code class="nw">odin</code>, <code class="nw">golang</code>, <code class="nw">deno</code>, <code class="nw">nodejs</code>, <code class="nw">python</code>, <code class="nw">zig</code> have a version command.</td>
+<td>What <code class="nw">{language_context}</code> shows. <code class="nw">$version</code> = the tool version, fetched in the background (needs <code class="nw">async_rprompt</code>); only the built-in names <code class="nw">rust</code>, <code class="nw">bun</code>, <code class="nw">dart</code>, <code class="nw">ruby</code>, <code class="nw">elixir</code>, <code class="nw">odin</code>, <code class="nw">golang</code>, <code class="nw">deno</code>, <code class="nw">nodejs</code>, <code class="nw">python</code>, <code class="nw">zig</code> have a version command. The version is probed only when some context&#39;s <code class="nw">format</code> shows <code class="nw">$version</code>; it is skipped in a directory with a <code class="nw">rust-toolchain</code> or <code class="nw">rust-toolchain.toml</code> file in it or in a parent (which can make rustup run a binary from the project), and Go runs with <code class="nw">GOTOOLCHAIN=local</code> (no toolchain download). Control characters in the output are dropped.</td>
 </tr>
 <tr>
 <td><code class="nw">detect</code></td>
@@ -1248,7 +1248,7 @@ name. A built-in match without a user <code class="nw">format</code> shows the s
 <td><code class="nw">async_rprompt</code></td>
 <td>boolean</td>
 <td><code class="nw">true</code></td>
-<td>Background job after each command: git changed-file count (right prompt) and context version. Started only in a git work tree or a context with a version command; elsewhere the right prompt is cleared without forking.</td>
+<td>Background job after each command: git changed-file count (right prompt) and context version. Started only in a git work tree or, when a context <code class="nw">format</code> shows <code class="nw">$version</code>, a context with a version command; elsewhere the right prompt is cleared without forking.</td>
 </tr>
 <tr>
 <td><code class="nw">rprompt_format</code></td>

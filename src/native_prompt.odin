@@ -426,7 +426,15 @@ native_prompt_wait :: proc(
 			} else if n == 0 {
 				native_prompt_worker_close(w, false)
 				count, _, version := strings.partition(strings.to_string(w.output), "\n")
-				new_version := strings.trim_space(version)
+				// The tool's output: control bytes (escape sequences) dropped.
+				clean := strings.builder_make(context.temp_allocator)
+				for i in 0 ..< len(version) {
+					if version[i] >= 0x20 && version[i] != 0x7f {
+						strings.write_byte(&clean, version[i])
+					}
+				}
+
+				new_version := strings.trim_space(strings.to_string(clean))
 				changed := v.pending != count || v.version != new_version
 				v.pending = count
 				v.version = new_version
