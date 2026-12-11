@@ -29,7 +29,7 @@ module WayuTestHelper
     # --shell explicitly (those override this).
     ENV['SHELL'] = '/bin/zsh'
     # The caller's dir overrides would point the binary at their real dirs.
-    %w[WAYU_CONFIG_DIR WAYU_DATA_DIR XDG_DATA_HOME].each { |k| ENV.delete(k) }
+    %w[WAYU_CONFIG_DIR WAYU_DATA_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME ZDOTDIR HISTFILE ATUIN_SESSION].each { |k| ENV.delete(k) }
     # Under /tmp explicitly (mktmpdir's default is /var/folders/... on macOS):
     # the binary builds $HOME/.config/wayu from HOME, and a short path avoids
     # symlink-resolution surprises. Unique per run, so concurrent runs never

@@ -12,8 +12,8 @@ import "core:testing"
 @(test)
 test_extract_completion_items_empty :: proc(t: ^testing.T) {
 	// Test with non-existent directory
-	original_config := wayu.wayu.config
-	defer {wayu.wayu.config = original_config; wayu.wayu.data = original_config}
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
+	defer dirs_restore(saved)
 
 	wayu.wayu.config = test_tmp("wayu-test-nonexistent")
 	wayu.wayu.data = test_tmp("wayu-test-nonexistent")
@@ -46,8 +46,8 @@ test_extract_completion_items_single :: proc(t: ^testing.T) {
 	_ = os.write_entire_file(test_file, transmute([]byte)test_content)
 
 	// Test extraction
-	original_config := wayu.wayu.config
-	defer {wayu.wayu.config = original_config; wayu.wayu.data = original_config}
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
+	defer dirs_restore(saved)
 	wayu.wayu.config = test_dir
 	wayu.wayu.data = test_dir
 	items := wayu.extract_completion_items()
@@ -83,8 +83,8 @@ test_extract_completion_items_multiple :: proc(t: ^testing.T) {
 	}
 
 	// Test extraction
-	original_config := wayu.wayu.config
-	defer {wayu.wayu.config = original_config; wayu.wayu.data = original_config}
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
+	defer dirs_restore(saved)
 	wayu.wayu.config = test_dir
 	wayu.wayu.data = test_dir
 	items := wayu.extract_completion_items()
@@ -139,8 +139,8 @@ test_extract_completion_items_filters :: proc(t: ^testing.T) {
 	os.make_directory(subdir)
 
 	// Test extraction
-	original_config := wayu.wayu.config
-	defer {wayu.wayu.config = original_config; wayu.wayu.data = original_config}
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
+	defer dirs_restore(saved)
 	wayu.wayu.config = test_dir
 	wayu.wayu.data = test_dir
 	items := wayu.extract_completion_items()

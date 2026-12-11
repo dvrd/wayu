@@ -174,11 +174,11 @@ test_read_alias_sources_empty_file :: proc(t: ^testing.T) {
 	os.make_directory(tmp_dir)
 	defer os.remove_all(tmp_dir)
 
-	original := wayu.wayu.config
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
 	wayu.wayu.config = tmp_dir
 
 	wayu.wayu.data = tmp_dir
-	defer {wayu.wayu.config = original; wayu.wayu.data = original}
+	defer dirs_restore(saved)
 
 	// Write empty conf (only comments)
 	conf_path := fmt.aprintf("%s/alias-sources.conf", tmp_dir)
@@ -197,11 +197,11 @@ test_read_alias_sources_missing_file :: proc(t: ^testing.T) {
 	os.make_directory(tmp_dir)
 	defer os.remove_all(tmp_dir)
 
-	original := wayu.wayu.config
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
 	wayu.wayu.config = tmp_dir
 
 	wayu.wayu.data = tmp_dir
-	defer {wayu.wayu.config = original; wayu.wayu.data = original}
+	defer dirs_restore(saved)
 
 	// No conf file written — should return nil gracefully
 	sources := wayu.read_alias_sources()
@@ -214,11 +214,11 @@ test_read_alias_sources_parses_dir_entry :: proc(t: ^testing.T) {
 	os.make_directory(tmp_dir)
 	defer os.remove_all(tmp_dir)
 
-	original := wayu.wayu.config
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
 	wayu.wayu.config = tmp_dir
 
 	wayu.wayu.data = tmp_dir
-	defer {wayu.wayu.config = original; wayu.wayu.data = original}
+	defer dirs_restore(saved)
 
 	conf_path := fmt.aprintf("%s/alias-sources.conf", tmp_dir)
 	defer delete(conf_path)
@@ -240,11 +240,11 @@ test_read_alias_sources_skips_unknown_type :: proc(t: ^testing.T) {
 	os.make_directory(tmp_dir)
 	defer os.remove_all(tmp_dir)
 
-	original := wayu.wayu.config
+	saved := dirs_use(wayu.wayu.config, wayu.wayu.data)
 	wayu.wayu.config = tmp_dir
 
 	wayu.wayu.data = tmp_dir
-	defer {wayu.wayu.config = original; wayu.wayu.data = original}
+	defer dirs_restore(saved)
 
 	conf_path := fmt.aprintf("%s/alias-sources.conf", tmp_dir)
 	defer delete(conf_path)

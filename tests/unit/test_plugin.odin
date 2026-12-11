@@ -13,13 +13,11 @@ import "core:testing"
 // the real ~/.config/wayu/plugins.json or plugins/ directory.
 // Usage:
 //   original := plugin_use_temp_config()
-//   defer { wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir()) }
+//   defer { dirs_restore(original); os.remove_all(plugin_test_dir()) }
 plugin_test_dir :: proc() -> string {return test_tmp("wayu-test-plugin")}
 
-plugin_use_temp_config :: proc() -> string {
-	original := wayu.wayu.config
-	wayu.wayu.config = plugin_test_dir()
-	wayu.wayu.data = plugin_test_dir()
+plugin_use_temp_config :: proc() -> Saved_Dirs {
+	original := dirs_use(plugin_test_dir(), plugin_test_dir())
 	if !os.exists(plugin_test_dir()) {
 		os.make_directory(plugin_test_dir())
 	}
@@ -257,7 +255,7 @@ test_generate_plugins_file_empty :: proc(t: ^testing.T) {
 	wayu.init_shell_globals()
 	original := plugin_use_temp_config()
 	defer {
-		wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir())
+		dirs_restore(original); os.remove_all(plugin_test_dir())
 	}
 
 	// Ensure we're in dry-run mode for this test
@@ -513,7 +511,7 @@ test_plugin_enable_idempotent :: proc(t: ^testing.T) {
 	wayu.init_shell_globals()
 	original := plugin_use_temp_config()
 	defer {
-		wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir())
+		dirs_restore(original); os.remove_all(plugin_test_dir())
 	}
 
 	// Create test config with one enabled plugin
@@ -571,7 +569,7 @@ test_plugin_disable_idempotent :: proc(t: ^testing.T) {
 	wayu.init_shell_globals()
 	original := plugin_use_temp_config()
 	defer {
-		wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir())
+		dirs_restore(original); os.remove_all(plugin_test_dir())
 	}
 
 	config := wayu.PluginConfigJSON {
@@ -621,7 +619,7 @@ test_plugin_enable_toggles_state :: proc(t: ^testing.T) {
 
 	original := plugin_use_temp_config()
 	defer {
-		wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir())
+		dirs_restore(original); os.remove_all(plugin_test_dir())
 	}
 
 	config := wayu.PluginConfigJSON {
@@ -689,7 +687,7 @@ test_plugin_disable_toggles_state :: proc(t: ^testing.T) {
 
 	original := plugin_use_temp_config()
 	defer {
-		wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir())
+		dirs_restore(original); os.remove_all(plugin_test_dir())
 	}
 
 	config := wayu.PluginConfigJSON {
@@ -758,7 +756,7 @@ test_generate_plugins_file_skips_disabled :: proc(t: ^testing.T) {
 
 	original := plugin_use_temp_config()
 	defer {
-		wayu.wayu.config = original; wayu.wayu.data = original; os.remove_all(plugin_test_dir())
+		dirs_restore(original); os.remove_all(plugin_test_dir())
 	}
 
 	// Create test config with mixed enabled/disabled plugins
