@@ -4,7 +4,6 @@
 //   1. Terminal raw mode management (enable_raw_mode, disable_raw_mode, is_tty)
 //   2. calculate_fuzzy_score — subsequence-aware scoring used by search/suggestion
 //   3. interactive_select — CLI interactive picker
-//   4. extract_completion_items — reads completions directory
 //
 // The full-screen FuzzyView-based interactive finder was removed as dead code
 // (only entry point was list_config_interactive which had zero callers).
@@ -544,47 +543,6 @@ picker_decode_input :: proc(buf: []byte, filter: ^[dynamic]u8) -> (ev: PickerInp
 // Completions Helpers
 // ============================================================================
 
-// extract_completion_items reads the completions directory and returns a
-// list of completion names (without the leading underscore).
-extract_completion_items :: proc() -> []string {
-	completions_dir := fmt.aprintf("%s/completions", wayu.data)
-	defer delete(completions_dir)
-
-	if !os.exists(completions_dir) {
-		return {}
-	}
-
-	dir_handle, err := os.open(completions_dir)
-	if err != nil {
-		return {}
-	}
-	defer os.close(dir_handle)
-
-	file_infos, read_err := os.read_dir(dir_handle, -1, context.allocator)
-	if read_err != nil {
-		return {}
-	}
-	defer os.file_info_slice_delete(file_infos, context.allocator)
-
-	items := make([dynamic]string)
-	defer delete(items)
-
-	for info in file_infos {
-		if strings.has_prefix(info.name, "_") && info.type != .Directory {
-			if strings.contains(info.name, ".backup.") {
-				continue
-			}
-			name := info.name[1:]
-			append(&items, name)
-		}
-	}
-
-	result := make([]string, len(items))
-	for item, i in items {
-		result[i] = strings.clone(item)
-	}
-	return result
-}
 // ============================================================================
 // Scoring and Matching (Pure Odin, no FFI required for basic fuzzy)
 // ============================================================================

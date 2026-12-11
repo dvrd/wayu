@@ -175,10 +175,10 @@ needs a deprecation warning for at least one minor release first.
 | `src/tui_io.odin` | Terminal I/O for the pickers (fuzzy select, warp): raw mode, input, screen buffer, events, colors |
 | `src/prompt.odin` | Native zsh + fish prompt (opt-in: `[prompt] enabled = true`) + vi-mode; values escaped |
 | `src/highlight.odin` | Built-in zsh syntax highlighting (opt-in: `[settings] highlight`): style table (`HIGHLIGHT_STYLES`), `highlight_styles` reading/validation, emits `src/highlight.zsh` (embedded with `#load`) into core.zsh |
-| `src/fuzzy.odin` | Fuzzy matching, interactive terminal selection, completions extraction |
+| `src/fuzzy.odin` | Fuzzy matching, interactive terminal selection |
 | `src/interfaces.odin` | Shared types (TomlConfig, etc.), exit codes, debug |
 | `src/colors.odin` | ANSI color profiles + output helpers |
-| `src/style.odin` | Terminal styling: render pipeline, text styling, unicode width utilities |
+| `src/style.odin` | Terminal width utilities (`visual_width`, rune widths) and `BorderStyle` |
 
 ### Config File Format
 

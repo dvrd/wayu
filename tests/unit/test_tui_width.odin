@@ -57,10 +57,6 @@ test_render_text_wide_chars_use_two_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, row[2].char, 'a')
 	testing.expect_value(t, row[3].char, '本')
 	testing.expect_value(t, row[4].char, wayu.CELL_CONTINUATION)
-
-	out := wayu.screen_to_string(&screen)
-	defer delete(out)
-	testing.expect_value(t, out, "日a本     ")
 }
 
 @(test)

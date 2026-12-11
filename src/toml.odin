@@ -963,59 +963,12 @@ toml_is_escaped_quote :: proc(s: string, i: int) -> bool {
 // TOML TO CONFIG CONVERSION
 // ============================================================================
 
-// Extract string array from TOML value
-get_string_array :: proc(val: ^TomlValue) -> ([]string, bool) {
-	if val == nil || val.type != .ARRAY {
-		return nil, false
-	}
-
-	n := 0
-	for elem in val.arr_val {
-		if elem.type == .STRING {
-			n += 1
-		}
-	}
-
-	result := make([]string, n)
-	i := 0
-	for elem in val.arr_val {
-		if elem.type == .STRING {
-			result[i] = strings.clone(elem.str_val)
-			i += 1
-		}
-	}
-
-	return result, true
-}
-
 // Extract string from TOML value
 get_string :: proc(val: ^TomlValue, default: string = "") -> string {
 	if val == nil || val.type != .STRING {
 		return strings.clone(default)
 	}
 	return strings.clone(val.str_val)
-}
-
-// Extract int from TOML value
-get_int :: proc(val: ^TomlValue, default: int = 0) -> int {
-	if val == nil || val.type != .INTEGER {
-		return default
-	}
-	return val.int_val
-}
-
-// Extract bool from TOML value
-get_bool :: proc(val: ^TomlValue, default: bool = false) -> bool {
-	if val == nil {
-		return default
-	}
-	if val.type == .BOOLEAN {
-		return val.bool_val
-	}
-	if val.type == .STRING {
-		return val.str_val == "true"
-	}
-	return default
 }
 
 // Convert TomlDoc to TomlConfig
