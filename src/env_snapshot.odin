@@ -10,7 +10,6 @@
 package wayu
 
 import "base:runtime"
-import "core:crypto"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
