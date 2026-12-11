@@ -22,6 +22,22 @@ releases, so they are listed here too.
   device such as `/dev/zero`, is no longer sourced by the generated loader or
   read by the conflict check; the conflict check also skips plugin files over
   4 MiB.
+- **wayu reads only regular files of a bounded size.** `wayu.toml`,
+  `entries.json`, `plugins.json`, `secrets.json`, `hooks.conf`,
+  `alias-sources.conf`, rc files, backups and generated files must be
+  regular files of at most 16 MiB (a script run with `wayu file.wy` up to
+  64 MiB, the secrets key file up to 4 KiB). A FIFO, device or directory in
+  their place is refused with "not a regular file", and a larger file with
+  "larger than the 16 MiB wayu reads", where the command used to hang or
+  run out of memory. The exit status is the one each command already used
+  for an unreadable file (78 for `entries.json`).
+- Programs wayu runs to read a value (git in plugin commands, `which`) are
+  stopped after 30 seconds and their output is read up to 1 MiB.
+- The native shell waits at most 1 second for another session's lock on
+  `history.jsonl`; past that the prompt doesn't wait, and the command is
+  recorded at a later prompt. A command that still can't be written is
+  reported once (`cannot write … commands are not being recorded`) instead
+  of being dropped silently.
 - The native shell releases the memory of each `for` iteration and of each
   top-level command of a script or command line as it goes. A `for` over
   200,000 words used 48 MB and now uses 18 MB; a 300-line script that

@@ -416,7 +416,7 @@ generate_plugins_file :: proc(shell: ShellType, report: ^Shell_Publication = nil
 	}
 
 	unchanged := false
-	if old, err := os.read_entire_file(plugins_file, context.temp_allocator); err == nil {
+	if old, err := read_entire_file_capped(plugins_file, context.temp_allocator); err == nil {
 		unchanged = string(old) == content
 	}
 	if !unchanged && !replace_zsh_source(plugins_file, content) {

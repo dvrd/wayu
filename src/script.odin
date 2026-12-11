@@ -239,7 +239,7 @@ script_is_compiled :: proc(s: ScriptInfo) -> bool {
 // Temp-allocated.
 @(private = "file")
 script_source_hash :: proc(path: string, build: string) -> string {
-	data, err := os.read_entire_file_from_path(path, context.temp_allocator)
+	data, err := read_entire_file_capped(path, context.temp_allocator, SCRIPT_FILE_BYTES_MAX)
 	if err != nil {
 		return ""
 	}
@@ -266,10 +266,7 @@ script_is_stale :: proc(s: ScriptInfo) -> bool {
 		if info.type != .Regular {
 			return true
 		}
-		stored, rerr := os.read_entire_file_from_path(
-			script_hash_file(s.name),
-			context.temp_allocator,
-		)
+		stored, rerr := read_entire_file_capped(script_hash_file(s.name), context.temp_allocator)
 		if rerr != nil {
 			return true
 		}
@@ -1452,7 +1449,7 @@ script_import_dest :: proc(plan: ScriptImportPlan) -> string {
 // plan.reason when anything fails; the original is then left untouched.
 @(private = "file")
 script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
-	data, err := os.read_entire_file_from_path(plan.path, context.temp_allocator)
+	data, err := read_entire_file_capped(plan.path, context.temp_allocator, SCRIPT_FILE_BYTES_MAX)
 	if err != nil {
 		plan.reason = "unreadable"
 		return

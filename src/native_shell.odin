@@ -846,6 +846,28 @@ native_redirect :: proc(cmd: Native_Command, s: ^Native_Session) -> bool {
 	return true
 }
 
+// Put a standard descriptor back after a redirected builtin and close the
+// saved copy. If it can't be restored, the session's own input or output
+// stays on the redirect's file: stop the shell (status 71) instead of writing
+// its later output there.
+native_restore_fd :: proc(s: ^Native_Session, saved, target: posix.FD) {
+	for posix.dup2(saved, target) < 0 {
+		if posix.errno() == .EINTR {
+			continue
+		}
+		message := "wayu: cannot restore a standard descriptor after a redirect; exiting\n"
+		posix.write(
+			saved if target == posix.STDERR_FILENO else posix.STDERR_FILENO,
+			raw_data(message),
+			len(message),
+		)
+		s.exiting = true
+		s.status = EXIT_OSERR
+		break
+	}
+	posix.close(saved)
+}
+
 native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	s.failed_stage = 0
 	s.failure_sigpipe = false
@@ -932,17 +954,14 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			in_fd := posix.dup(posix.STDIN_FILENO)
 			out_fd := posix.dup(posix.STDOUT_FILENO)
 			defer if in_fd >= 0 {
-				posix.dup2(in_fd, posix.STDIN_FILENO)
-				posix.close(in_fd)
+				native_restore_fd(s, in_fd, posix.STDIN_FILENO)
 			}
 			defer if out_fd >= 0 {
-				posix.dup2(out_fd, posix.STDOUT_FILENO)
-				posix.close(out_fd)
+				native_restore_fd(s, out_fd, posix.STDOUT_FILENO)
 			}
 			err_fd := posix.dup(posix.STDERR_FILENO)
 			defer if err_fd >= 0 {
-				posix.dup2(err_fd, posix.STDERR_FILENO)
-				posix.close(err_fd)
+				native_restore_fd(s, err_fd, posix.STDERR_FILENO)
 			}
 			if in_fd < 0 || out_fd < 0 || err_fd < 0 || !native_redirect(cmd, s) {
 				return max(s.expansion_failure, 1)

@@ -1,5 +1,6 @@
 package wayu
 
+import "core:os"
 import "core:strings"
 import "core:sys/posix"
 
@@ -102,4 +103,59 @@ path_resolves_within :: proc(path, dir: string) -> bool {
 		target == root ||
 		strings.has_prefix(target, strings.concatenate({root, "/"}, context.temp_allocator)) \
 	)
+}
+
+// The largest config or data file wayu reads: wayu.toml, entries.json,
+// plugins.json, secrets.json, hooks.conf, rc files, backups. Real ones are a
+// few KiB; 16 MiB is about a thousand times that.
+CONFIG_FILE_BYTES_MAX :: 16 * 1024 * 1024
+
+// The largest script wayu runs or hashes (`wayu file.wy`, script sources).
+SCRIPT_FILE_BYTES_MAX :: 64 * 1024 * 1024
+
+// os.read_entire_file for files wayu didn't write, with read_file_capped's
+// checks: a FIFO, a device or a directory is "invalid file", and one larger
+// than max_bytes is "File too large" (EFBIG), instead of a hang or memory
+// exhaustion.
+read_entire_file_capped :: proc(
+	path: string,
+	allocator := context.allocator,
+	max_bytes := CONFIG_FILE_BYTES_MAX,
+) -> (
+	[]u8,
+	os.Error,
+) {
+	data, err := read_file_capped(path, max_bytes, allocator)
+	switch err {
+	case .None:
+		return data, nil
+	case .Not_Found:
+		return nil, os.General_Error.Not_Exist
+	case .Not_Regular:
+		return nil, os.General_Error.Invalid_File
+	case .Too_Large:
+		return nil, os.Platform_Error(posix.Errno.EFBIG)
+	case .Io:
+		return nil, os.Platform_Error(posix.Errno.EIO)
+	}
+	return nil, os.General_Error.Invalid_File
+}
+
+// A read error as a sentence for messages: what read_entire_file_capped
+// refused, or the operating system's text.
+read_error_text :: proc(err: os.Error) -> string {
+	#partial switch e in err {
+	case os.General_Error:
+		#partial switch e {
+		case .Invalid_File:
+			return "not a regular file"
+		case .Not_Exist:
+			return "no such file"
+		}
+	case os.Platform_Error:
+		if e == .EFBIG {
+			return "larger than the 16 MiB wayu reads"
+		}
+	}
+	return os.error_string(err)
 }

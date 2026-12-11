@@ -272,9 +272,9 @@ main :: proc() {
 			wayu_exit(EXIT_NOINPUT)
 		}
 
-		source, err := os.read_entire_file_from_path(path, context.allocator)
+		source, err := read_entire_file_capped(path, context.allocator, SCRIPT_FILE_BYTES_MAX)
 		if err != nil {
-			fmt.eprintfln("wayu: cannot read %s: %s", path, os.error_string(err))
+			fmt.eprintfln("wayu: cannot read %s: %s", path, read_error_text(err))
 			wayu_exit(EXIT_NOINPUT)
 		}
 		defer delete(source)
@@ -624,7 +624,7 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	rc_file_path := get_rc_file_path(shell)
 	defer delete(rc_file_path)
 
-	if data, err := os.read_entire_file(rc_file_path, context.allocator); err == nil {
+	if data, err := read_entire_file_capped(rc_file_path, context.allocator); err == nil {
 		defer delete(data)
 
 		if !strings.contains(string(data), "wayu/init") {
@@ -720,7 +720,7 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 	}
 
 	// Read RC file
-	data, read_err := os.read_entire_file(rc_file_path, context.allocator)
+	data, read_err := read_entire_file_capped(rc_file_path, context.allocator)
 	if read_err != nil {
 		print_error_simple("Failed to read %s", rc_file_path)
 		return
@@ -1027,8 +1027,7 @@ handle_build_command :: proc(action: Action) {
 
 	// [paths]/[aliases]/[env] left in wayu.toml are not read: say so on
 	// every build, or a hand edit there vanishes silently (OKAMI-333).
-	if content, rerr := os.read_entire_file_from_path(toml_path, context.temp_allocator);
-	   rerr == nil {
+	if content, rerr := read_entire_file_capped(toml_path, context.temp_allocator); rerr == nil {
 		for msg in toml_moved_table_warnings(string(content)) {
 			print_warning("%s", msg)
 		}

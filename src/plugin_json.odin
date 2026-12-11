@@ -38,7 +38,7 @@ read_plugin_config_json :: proc(relocate := false) -> (config: PluginConfigJSON,
 		return config, true
 	}
 
-	data, read_err := os.read_entire_file(config_file, context.allocator)
+	data, read_err := read_entire_file_capped(config_file, context.allocator)
 	if read_err != nil {
 		fmt.eprintln("Error: Failed to read plugins.json")
 		return config, false

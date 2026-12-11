@@ -139,6 +139,25 @@ device such as <code class="nw">/dev/zero</code>, is no longer sourced by the ge
 read by the conflict check; the conflict check also skips plugin files over
 4 MiB.
 </li>
+<li><strong>wayu reads only regular files of a bounded size.</strong> <code class="nw">wayu.toml</code>,
+<code class="nw">entries.json</code>, <code class="nw">plugins.json</code>, <code class="nw">secrets.json</code>, <code class="nw">hooks.conf</code>,
+<code class="nw">alias-sources.conf</code>, rc files, backups and generated files must be
+regular files of at most 16 MiB (a script run with <code class="nw">wayu file.wy</code> up to
+64 MiB, the secrets key file up to 4 KiB). A FIFO, device or directory in
+their place is refused with &quot;not a regular file&quot;, and a larger file with
+&quot;larger than the 16 MiB wayu reads&quot;, where the command used to hang or
+run out of memory. The exit status is the one each command already used
+for an unreadable file (78 for <code class="nw">entries.json</code>).
+</li>
+<li>Programs wayu runs to read a value (git in plugin commands, <code class="nw">which</code>) are
+stopped after 30 seconds and their output is read up to 1 MiB.
+</li>
+<li>The native shell waits at most 1 second for another session&#39;s lock on
+<code class="nw">history.jsonl</code>; past that the prompt doesn&#39;t wait, and the command is
+recorded at a later prompt. A command that still can&#39;t be written is
+reported once (<code>cannot write … commands are not being recorded</code>) instead
+of being dropped silently.
+</li>
 <li>The native shell releases the memory of each <code class="nw">for</code> iteration and of each
 top-level command of a script or command line as it goes. A <code class="nw">for</code> over
 200,000 words used 48 MB and now uses 18 MB; a 300-line script that

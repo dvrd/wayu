@@ -77,7 +77,7 @@ native_system_path :: proc(etc, inherited: string, allocator := context.temp_all
 	context.temp_allocator = allocator
 	dirs := make([dynamic]string, context.temp_allocator)
 	add_lines :: proc(dirs: ^[dynamic]string, file: string) {
-		data, err := os.read_entire_file(file, context.temp_allocator)
+		data, err := read_entire_file_capped(file, context.temp_allocator)
 		if err != nil {
 			return
 		}
@@ -557,9 +557,9 @@ native_source :: proc(s: ^Native_Session, path: string) -> int {
 		fmt.eprintln("source: nesting exceeds 32 files")
 		return 1
 	}
-	data, err := os.read_entire_file_from_path(path, context.temp_allocator)
+	data, err := read_entire_file_capped(path, context.temp_allocator)
 	if err != nil {
-		fmt.eprintfln("source: cannot read %s: %s", path, os.error_string(err))
+		fmt.eprintfln("source: cannot read %s: %s", path, read_error_text(err))
 		return 1
 	}
 	s.source_depth += 1

@@ -78,3 +78,19 @@ test_regular_file_within_root :: proc(t: ^testing.T) {
 	testing.expect(t, !wayu.regular_file_within(link_dev, root))
 	testing.expect(t, !wayu.regular_file_within(fmt.tprintf("%s/missing.zsh", root), root))
 }
+
+@(test)
+test_read_entire_file_capped_errors :: proc(t: ^testing.T) {
+	dir := test_tmp("read-capped-errors")
+	testing.expect_value(t, os.make_directory_all(dir), nil)
+	file := fmt.tprintf("%s/big", dir)
+	testing.expect_value(t, os.write_entire_file(file, transmute([]u8)string("123456")), nil)
+
+	_, err := wayu.read_entire_file_capped(file, context.temp_allocator, 5)
+	testing.expect_value(t, wayu.read_error_text(err), "larger than the 16 MiB wayu reads")
+	_, err = wayu.read_entire_file_capped(dir, context.temp_allocator)
+	testing.expect_value(t, wayu.read_error_text(err), "not a regular file")
+	data, ok_err := wayu.read_entire_file_capped(file, context.temp_allocator)
+	testing.expect_value(t, ok_err, nil)
+	testing.expect_value(t, string(data), "123456")
+}

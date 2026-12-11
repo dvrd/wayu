@@ -186,109 +186,31 @@ run_command :: proc(args: []string) -> bool {
 
 // capture_command runs a subprocess and captures its stdout.
 // Returns the trimmed stdout as a heap-allocated string (caller must delete()).
-// Returns "" on failure (process error, fork failure, or missing binary).
-// Stderr is redirected to /dev/null.
+// Returns "" on failure (process error, fork failure, missing binary, or no
+// exit within CAPTURE_COMMAND_TIMEOUT_MS). Stdin is /dev/null and stderr is
+// discarded; the child has no controlling terminal and GIT_TERMINAL_PROMPT=0
+// (see run_command_timeout). It used to wait and read without a limit, so a
+// hung git or an endless output blocked wayu or exhausted its memory. Output
+// past CAPTURE_COMMAND_BYTES_MAX is dropped: callers read a line or test for
+// any output at all.
 capture_command :: proc(args: []string) -> string {
 	if len(args) == 0 {
 		return ""
 	}
-
-	// Build null-terminated argv
-	argv := make([dynamic]cstring, len(args) + 1)
-	defer {
-		for i in 0 ..< len(args) {
-			delete(argv[i])
-		}
-		delete(argv)
-	}
-	for arg, i in args {
-		argv[i] = strings.clone_to_cstring(arg)
-	}
-	argv[len(args)] = nil
-
-	// Create pipe: pipefd[0] = read end, pipefd[1] = write end
-	pipefd: [2]posix.FD
-	if posix.pipe(&pipefd) != .OK {
+	result := run_command_timeout(
+		args,
+		CAPTURE_COMMAND_TIMEOUT_MS,
+		max_capture = CAPTURE_COMMAND_BYTES_MAX,
+	)
+	defer command_result_destroy(&result)
+	if !result.ok {
 		return ""
 	}
-
-	// Open /dev/null for stderr
-	devnull := posix.open("/dev/null", {.WRONLY})
-
-	guarded := child_guard_begin(true)
-	pid := posix.fork()
-	if pid < 0 {
-		child_guard_end(guarded)
-		posix.close(pipefd[0])
-		posix.close(pipefd[1])
-		if devnull >= 0 {
-			posix.close(devnull)
-		}
-		return ""
-	}
-
-	if pid == 0 {
-		// Child: redirect stdout to write end of pipe
-		posix.close(pipefd[0]) // Close unused read end
-		posix.dup2(pipefd[1], posix.FD(1)) // stdout → pipe write end
-		posix.close(pipefd[1]) // Close original write end (dup2'd)
-		if devnull >= 0 {
-			posix.dup2(devnull, posix.FD(2)) // stderr → /dev/null
-			posix.close(devnull)
-		}
-		// Detach stdin from the controlling terminal so a captured command can
-		// never block on an interactive prompt. Without this, `git ls-remote`
-		// against an unreachable/private plugin remote hangs forever asking for
-		// credentials. Paired with GIT_TERMINAL_PROMPT=0, git fails fast instead.
-		stdin_null := posix.open("/dev/null", {}) // {} = O_RDONLY (read-only is the default mode)
-		if stdin_null >= 0 {
-			posix.dup2(stdin_null, posix.FD(0))
-			posix.close(stdin_null)
-		}
-		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
-		// New session = no controlling terminal: /dev/tty can't be opened, so
-		// a command that bypasses stdin (e.g. `zsh -i` running an rc file or
-		// zsh-newuser-install that reads keys from /dev/tty) can't block on —
-		// or steal input from — the TUI's terminal.
-		posix.setsid()
-		posix.execvp(argv[0], raw_data(argv[:]))
-		posix._exit(1)
-	}
-	child_guard_set_pid(guarded, pid)
-
-	// Parent: read from read end of pipe
-	posix.close(pipefd[1]) // Close write end — child owns it
-	if devnull >= 0 {
-		posix.close(devnull)
-	}
-
-	// Read all output into a builder
-	sb := strings.builder_make()
-	defer strings.builder_destroy(&sb)
-
-	buf: [4096]byte
-	for {
-		n := posix.read(pipefd[0], raw_data(buf[:]), len(buf))
-		if n <= 0 {
-			break
-		}
-		strings.write_bytes(&sb, buf[:n])
-	}
-	posix.close(pipefd[0])
-
-	// Wait for child
-	status: c.int = 0
-	for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
-	child_guard_end(guarded)
-
-	if !posix.WIFEXITED(status) || posix.WEXITSTATUS(status) != 0 {
-		return ""
-	}
-
-	output := strings.to_string(sb)
-	trimmed := strings.trim_space(output)
-	return strings.clone(trimmed)
+	return strings.clone(strings.trim_space(result.stdout))
 }
+
+CAPTURE_COMMAND_TIMEOUT_MS :: 30_000
+CAPTURE_COMMAND_BYTES_MAX :: 1024 * 1024
 
 // Clipboard helpers are best-effort: bound their lifetime and share the
 // runner's nonblocking input, partial-write and SIGPIPE handling.

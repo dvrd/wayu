@@ -3,6 +3,7 @@ package integration
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 
 // Limits that keep a native session's memory bounded by what one command
@@ -58,4 +59,20 @@ echo "$x $n $y"`,
 		"for i in $(seq 1 50); do /usr/bin/true & done; wait; echo started",
 	)
 	testing.expect_value(t, out, "started\n")
+
+	// A FIFO named entries.json used to block every command and the login
+	// shell; now it is refused at once, and the native shell still starts.
+	entries := fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home)
+	testing.expect_value(t, os.remove(entries), nil)
+	testing.expect_value(
+		t,
+		posix.mkfifo(fmt.ctprintf("%s", entries), {.IRUSR, .IWUSR}),
+		posix.result.OK,
+	)
+	out, err, status = cli_streams(t, cli, "alias", "list")
+	testing.expect_value(t, status, 78)
+	testing.expect(t, strings.contains(err, "not a regular file"))
+	out, err, status = cli_streams(t, cli, "-c", "echo still-runs")
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, out, "still-runs\n")
 }
