@@ -1467,8 +1467,9 @@ All keyword lookups use Wayu’s history.</p>
 as child processes. Directory and environment changes inside a managed
 function are local to that process. Shell-specific editor plugins and rc files
 belong to their respective interpreters. Use native functions to change the current session, for example
-<code>mkcd() { mkdir -p &quot;$1&quot; &amp;&amp; cd &quot;$1&quot;; }</code>. Functions accept positional parameters,
-<code class="nw">&quot;$@&quot;</code>, <code class="nw">$#</code>, and <code class="nw">return [status]</code>. Use <code class="nw">if/elif/else/fi</code>, <code>for name in ...; do ...; done</code>,
+<code>mkcd() { mkdir -p &quot;$1&quot; &amp;&amp; cd &quot;$1&quot;; }</code>. Functions accept positional parameters
+(<code class="nw">$1</code>, <code class="nw">${1}</code>, <code class="nw">${1:-default}</code>), <code class="nw">&quot;$@&quot;</code>, <code class="nw">$#</code>, <code class="nw">${#}</code>, <code class="nw">${@}</code>, and <code class="nw">return [status]</code>.
+<code class="nw">:</code> does nothing and succeeds, and <code class="nw">.</code> is the same as <code class="nw">source</code>. Use <code class="nw">if/elif/else/fi</code>, <code>for name in ...; do ...; done</code>,
 <code class="nw">while</code>, and <code class="nw">until</code> at the prompt, in a sourced file, or with <code class="nw">-c</code>. Use <code class="nw">break</code> to leave the nearest loop and <code class="nw">continue</code> to skip to its next iteration.</p>
 <p>A standalone assignment such as <code class="nw">editor=vim</code> sets a shell variable. Use
 <code class="nw">export editor</code> to pass it to children or <code class="nw">EDITOR=vim git commit</code> for one command.
