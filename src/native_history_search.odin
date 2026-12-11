@@ -617,7 +617,8 @@ native_history_search :: proc(
 	}
 	defer virtual.arena_destroy(&frame)
 
-	context.temp_allocator = virtual.arena_allocator(&frame)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, &frame)
 	candidates := native_search_candidates(h, s, virtual.arena_allocator(&data))
 
 	query_buf := strings.builder_make(context.allocator)

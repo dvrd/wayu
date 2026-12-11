@@ -38,6 +38,11 @@ releases, so they are listed here too.
   recorded at a later prompt. A command that still can't be written is
   reported once (`cannot write … commands are not being recorded`) instead
   of being dropped silently.
+- **wayu stops when memory runs out.** A failed allocation used to hand
+  back empty data that wayu sometimes carried on with: commands could exit 0
+  with wrong output, write to the wrong path, or run a mangled command line.
+  Now it restores the terminal, prints `wayu: out of memory` and exits 71
+  (`EXIT_OSERR`).
 - **The native shell keeps at most 10,000 commands (4 MiB) of each history
   source in memory by default** (`[settings] history_entries` and
   `history_bytes`, which used to default to unlimited; `0` still means no

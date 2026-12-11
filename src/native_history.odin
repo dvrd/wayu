@@ -250,7 +250,8 @@ native_history_sync_fd :: proc(
 	scratch := &h.scratch
 	defer virtual.arena_free_all(scratch)
 
-	context.temp_allocator = virtual.arena_allocator(scratch)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, scratch)
 
 	raw_length: i64
 	encoded_limit := native_history_encoded_limit(h.byte_limit)
@@ -379,7 +380,8 @@ native_history_page :: proc(
 	defer virtual.arena_destroy(&scratch)
 
 	result_allocator := context.temp_allocator
-	context.temp_allocator = virtual.arena_allocator(&scratch)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, &scratch)
 	block: [8192]u8
 	for (backwards && pos > 0) || (!backwards && pos < h.offset) {
 		start, end = pos, pos

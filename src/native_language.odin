@@ -349,7 +349,9 @@ native_run_list :: proc(
 
 	// Set at this scope, not inside an if: a context change lasts only until
 	// the end of the block that makes it.
-	context.temp_allocator = virtual.arena_allocator(&arena) if scoped else context.temp_allocator
+	arena_stop: Fail_Stop
+	context.temp_allocator =
+		fail_stop_arena(&arena_stop, &arena) if scoped else context.temp_allocator
 	for n, index in nodes {
 		if scoped {
 			virtual.arena_free_all(&arena)
@@ -419,7 +421,8 @@ native_run_node :: proc(
 
 		defer virtual.arena_destroy(&arena)
 
-		context.temp_allocator = virtual.arena_allocator(&arena)
+		arena_stop: Fail_Stop
+		context.temp_allocator = fail_stop_arena(&arena_stop, &arena)
 		status := 0
 		for !s.exiting && !s.returning && !s.unhandled {
 			virtual.arena_free_all(&arena)
@@ -488,7 +491,8 @@ native_run_node :: proc(
 
 		defer virtual.arena_destroy(&arena)
 
-		context.temp_allocator = virtual.arena_allocator(&arena)
+		arena_stop: Fail_Stop
+		context.temp_allocator = fail_stop_arena(&arena_stop, &arena)
 		s.status = 0
 		for v in args {
 			virtual.arena_free_all(&arena)

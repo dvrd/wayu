@@ -248,7 +248,8 @@ warp_editor :: proc(path: string) -> int {
 		return EXIT_OSERR
 	}
 	defer virtual.arena_destroy(&arena)
-	context.temp_allocator = virtual.arena_allocator(&arena)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, &arena)
 	tui_init()
 	defer tui_cleanup()
 	width, height, _ := get_terminal_size(probe = false)

@@ -174,7 +174,8 @@ native_editor_redraw :: proc(
 	prompt, hint, right: string,
 ) {
 	virtual.arena_free_all(draw)
-	context.temp_allocator = virtual.arena_allocator(draw)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, draw)
 	e.highlight = native_highlight_init(s)
 	native_highlight_line(&e.highlight, s, e.line)
 	native_display(e, prompt, hint, right)

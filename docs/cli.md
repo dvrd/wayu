@@ -1031,7 +1031,7 @@ BSD `sysexits.h` values (`EXIT_*` in `src/interfaces.odin`):
 | 65 | `EXIT_DATAERR` | Bad input: invalid name or value, no such entry, unknown template, `toml validate` failed |
 | 66 | `EXIT_NOINPUT` | Input file or directory not found or unreadable (`path add` of a missing dir) |
 | 69 | `EXIT_UNAVAILABLE` | A required tool is not installed (`script new`: the language's interpreter or compiler) |
-| 71 | `EXIT_OSERR` | Could not set up the terminal |
+| 71 | `EXIT_OSERR` | Could not set up the terminal; out of memory |
 | 73 | `EXIT_CANTCREAT` | Cannot create an output file or directory |
 | 74 | `EXIT_IOERR` | Read/write failure, including a saved change whose required host runtime could not be refreshed, or failed git operation |
 | 77 | `EXIT_NOPERM` | Permission denied |

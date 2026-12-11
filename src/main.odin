@@ -197,6 +197,17 @@ main :: proc() {
 
 	context.temp_allocator = virtual.arena_allocator(&main_temp_arena)
 
+	// Every allocation goes through a fail-stop wrapper (alloc_fault.odin):
+	// a failed one exits 71 instead of handing back nil or "" to code that
+	// would carry on with it. Assigned at this scope: a context change inside
+	// a block would end with the block.
+	alloc_fault_configure()
+	fail_stop_heap.backing = context.allocator
+	fail_stop_temp.backing = context.temp_allocator
+	context.allocator = fail_stop_allocator(&fail_stop_heap)
+	context.temp_allocator = fail_stop_allocator(&fail_stop_temp)
+	defer alloc_fault_report()
+
 	// Clean up temp arena at the very end (before the arena is destroyed)
 	// This defer executes after all other defers in this scope
 	defer if wayu.temp_arena != nil do free_all(context.temp_allocator)

@@ -1294,7 +1294,10 @@ run_native_shell :: proc(
 				// The editor resets the command arena after each submission.
 				// Keep all parsed prompt strings alive for the interactive session.
 				if virtual.arena_init_growing(&prompt_arena) == nil {
-					context.temp_allocator = virtual.arena_allocator(&prompt_arena)
+					// Static: the prompt tables parsed here keep this allocator for
+					// the session, after the block ends.
+					@(static) prompt_stop: Fail_Stop
+					context.temp_allocator = fail_stop_arena(&prompt_stop, &prompt_arena)
 					context.allocator = context.temp_allocator
 					native_suggest_configure(&s.suggest, content)
 					s.highlight = native_highlight_styles()
