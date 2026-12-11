@@ -56,6 +56,10 @@ class SecretsMultiIntegrationTest
       test_rollback_refused_not_adoptable
       test_recovery_rm_note_and_params
       test_wording
+      test_rekey_crash_key_saved
+      test_rekey_crash_key_not_saved
+      test_rekey_crash_cache_not_invalidated
+      test_recipient_rm_crash_key_saved
     ensure
       teardown_test_env
     end
@@ -130,6 +134,42 @@ class SecretsMultiIntegrationTest
   def get(name, var)
     out, err, st = w(name, "const get #{var}")
     [out.chomp, err, st]
+  end
+
+  def pending(name)
+    "#{store(name)}.rekey"
+  end
+
+  # The session cache files of a machine (TMPDIR or the <data>/run fallback).
+  def cache_files(name)
+    m = @machines[name]
+    Dir.glob(["#{m[:rt]}/wayu-#{Process.uid}/secrets-*", "#{m[:data]}/run/wayu-#{Process.uid}/secrets-*"])
+  end
+
+  # Every file a rotation reads or writes on a machine, as
+  # { path => [bytes, mtime] } (nil: the file does not exist): the store,
+  # its pending rotation, entries.json, the file backend's secret.key (key
+  # + local state) and identity.key, and the session caches. Crash points
+  # are simulated by mixing two snapshots and writing the result back.
+  def snapshot(name)
+    files = [store(name), pending(name), "#{@machines[name][:data]}/entries.json", keyfile(name), idfile(name)] +
+            cache_files(name)
+    files.to_h { |f| [f, File.exist?(f) ? [File.binread(f), File.mtime(f)] : nil] }
+  end
+
+  # Write a snapshot back: files it has are rewritten (0600, same mtime),
+  # files it marks missing and caches it does not list are deleted.
+  def restore(name, snap)
+    (cache_files(name) - snap.keys).each { |f| File.delete(f) }
+    snap.each do |f, v|
+      if v.nil?
+        FileUtils.rm_f(f)
+      else
+        File.binwrite(f, v[0])
+        File.chmod(0o600, f)
+        File.utime(v[1], v[1], f)
+      end
+    end
   end
 
   # wayu's default recipient name for this host, nil when the hostname gives
@@ -755,6 +795,94 @@ class SecretsMultiIntegrationTest
          dst.exitstatus == 78 && derr.include?("data key #{d['key_id']}") && !derr.include?('master key') &&
          derr.include?('wayu const add FAKE_T --secret')
     check('wording wrong', ok, "#{verr} | #{derr}")
+  end
+
+  # ---------------------------------------------------------------------
+  # Interrupted rotations (secrets_store_commit_new_key): writer `a` and
+  # reader `b` share a version 2 store; `a` rotates, then a crash point is
+  # rebuilt from the snapshots before (s1) and after (s2) the rotation.
+
+  # After a crash point: `a` reads (and recovers), no pending store is left,
+  # `b` reads after a sync, and neither doctor reports a secrets error.
+  def recovered(a, b)
+    out, err, st = get(a, 'FAKE_T')
+    left = File.exist?(pending(a))
+    sync(a, b)
+    bout, berr, bst = get(b, 'FAKE_T')
+    errors = [a, b].map do |m|
+      dout, = w(m, 'doctor --json')
+      JSON.parse(dout)['checks'].select { |r| r['name'].start_with?('secrets') && r['status'] == 'error' }
+    rescue JSON::ParserError
+      ["#{m}: doctor --json is not JSON"]
+    end.flatten
+    ok = st.success? && out == 'fake-t-0007' && !left && bst.success? && bout == 'fake-t-0007' && errors.empty?
+    [ok, "a: #{st.exitstatus} #{out} #{err.strip} pending left=#{left} | b: #{bst.exitstatus} #{bout} #{berr.strip} | #{errors.inspect}"]
+  end
+
+  # Rotate on `a` with `args`; return the snapshots before and after.
+  def rotate(a, args)
+    s1 = snapshot(a)
+    _, err, st = w(a, args)
+    raise "#{args} on #{a}: #{err}" unless st.success?
+    [s1, snapshot(a)]
+  end
+
+  def test_rekey_crash_key_saved
+    print 'Test 26: rekey interrupted after the new key was saved, before the rename: finished; B adopts; doctor clean... '
+    pair('X1', 'X2')
+    s1, s2 = rotate('X1', 'secrets rekey')
+    restore('X1', s1.merge(keyfile('X1') => s2[keyfile('X1')], pending('X1') => s2[store('X1')]))
+    staged = File.exist?(pending('X1')) && File.binread(store('X1')) == s1[store('X1')][0]
+    ok, detail = recovered('X1', 'X2')
+    check('interrupted rekey (key saved) not recovered', staged && ok && File.binread(store('X1')) == s2[store('X1')][0], detail)
+  end
+
+  def test_rekey_crash_key_not_saved
+    print 'Test 27: rekey interrupted after the pending store, before the key was saved: undone; B reads; doctor clean... '
+    pair('Y1', 'Y2')
+    s1, s2 = rotate('Y1', 'secrets rekey')
+    restore('Y1', s1.merge(pending('Y1') => s2[store('Y1')]))
+    staged = File.exist?(pending('Y1')) && File.binread(store('Y1')) == s1[store('Y1')][0]
+    ok, detail = recovered('Y1', 'Y2')
+    check('interrupted rekey (key not saved) not recovered', staged && ok && File.binread(store('Y1')) == s1[store('Y1')][0], detail)
+  end
+
+  def test_rekey_crash_cache_not_invalidated
+    print 'Test 28: rekey interrupted after the rename, before the cache was dropped: values read, shell start rewrites the cache... '
+    pair('Z1', 'Z2')
+    w('Z1', 'build')
+    _, cerr, cst = w('Z1', 'secrets cache')
+    caches = cache_files('Z1')
+    s1, s2 = rotate('Z1', 'secrets rekey')
+    stale = s1.slice(*caches)
+    # Older than the rotated store, as a cache written before the rotation.
+    old = s2[store('Z1')][1] - 10
+    restore('Z1', s2.merge(stale.transform_values { |v| [v[0], old] }))
+    have_stale = !stale.empty? && stale.keys.all? { |f| File.exist?(f) }
+    ok, detail = recovered('Z1', 'Z2')
+    zout, zerr, = Open3.capture3(env_for('Z1'), 'zsh', '-fc',
+                                 "source #{@machines['Z1'][:data]}/init.zsh; print -r -- \"<${FAKE_T-unset}>\"",
+                                 unsetenv_others: true)
+    fresh = stale.keys.all? { |f| File.exist?(f) && File.mtime(f) > File.mtime(store('Z1')) }
+    check('interrupted rekey (cache kept) wrong', cst.success? && have_stale && ok && zout.include?('<fake-t-0007>') && fresh,
+          "#{cerr.strip} stale=#{stale.keys.inspect} | #{detail} | #{zout}#{zerr}")
+  end
+
+  def test_recipient_rm_crash_key_saved
+    print 'Test 29: recipient rm interrupted after the new key was saved, before the rename: finished; B (kept) reads; doctor clean... '
+    pair('RM1', 'RM2')
+    machine('RM3')
+    _, aerr, ast = w('RM1', "secrets recipient add #{recipient('RM3')} --name rm3")
+    sync('RM1', 'RM2')
+    get('RM2', 'FAKE_T')
+    s1, s2 = rotate('RM1', 'secrets recipient rm rm3 --yes')
+    restore('RM1', s1.merge(keyfile('RM1') => s2[keyfile('RM1')], pending('RM1') => s2[store('RM1')]))
+    staged = File.exist?(pending('RM1')) && File.binread(store('RM1')) == s1[store('RM1')][0]
+    ok, detail = recovered('RM1', 'RM2')
+    names = doc('RM1')['recipients'].map { |r| r['name'] }
+    check('interrupted recipient rm not recovered',
+          ast.success? && staged && ok && File.binread(store('RM1')) == s2[store('RM1')][0] && !names.include?('rm3'),
+          "#{aerr.strip} | #{detail} | #{names.inspect}")
   end
 end
 
