@@ -42,6 +42,13 @@ The native shell language now matches POSIX shells in five places:
   recorded by earlier versions stay in the file until you edit or delete
   them. The history of zsh, bash and fish is not written by wayu and is
   unchanged.
+- `plugin add`, `remove`, `update`, `enable`, `disable` and `priority` now
+  rebuild the plugin loader (`plugins.<ext>`) of every shell that is set up
+  (`init.<ext>` or `core.<ext>` exists), not only the one from `$SHELL` or
+  `--shell`. A bash loader no longer keeps sourcing a plugin removed from zsh.
+- `plugin restore` writes loaders only for the shells that are set up. It used
+  to create `plugins.zsh`, `plugins.bash` and `plugins.fish` regardless; run
+  `wayu init` for a shell to set it up.
 
 ## 13.0.0
 

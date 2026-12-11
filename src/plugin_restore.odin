@@ -150,7 +150,8 @@ plugin_restore :: proc() -> (int, string) {
 	// runtime of each set-up shell: a file that cannot be written is named
 	// with its shell and the others are still written.
 	published := true
-	for shell in ([]ShellType{.ZSH, .BASH, .FISH}) {
+	shells, n := shells_to_generate()
+	for shell in shells[:n] {
 		files: Shell_Publication
 		_ = generate_plugins_file(shell, &files)
 		if !publication_report(shell, files) {

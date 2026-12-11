@@ -128,6 +128,14 @@ handle_plugin_check :: proc(args: []string) {
 
 	// Save updated metadata (last_checked timestamps)
 	if !wayu.dry_run {
+		config_file := get_plugins_json_config_file()
+		defer delete(config_file)
+
+		if !create_backup_cli(config_file) {
+			print_error_simple("Could not back up plugins.json; metadata not saved")
+			wayu_exit(EXIT_IOERR)
+		}
+
 		if !write_plugin_config_json(&config) {
 			print_error_simple("Failed to save plugin metadata")
 			wayu_exit(EXIT_CONFIG)
@@ -477,7 +485,7 @@ handle_plugin_update :: proc(args: []string) {
 
 	// Regenerate plugins loader file for current shell
 	if !wayu.dry_run {
-		if !generate_plugins_file(wayu.shell) {
+		if !generate_plugins_files_all() {
 			print_warning("Warning: Failed to regenerate plugins loader")
 		}
 	}
@@ -611,7 +619,7 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 
 	// 7. Regenerate shell loader
 	if !wayu.dry_run {
-		if !generate_plugins_file(wayu.shell) {
+		if !generate_plugins_files_all() {
 			cleanup_plugin_config_json(&config)
 			print_error_simple("Failed to regenerate plugins loader")
 			wayu_exit(EXIT_IOERR)
@@ -726,7 +734,7 @@ handle_plugin_priority :: proc(args: []string) {
 	}
 
 	// 7. Regenerate loader (load order changed)
-	if !generate_plugins_file(wayu.shell) {
+	if !generate_plugins_files_all() {
 		print_warning("Warning: Failed to regenerate plugin loader")
 		// Don't exit - config was saved successfully
 	}
@@ -1001,15 +1009,26 @@ handle_plugin_add :: proc(args: []string) {
 	}
 
 	// Generate plugins file for current shell
-	if !generate_plugins_file(wayu.shell) {
+	if !generate_plugins_files_all() {
 		// Roll back: drop the new entry, rewrite config, remove the clone.
 		last := pop(&config.plugins)
 		cleanup_plugin_metadata(&last)
-		write_plugin_config_json(&config)
+		rolled_back := write_plugin_config_json(&config)
 		if !existed_before {
 			remove_cloned_plugin_dir(plugin_path, plugins_dir)
 		}
-		generate_plugins_file(wayu.shell)
+
+		if !rolled_back {
+			print_error_simple("Failed to generate plugins loader")
+			print_error_simple(
+				"Rollback failed: plugins.json still lists %s; run 'wayu plugin rm %s --yes'",
+				info.name,
+				info.name,
+			)
+			wayu_exit(EXIT_IOERR)
+		}
+
+		generate_plugins_files_all()
 		print_error_simple("Failed to generate plugins loader")
 		wayu_exit(EXIT_IOERR)
 	}
@@ -1328,7 +1347,12 @@ handle_plugin_remove :: proc(args: []string) {
 	case .Outside:
 		print_warning("Not deleting '%s': outside the plugins directory", installed_path)
 	case .Failed:
+		print_warning(
+			"Could not delete the plugin directory %s; remove it by hand",
+			installed_path,
+		)
 	}
+
 	if len(res.err) > 0 {
 		print_error_simple("%s", res.err)
 		wayu_exit(EXIT_IOERR)
@@ -1363,11 +1387,12 @@ PluginRemoveResult :: struct {
 	err:         string,
 }
 
-// Remove plugin `name` (exact) without printing or exiting: back up plugins.json first (no backup, nothing
-// removed), delete its checkout when it lies inside the plugins dir (a
-// symlink is only unlinked), drop the entry from `config`, write it and
-// regenerate the loader. The caller holds the config lock and handles
-// --dry-run and confirmation.
+// Remove plugin `name` (exact) without printing or exiting: back up
+// plugins.json first (no backup, nothing removed), drop the entry from
+// `config`, write it and regenerate the loaders, then delete its checkout when
+// it lies inside the plugins dir (a symlink is only unlinked). A failed write
+// or regeneration leaves the checkout in place. The caller holds the config
+// lock and handles --dry-run and confirmation.
 plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: PluginRemoveResult) {
 	idx := -1
 	for p, i in config.plugins {
@@ -1388,18 +1413,9 @@ plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: Plu
 		return
 	}
 
-	plugins_dir := get_plugins_dir()
-	defer delete(plugins_dir)
-	installed_path := config.plugins[idx].installed_path
-	res.dir = .Missing
-	if len(installed_path) > 0 {
-		res.was_symlink = is_symlink(installed_path)
-		res.dir = remove_plugin_dir_safely(installed_path, plugins_dir)
-		if res.dir == .Failed {
-			res.err = fmt.tprintf("Failed to remove plugin directory %s", installed_path)
-			return
-		}
-	}
+	// Cloned: the entry it points into is freed below, and the checkout is
+	// deleted only after plugins.json and the loaders no longer reference it.
+	installed_path := strings.clone(config.plugins[idx].installed_path, context.temp_allocator)
 
 	// config.plugins keeps ownership of the remaining entries; the removed
 	// entry is freed here exactly once.
@@ -1407,12 +1423,27 @@ plugin_remove_core :: proc(config: ^PluginConfigJSON, name: string) -> (res: Plu
 	ordered_remove(&config.plugins, idx)
 
 	if !write_plugin_config_json(config) {
-		res.err = "Failed to write plugins.json"
+		res.err = "Failed to write plugins.json; nothing was removed"
 		return
 	}
-	if !generate_plugins_file(wayu.shell) {
+
+	if !generate_plugins_files_all() {
+		// The old loaders may still source the checkout: keep it.
 		res.err = "Failed to generate plugins loader"
+		return
 	}
+
+	plugins_dir := get_plugins_dir()
+	defer delete(plugins_dir)
+
+	res.dir = .Missing
+	if len(installed_path) > 0 {
+		res.was_symlink = is_symlink(installed_path)
+		// .Failed is not an error: the plugin is gone from the config and
+		// the loaders; the caller warns about the leftover directory.
+		res.dir = remove_plugin_dir_safely(installed_path, plugins_dir)
+	}
+
 	return
 }
 
