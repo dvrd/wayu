@@ -266,15 +266,40 @@ native_command_names :: proc(s: ^Native_Session, choices: ^map[string]bool, pref
 // complete; listing every PATH directory each time cost about 8 ms with
 // 1,300 executables. Whether a name is executable is still checked on each
 // lookup, for the few names that match, so a chmod applies at once.
+// Whether a directory changed is checked once per prompt, right after it is
+// drawn (native_path_cache_refresh), not on each keystroke: stat-ing every
+// PATH directory per lookup cost 80 us of the time to type a command.
 Native_Path_Dir :: struct {
 	dev, ino, mtime_sec, mtime_nsec: i64,
 	names:                           [dynamic]string,
+	checked:                         u64, // native_path_epoch it was checked in
 }
 
 @(private = "file")
 native_path_dirs: map[string]Native_Path_Dir
 
+// Advanced at each prompt; 0 (no prompt yet) checks on every lookup.
+@(private = "file")
+native_path_epoch: u64
+
+// Check every PATH directory for changes now, so lookups until the next
+// prompt use the listing as it is.
+native_path_cache_refresh :: proc() {
+	native_path_epoch += 1
+	for dir in strings.split(
+		os.get_env("PATH", context.temp_allocator),
+		":",
+		context.temp_allocator,
+	) {
+		_ = native_path_dir_names("." if dir == "" else dir)
+	}
+}
+
 native_path_dir_names :: proc(dir: string) -> []string {
+	if cached, found := &native_path_dirs[dir];
+	   found && native_path_epoch != 0 && cached.checked == native_path_epoch {
+		return cached.names[:]
+	}
 	cdir := strings.clone_to_cstring(dir, context.temp_allocator)
 	st: posix.stat_t
 	if posix.stat(cdir, &st) != .OK {
@@ -283,6 +308,7 @@ native_path_dir_names :: proc(dir: string) -> []string {
 	key := [4]i64{i64(st.st_dev), i64(st.st_ino), i64(st.st_mtim.tv_sec), i64(st.st_mtim.tv_nsec)}
 	cached, found := native_path_dirs[dir]
 	if found && ([4]i64{cached.dev, cached.ino, cached.mtime_sec, cached.mtime_nsec} == key) {
+		(&native_path_dirs[dir]).checked = native_path_epoch
 		return cached.names[:]
 	}
 
@@ -290,7 +316,14 @@ native_path_dir_names :: proc(dir: string) -> []string {
 	if native_path_dirs == nil {
 		native_path_dirs = make(map[string]Native_Path_Dir, allocator = heap)
 	}
-	entry := Native_Path_Dir{key[0], key[1], key[2], key[3], make([dynamic]string, heap)}
+	entry := Native_Path_Dir {
+		key[0],
+		key[1],
+		key[2],
+		key[3],
+		make([dynamic]string, heap),
+		native_path_epoch,
+	}
 	if handle := posix.opendir(cdir); handle != nil {
 		for d := posix.readdir(handle); d != nil; d = posix.readdir(handle) {
 			name := string(cstring(&d.d_name[0]))

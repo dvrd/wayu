@@ -465,6 +465,7 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			if native_history_flush(h) {
 				history_pos, history_end = h.offset, h.offset
 			}
+			native_path_cache_refresh()
 			worker = native_prompt_worker_start(s, values)
 			start_worker = false
 		}
