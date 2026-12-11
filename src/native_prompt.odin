@@ -485,6 +485,10 @@ native_prompt_wait :: proc(
 				v.pending = count
 				v.version = new_version
 				native_prompt_cache_update(cache, v^)
+				// v.version may still point at the cache string the update just
+				// freed (it was kept, not re-probed): use the cache's copies.
+				v.pending = cache.pending
+				v.version = cache.version
 				return changed
 			} else if posix.errno() != .EINTR {
 				native_prompt_worker_close(w, true)
