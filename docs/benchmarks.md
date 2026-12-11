@@ -1,8 +1,38 @@
 # Reproducing performance evidence
 
-## Recorded comparison
+## wayu next to other shells
 
-The landing page shows the **2026-12-11** run of the ecosystem workflow on
+`tests/benchmark/shells.py` compares the native shell with zsh, bash, fish
+and nushell. Each shell runs in a PTY, with a fresh HOME holding the same
+20 aliases, 10 PATH entries and 5 environment variables written in its own
+syntax and a fixed prompt, and no plugins; `--zsh-plugins DIR` adds a zsh
+row with compinit, zsh-autosuggestions and zsh-syntax-highlighting. The
+harness answers the terminal queries shells send at startup (cursor
+position, device attributes), runs the shells interleaved, discards the first
+round and records per sample:
+
+- first prompt: spawn until the prompt is drawn
+- keystroke: one typed character until the shell draws it
+- command: Enter on an alias that prints a line, until the line and the
+  next prompt appear (mean of 3); this includes whatever the shell does
+  between commands, such as recording history and refreshing suggestions
+- script: `-c true` in a separate process
+- exit, and the session's peak RSS
+
+```sh
+./build_it && tests/benchmark/shells.py --wayu bin/wayu --iters 32 \
+  --zsh-plugins DIR --json shells.json
+```
+
+The landing page shows the 2026-12-11 report from an Apple M1 Max on macOS
+27.2 ([JSON](evidence/shells-2026-12-11-macos-m1max.json)): wayu v14.0.0,
+zsh 5.9, bash 3.2.57 (macOS `/bin/bash`), fish 4.9.3 and nushell 0.117.0.
+These are wall-clock times on one machine; the ecosystem workflow also runs
+the harness on the macOS and Linux runners and keeps the JSON.
+
+## wayu inside zsh: recorded comparison
+
+The landing page's "If you keep zsh" chart shows the **2026-12-11** run of the ecosystem workflow on
 GitHub Actions (`macos-15` arm64 and `ubuntu-24.04` x86_64), measuring
 wayu v14.0.0 at source `23568a3`, with 32 raw samples per metric and setup.
 Retained reports: [macOS JSON](evidence/benchmark-2026-12-11-macos.json) and

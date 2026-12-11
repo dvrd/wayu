@@ -112,6 +112,7 @@
     .bar { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 4.75rem; gap: 16px; align-items: center; font-size: 0.875rem; }
     .bar .name { color: var(--muted-foreground); overflow-wrap: anywhere; }
     .bar.hl .name { color: var(--foreground); font-weight: 600; }
+    .bar .name small { display: block; margin-top: 1px; color: var(--muted-foreground); font-size: 0.75rem; font-weight: 400; }
     .bar .track { position: relative; height: 28px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--muted) 70%, transparent); overflow: hidden; }
     .bar .fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--w, 0) * 100%); border-radius: var(--radius-sm); background: var(--bar); transition: width 0.8s var(--ease); }
     .bar.hl .fill { background: var(--primary); }
@@ -452,37 +453,379 @@ add-zsh-hook precmd _wayu_update_git_info</pre></div>
       </div>
     </section>
 
-    <!-- ── Benchmarks (rendered from #bench-data) ───────────────────── -->
+    <!-- ── Benchmarks (rendered from #shell-data and #zsh-data) ─────── -->
     <section id="benchmarks" aria-labelledby="bench-title">
       <div class="container">
         <div class="section-head">
           <span class="badge badge-soft">Benchmarks</span>
-          <h2 id="bench-title">Startup time against the usual setups.</h2>
-          <p>The same workload in every setup, measured with <a href="https://github.com/romkatv/zsh-bench">zsh-bench</a> on GitHub Actions runners. Lower is better.</p>
+          <h2 id="bench-title">wayu next to zsh, bash, fish and nushell.</h2>
+          <p>Each shell starts in a real terminal with the same 20 aliases, 10 PATH entries and 5 environment variables, written in its own syntax, and no plugins: every shell as it ships. Lower is better.</p>
         </div>
-        <div class="card bench" id="bench">
+        <div class="card bench" id="shell">
           <div class="card-header">
             <div class="bench-controls">
-              <div class="tabs-list" role="tablist" aria-label="Benchmark scenario" id="bench-tabs"></div>
-              <div class="tabs-list" role="tablist" aria-label="Platform" id="bench-platforms"></div>
+              <div class="tabs-list" role="tablist" aria-label="Measurement" id="shell-tabs"></div>
+              <div class="tabs-list" role="tablist" aria-label="Platform" id="shell-platforms"></div>
             </div>
           </div>
-          <div class="card-content" id="bench-panel" role="tabpanel" aria-live="polite"></div>
+          <div class="card-content" id="shell-panel" role="tabpanel" aria-live="polite"></div>
           <div class="card-content"><hr class="separator" /></div>
-          <div class="card-content bench-foot" id="bench-foot"></div>
+          <div class="card-content bench-foot" id="shell-foot"></div>
           <div class="card-content">
             <details class="accordion-item" style="border-bottom:0">
-              <summary><span>Show the numbers as tables, with the versions measured</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-              <div id="bench-tables"></div>
+              <summary><span>Show the numbers as tables</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <div id="shell-tables"></div>
             </details>
           </div>
           <noscript><div class="card-content bench-note">This chart needs JavaScript. <a href="docs/benchmarks/">The raw samples and the method are on the benchmarks page</a>.</div></noscript>
         </div>
+
+        <details class="accordion-item mt" style="margin-top:24px;border-bottom:0">
+          <summary><span>If you keep zsh: the same setup loaded into zsh, against oh-my-zsh, zinit, antidote and sheldon</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <p class="bench-note" style="margin-bottom:16px">Startup of a zsh session with the same workload plus compinit and the usual plugins, measured with <a href="https://github.com/romkatv/zsh-bench">zsh-bench</a> on GitHub Actions runners.</p>
+        <div class="card bench" id="zsh">
+          <div class="card-header">
+            <div class="bench-controls">
+              <div class="tabs-list" role="tablist" aria-label="Scenario" id="zsh-tabs"></div>
+              <div class="tabs-list" role="tablist" aria-label="Platform" id="zsh-platforms"></div>
+            </div>
+          </div>
+          <div class="card-content" id="zsh-panel" role="tabpanel" aria-live="polite"></div>
+          <div class="card-content"><hr class="separator" /></div>
+          <div class="card-content bench-foot" id="zsh-foot"></div>
+          <div class="card-content">
+            <details class="accordion-item" style="border-bottom:0">
+              <summary><span>Show the numbers as tables</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <div id="zsh-tables"></div>
+            </details>
+          </div>
+          <noscript><div class="card-content bench-note">This chart needs JavaScript. <a href="docs/benchmarks/">The raw samples and the method are on the benchmarks page</a>.</div></noscript>
+        </div>
+        </details>
       </div>
     </section>
 
-    <!-- BENCH DATA: medians from the ecosystem workflow's benchmark.json (tests/benchmark/compare.sh) -->
-    <script type="application/json" id="bench-data">
+    <!-- SHELL DATA: medians from tests/benchmark/shells.py -->
+    <script type="application/json" id="shell-data">
+{
+  "date": "2026-12-11",
+  "wayu": "v14.0.0",
+  "rowLabel": "Shell",
+  "method": "A Python harness drives each shell in a PTY, answering its terminal queries like a terminal would. Shells run interleaved in a fresh HOME each; the first round is discarded; median of 32 rounds.",
+  "caveat": "Wall-clock times on one machine: compare rows within a report, not across machines.",
+  "reproduce": "tests/benchmark/shells.py --wayu bin/wayu",
+  "platforms": [
+    {
+      "id": "p0",
+      "label": "macOS",
+      "machine": "Apple M1 Max, macOS 27.2 (local)"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "first_prompt",
+      "tab": "First prompt",
+      "title": "Time to the first prompt",
+      "metric": "spawn to prompt drawn, median ms",
+      "unit": "ms",
+      "decimals": 1,
+      "rows": [
+        {
+          "id": "first_prompt:wayu",
+          "name": "wayu",
+          "sub": "history suggestions on; records each command with its duration",
+          "highlight": true
+        },
+        {
+          "id": "first_prompt:zsh",
+          "name": "zsh",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "first_prompt:zsh-plugins",
+          "name": "zsh + compinit, autosuggestions, syntax-highlighting",
+          "sub": "the usual plugins for suggestions and highlighting"
+        },
+        {
+          "id": "first_prompt:bash",
+          "name": "bash",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "first_prompt:fish",
+          "name": "fish",
+          "sub": "suggestions and highlighting built in"
+        },
+        {
+          "id": "first_prompt:nu",
+          "name": "nushell",
+          "sub": "suggestions and highlighting built in"
+        }
+      ],
+      "note": "The shell starts in a PTY and reads its config: the same 20 aliases, 10 PATH entries and 5 environment variables in each."
+    },
+    {
+      "id": "command",
+      "tab": "Run a command",
+      "title": "Running an alias at the prompt",
+      "metric": "Enter to output and the next prompt, median ms",
+      "unit": "ms",
+      "decimals": 1,
+      "rows": [
+        {
+          "id": "command:wayu",
+          "name": "wayu",
+          "sub": "history suggestions on; records each command with its duration",
+          "highlight": true
+        },
+        {
+          "id": "command:zsh",
+          "name": "zsh",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "command:zsh-plugins",
+          "name": "zsh + compinit, autosuggestions, syntax-highlighting",
+          "sub": "the usual plugins for suggestions and highlighting"
+        },
+        {
+          "id": "command:bash",
+          "name": "bash",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "command:fish",
+          "name": "fish",
+          "sub": "suggestions and highlighting built in"
+        },
+        {
+          "id": "command:nu",
+          "name": "nushell",
+          "sub": "suggestions and highlighting built in"
+        }
+      ],
+      "note": "Enter on an alias that prints a line, until the line is printed and the next prompt is drawn. This includes what each shell does between commands: recording history, refreshing suggestions and the prompt."
+    },
+    {
+      "id": "keystroke",
+      "tab": "Keystroke",
+      "title": "Typing one character",
+      "metric": "keypress to echo, median ms",
+      "unit": "ms",
+      "decimals": 2,
+      "rows": [
+        {
+          "id": "keystroke:wayu",
+          "name": "wayu",
+          "sub": "history suggestions on; records each command with its duration",
+          "highlight": true
+        },
+        {
+          "id": "keystroke:zsh",
+          "name": "zsh",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "keystroke:zsh-plugins",
+          "name": "zsh + compinit, autosuggestions, syntax-highlighting",
+          "sub": "the usual plugins for suggestions and highlighting"
+        },
+        {
+          "id": "keystroke:bash",
+          "name": "bash",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "keystroke:fish",
+          "name": "fish",
+          "sub": "suggestions and highlighting built in"
+        },
+        {
+          "id": "keystroke:nu",
+          "name": "nushell",
+          "sub": "suggestions and highlighting built in"
+        }
+      ],
+      "note": "One character typed at the prompt until the shell draws it, including any highlighting and suggestion lookup."
+    },
+    {
+      "id": "script",
+      "tab": "Script startup",
+      "title": "Running a one-line script",
+      "metric": "-c true, median ms",
+      "unit": "ms",
+      "decimals": 1,
+      "rows": [
+        {
+          "id": "script:wayu",
+          "name": "wayu",
+          "sub": "history suggestions on; records each command with its duration",
+          "highlight": true
+        },
+        {
+          "id": "script:zsh",
+          "name": "zsh",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "script:zsh-plugins",
+          "name": "zsh + compinit, autosuggestions, syntax-highlighting",
+          "sub": "the usual plugins for suggestions and highlighting"
+        },
+        {
+          "id": "script:bash",
+          "name": "bash",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "script:fish",
+          "name": "fish",
+          "sub": "suggestions and highlighting built in"
+        },
+        {
+          "id": "script:nu",
+          "name": "nushell",
+          "sub": "suggestions and highlighting built in"
+        }
+      ],
+      "note": "shell -c true in a separate process: what a script or a subshell from another program pays to start."
+    },
+    {
+      "id": "exit",
+      "tab": "Exit",
+      "title": "Leaving the shell",
+      "metric": "exit to process gone, median ms",
+      "unit": "ms",
+      "decimals": 1,
+      "rows": [
+        {
+          "id": "exit:wayu",
+          "name": "wayu",
+          "sub": "history suggestions on; records each command with its duration",
+          "highlight": true
+        },
+        {
+          "id": "exit:zsh",
+          "name": "zsh",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "exit:zsh-plugins",
+          "name": "zsh + compinit, autosuggestions, syntax-highlighting",
+          "sub": "the usual plugins for suggestions and highlighting"
+        },
+        {
+          "id": "exit:bash",
+          "name": "bash",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "exit:fish",
+          "name": "fish",
+          "sub": "suggestions and highlighting built in"
+        },
+        {
+          "id": "exit:nu",
+          "name": "nushell",
+          "sub": "suggestions and highlighting built in"
+        }
+      ]
+    },
+    {
+      "id": "rss",
+      "tab": "Memory",
+      "title": "Peak memory of an interactive session",
+      "metric": "peak RSS, median MiB",
+      "unit": "MiB",
+      "decimals": 1,
+      "rows": [
+        {
+          "id": "rss:wayu",
+          "name": "wayu",
+          "sub": "history suggestions on; records each command with its duration",
+          "highlight": true
+        },
+        {
+          "id": "rss:zsh",
+          "name": "zsh",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "rss:zsh-plugins",
+          "name": "zsh + compinit, autosuggestions, syntax-highlighting",
+          "sub": "the usual plugins for suggestions and highlighting"
+        },
+        {
+          "id": "rss:bash",
+          "name": "bash",
+          "sub": "no suggestions or highlighting"
+        },
+        {
+          "id": "rss:fish",
+          "name": "fish",
+          "sub": "suggestions and highlighting built in"
+        },
+        {
+          "id": "rss:nu",
+          "name": "nushell",
+          "sub": "suggestions and highlighting built in"
+        }
+      ],
+      "note": "Peak resident memory of the whole interactive session above."
+    }
+  ],
+  "results": {
+    "p0": {
+      "first_prompt:wayu": 9.67,
+      "command:wayu": 12.26,
+      "keystroke:wayu": 0.1,
+      "script:wayu": 9.99,
+      "exit:wayu": 9.23,
+      "rss:wayu": 7.1,
+      "first_prompt:zsh": 19.37,
+      "command:zsh": 0.23,
+      "keystroke:zsh": 0.1,
+      "script:zsh": 4.52,
+      "exit:zsh": 1.78,
+      "rss:zsh": 3.4,
+      "first_prompt:zsh-plugins": 57.41,
+      "command:zsh-plugins": 13.72,
+      "keystroke:zsh-plugins": 2.08,
+      "script:zsh-plugins": 4.59,
+      "exit:zsh-plugins": 5.29,
+      "rss:zsh-plugins": 5.5,
+      "first_prompt:bash": 7.49,
+      "command:bash": 0.2,
+      "keystroke:bash": 0.09,
+      "script:bash": 4.31,
+      "exit:bash": 1.29,
+      "rss:bash": 2.7,
+      "first_prompt:fish": 59.3,
+      "command:fish": 21.32,
+      "keystroke:fish": 0.17,
+      "script:fish": 47.82,
+      "exit:fish": 2.06,
+      "rss:fish": 31.2,
+      "first_prompt:nu": 19.57,
+      "command:nu": 1.17,
+      "keystroke:nu": 0.22,
+      "script:nu": 16.22,
+      "exit:nu": 1.65,
+      "rss:nu": 25.5
+    }
+  },
+  "versions": {
+    "wayu": "wayu v14.0.0",
+    "zsh": "zsh 5.9 (arm64-apple-darwin26.0)",
+    "bash": "GNU bash, version 3.2.57(1)-release (arm64-apple-darwin26)",
+    "fish": "fish, version 4.9.3",
+    "nushell": "0.117.0"
+  }
+}
+    </script>
+
+    <!-- ZSH DATA: medians from the ecosystem workflow's benchmark.json (tests/benchmark/compare.sh) -->
+    <script type="application/json" id="zsh-data">
 {
   "date": "2026-12-11",
   "wayu": "v14.0.0",
@@ -641,9 +984,9 @@ add-zsh-hook precmd _wayu_update_git_info</pre></div>
     <section id="features" aria-labelledby="features-title">
       <div class="container">
         <div class="section-head">
-          <span class="badge badge-soft">What it replaces</span>
-          <h2 id="features-title">Twelve jobs, one binary.</h2>
-          <p>Each card is something you used to do by hand in an rc file, or with another tool. In wayu it is a command, and the result lands in the same generated init.</p>
+          <span class="badge badge-soft">Built in</span>
+          <h2 id="features-title">The rest of your setup, in the same binary.</h2>
+          <p>What other shells leave to rc files, plugin managers and separate tools is a wayu command. The native shell loads it, and <code>wayu init</code> loads the same setup into zsh, bash and fish.</p>
         </div>
         <div class="grid grid-3">
           <article class="card feature">
@@ -770,25 +1113,30 @@ not set
       <div class="container">
         <div class="section-head">
           <span class="badge badge-soft">Compared</span>
-          <h2 id="cmp-title">What you get that an rc file can't give you.</h2>
+          <h2 id="cmp-title">How it compares to the shells you know.</h2>
+          <p>What each shell does as it ships, without plugins or extra tools.</p>
         </div>
         <div class="table-container" role="region" aria-labelledby="cmp-title" tabindex="0">
           <table class="table cmp">
             <thead>
-              <tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col" class="us">wayu</th><th scope="col">Hand-written dotfiles</th><th scope="col">oh-my-zsh</th><th scope="col">zinit / antidote</th></tr>
+              <tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col" class="us">wayu</th><th scope="col">zsh</th><th scope="col">bash</th><th scope="col">fish</th><th scope="col">nushell</th></tr>
             </thead>
             <tbody>
-              <tr><th scope="row">A shell with your setup built in<small>suggestions, history search, jumps, live reload</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
-              <tr><th scope="row">PATH, aliases and env vars added by command<small>add, remove, list; no editing files</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
-              <tr><th scope="row">Encrypted secrets<small>run-only secrets for a single command</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
-              <tr><th scope="row">zsh, bash and fish from one set of entries</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">one file per shell</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zsh only</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zsh only</span></td></tr>
-              <tr><th scope="row">Install plugins from a git URL</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">clone into $ZSH_CUSTOM by hand</span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
-              <tr><th scope="row">Preview every write, automatic backups<small>--dry-run; backup before the first write</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
-              <tr><th scope="row">JSON output and sysexits exit codes</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
+              <tr><th scope="row">Suggestions from history as you type</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">plugin</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
+              <tr><th scope="row">Syntax highlighting as you type</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">opt-in</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">plugin</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
+              <tr><th scope="row">History picker<small>Ctrl+R opens a list to filter and choose from</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">with duration and age</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">incremental search</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">incremental search</span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
+              <tr><th scope="row">Directory jumps built in<small>z keywords, ranked by visits</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zoxide or a plugin</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zoxide</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zoxide</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zoxide</span></td></tr>
+              <tr><th scope="row">Config changed by command, live in every open session<small>alias, PATH and constant add/remove</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">edit the rc file</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">edit the rc file</span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">universal variables</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">edit config.nu</span></td></tr>
+              <tr><th scope="row">Encrypted secrets<small>run-only secrets for a single command</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
+              <tr><th scope="row">The same setup loaded in zsh, bash and fish</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
+              <tr><th scope="row">sh-style syntax<small>pipes, $(…), if/for/while, functions</small></th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">core subset</span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">own syntax</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">own syntax</span></td></tr>
+              <tr><th scope="row">A script stops at its first failure, naming the line</th><td class="us"><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">by default</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">set -e, no line</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">set -e, no line</span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">stops; names nushell errors</span></td></tr>
+              <tr><th scope="row">Large plugin ecosystem</th><td class="us"><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">zsh, bash and fish plugins run in their own shell</span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="part">growing</span></td></tr>
+              <tr><th scope="row">Mature for daily use</th><td class="us"><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">beta</span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk y"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td><span class="mk n"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="part">pre-1.0</span></td></tr>
             </tbody>
           </table>
         </div>
-        <p class="cmp-note">oh-my-zsh and zinit/antidote are good at what they do: themes, a large plugin collection, fast plugin loading. wayu can run alongside them; the table lists only what each one does out of the box.</p>
+        <p class="cmp-note">zsh, bash, fish and nushell are mature shells with years of scripts and plugins behind them; wayu is in beta. You can keep using any of them: <code>wayu init</code> loads the same aliases, PATH entries, constants, secrets and plugins into zsh, bash and fish.</p>
       </div>
     </section>
 
@@ -828,9 +1176,9 @@ not set
             </div>
           </details>
           <details class="accordion-item">
-            <summary><span>Does it slow down shell startup?</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+            <summary><span>Is it fast?</span><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
             <div class="accordion-content">
-              <p>Everything is precomputed into one <code>core.zsh</code>, tool <code>init</code> output is cached until the binary changes, and plugins can load after the first prompt. CI fails any change that adds more than a fixed budget to zsh and bash startup. See <a href="#benchmarks">the benchmarks</a>, or run <code>wayu build profile</code> on your own setup.</p>
+              <p>The native shell draws its first prompt a little behind bash and ahead of zsh, fish and nushell in <a href="#benchmarks">the benchmarks</a>; running a command at the prompt costs more than in a bare zsh or bash, because wayu records history and refreshes suggestions between commands. In zsh, bash and fish, wayu precomputes your setup into one file and caches tool <code>init</code> output, and CI fails any change that adds more than a fixed budget to their startup. <code>wayu build profile</code> times your own setup.</p>
             </div>
           </details>
           <details class="accordion-item">
@@ -1047,25 +1395,23 @@ not set
       vtime.textContent = mmss(video.currentTime) + ' / ' + mmss(video.duration);
     });
 
-    /* ── Benchmarks: rendered from the JSON block ───────────────────── */
-    (function () {
+    /* ── Benchmarks: each card is rendered from its JSON block ───────── */
+    function bench(prefix, dataId) {
       var data;
-      try { data = JSON.parse($('bench-data').textContent); } catch (e) { return; }
+      try { data = JSON.parse($(dataId).textContent); } catch (e) { return; }
       if (!data.platforms || !data.scenarios) return;
       var platforms = data.platforms, scen = data.scenarios;
-      var sIdx = 0, pIdx = 0;
-      function fmt(v) { return v.toFixed(1) + ' ms'; }
+      var sIdx = 0, pIdx = 0, panel = $(prefix + '-panel');
+      function fmt(s, v) { return v.toFixed(s.decimals == null ? 1 : s.decimals) + ' ' + (s.unit || 'ms'); }
+      function trigger(label, i) { return '<button class="tabs-trigger" role="tab" type="button" aria-controls="' + prefix + '-panel" aria-selected="' + (i ? 'false' : 'true') + '"' + (i ? ' tabindex="-1"' : '') + '>' + esc(label) + '</button>'; }
 
-      var sList = $('bench-tabs'), pList = $('bench-platforms');
-      scen.forEach(function (s, i) {
-        sList.insertAdjacentHTML('beforeend', '<button class="tabs-trigger" role="tab" type="button" aria-controls="bench-panel" aria-selected="' + (i ? 'false' : 'true') + '"' + (i ? ' tabindex="-1"' : '') + '>' + esc(s.tab) + '</button>');
-      });
-      platforms.forEach(function (p, i) {
-        pList.insertAdjacentHTML('beforeend', '<button class="tabs-trigger" role="tab" type="button" aria-controls="bench-panel" aria-selected="' + (i ? 'false' : 'true') + '"' + (i ? ' tabindex="-1"' : '') + '>' + esc(p.label) + '</button>');
-      });
+      var sList = $(prefix + '-tabs'), pList = $(prefix + '-platforms');
+      sList.innerHTML = scen.map(function (s, i) { return trigger(s.tab, i); }).join('');
+      pList.innerHTML = platforms.map(function (p, i) { return trigger(p.label, i); }).join('');
+      if (platforms.length < 2) pList.hidden = true;
 
       function rows(s, p) {
-        return s.rows.map(function (r) { return { name: r.name, hl: !!r.highlight, floor: !!r.floor, v: (data.results[p.id] || {})[r.id] }; })
+        return s.rows.map(function (r) { return { name: r.name, sub: r.sub, hl: !!r.highlight, floor: !!r.floor, v: (data.results[p.id] || {})[r.id] }; })
           .filter(function (r) { return typeof r.v === 'number'; })
           .sort(function (a, b) { return a.v - b.v; });
       }
@@ -1075,27 +1421,29 @@ not set
         // the rest: scale to the next-largest and draw that bar as cut off.
         var vals = rs.map(function (r) { return r.v; }), max = vals[vals.length - 1] || 0, second = vals[vals.length - 2] || 0;
         if (vals.length > 2 && max > 2.5 * second) { max = second * 1.2; }
-        $('bench-panel').innerHTML = '<p class="bench-title">' + esc(s.title) + '</p><p class="bench-metric">' + esc(s.metric) + ' · ' + esc(p.machine) + '</p>' +
+        panel.innerHTML = '<p class="bench-title">' + esc(s.title) + '</p><p class="bench-metric">' + esc(s.metric) + ' · ' + esc(p.machine) + '</p>' +
           '<ol class="bars">' + rs.map(function (r) {
             var w = Math.min(1, r.v / max).toFixed(4), cut = r.v > max;
-            return '<li class="bar' + (r.hl ? ' hl' : '') + (r.floor ? ' floor' : '') + (cut ? ' cut' : '') + '"><span class="name">' + esc(r.name) + '</span>' +
+            return '<li class="bar' + (r.hl ? ' hl' : '') + (r.floor ? ' floor' : '') + (cut ? ' cut' : '') + '"><span class="name">' + esc(r.name) + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span>' +
               '<span class="track" aria-hidden="true"><span class="fill" style="--w:' + (animate && !reduce.matches ? 0 : w) + '" data-w="' + w + '"></span></span>' +
-              '<span class="val">' + fmt(r.v) + '</span></li>';
+              '<span class="val">' + fmt(s, r.v) + '</span></li>';
           }).join('') + '</ol>' + (s.note ? '<p class="bench-note" style="margin-top:20px">' + esc(s.note) + '</p>' : '') +
           (rs.some(function (r) { return r.v > max; }) ? '<p class="bench-note" style="margin-top:8px">A cut-off bar is longer than the scale: its value is on the right.</p>' : '');
         if (animate && !reduce.matches) requestAnimationFrame(function () { requestAnimationFrame(function () {
-          $('bench-panel').querySelectorAll('.fill').forEach(function (f) { f.style.setProperty('--w', f.dataset.w); });
+          panel.querySelectorAll('.fill').forEach(function (f) { f.style.setProperty('--w', f.dataset.w); });
         }); });
       }
       tabs(sList, function (i) { sIdx = i; render(true); });
       tabs(pList, function (i) { pIdx = i; render(true); });
 
-      $('bench-foot').innerHTML = '<p>' + esc(data.method) + '</p><p>Recorded ' + esc(data.date) + ' from wayu ' + esc(data.wayu) + ' (<a href="https://github.com/dvrd/wayu/commit/' + esc(data.commit) + '">' + esc(data.commit.slice(0, 7)) + '</a>). Runners differ, so compare rows within one platform, not across them. <a href="docs/benchmarks/">Raw samples and method</a> · run <code>wayu build profile</code> on your own setup.</p>';
+      $(prefix + '-foot').innerHTML = '<p>' + esc(data.method) + '</p><p>Recorded ' + esc(data.date) + ' from wayu ' + esc(data.wayu) +
+        (data.commit ? ' (<a href="https://github.com/dvrd/wayu/commit/' + esc(data.commit) + '">' + esc(data.commit.slice(0, 7)) + '</a>)' : '') + '. ' +
+        esc(data.caveat || '') + ' <a href="docs/benchmarks/">Raw samples and method</a>' + (data.reproduce ? ' · <code>' + esc(data.reproduce) + '</code>' : '') + '</p>';
 
-      $('bench-tables').innerHTML = scen.map(function (s) {
-        var head = '<tr><th scope="col">Setup</th>' + platforms.map(function (p) { return '<th scope="col" class="num">' + esc(p.label) + '</th>'; }).join('') + '</tr>';
+      $(prefix + '-tables').innerHTML = scen.map(function (s) {
+        var head = '<tr><th scope="col">' + esc(data.rowLabel || 'Setup') + '</th>' + platforms.map(function (p) { return '<th scope="col" class="num">' + esc(p.label) + '</th>'; }).join('') + '</tr>';
         var body = s.rows.map(function (r) {
-          return '<tr><td>' + esc(r.name) + '</td>' + platforms.map(function (p) { var v = (data.results[p.id] || {})[r.id]; return '<td class="num">' + (typeof v === 'number' ? fmt(v) : '—') + '</td>'; }).join('') + '</tr>';
+          return '<tr><td>' + esc(r.name) + '</td>' + platforms.map(function (p) { var v = (data.results[p.id] || {})[r.id]; return '<td class="num">' + (typeof v === 'number' ? fmt(s, v) : '—') + '</td>'; }).join('') + '</tr>';
         }).join('');
         return '<div class="table-container"><table class="table"><caption>' + esc(s.title) + ' · ' + esc(s.metric) + '</caption><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
       }).join('') + (data.versions ? '<p class="vers">Versions: ' + Object.keys(data.versions).map(function (k) { return esc(k + ' ' + data.versions[k]); }).join(' · ') + '</p>' : '');
@@ -1103,9 +1451,11 @@ not set
       render(false);
       if ('IntersectionObserver' in window && !reduce.matches) {
         var bio = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { bio.disconnect(); render(true); } }, { threshold: 0.3 });
-        bio.observe($('bench'));
+        bio.observe($(prefix));
       }
-    })();
+    }
+    bench('shell', 'shell-data');
+    bench('zsh', 'zsh-data');
   })();
   </script>
 </body>

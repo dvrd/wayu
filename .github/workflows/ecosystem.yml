@@ -89,6 +89,23 @@ jobs:
         RAW_DIR: evidence/raw
         JSON: evidence/benchmark.json
       run: tests/benchmark/compare.sh | tee evidence/benchmark.txt
+    # The native shell next to zsh (bare and with the usual plugins), bash
+    # and fish, each as it ships. Separate from the zsh-bench comparison.
+    - name: Compare shells
+      shell: bash
+      if: github.event_name == 'schedule' || inputs.benchmarks
+      env:
+        ITERS: ${{ inputs.quick && '1' || '32' }}
+      run: |
+        plugins="$RUNNER_TEMP/zsh-plugins"
+        mkdir -p "$plugins"
+        git clone -q https://github.com/zsh-users/zsh-autosuggestions.git "$plugins/zsh-autosuggestions"
+        git -C "$plugins/zsh-autosuggestions" checkout -q 85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
+        git clone -q https://github.com/zsh-users/zsh-syntax-highlighting.git "$plugins/zsh-syntax-highlighting"
+        git -C "$plugins/zsh-syntax-highlighting" checkout -q e6683f20e5c38d3e5447f45845d04ddda75d0f23
+        python3 tests/benchmark/shells.py --wayu bin/wayu --iters "$ITERS" \
+          --only wayu,zsh,zsh-plugins,bash,fish --zsh-plugins "$plugins" \
+          --json evidence/shells.json | tee evidence/shells.txt
     - name: Keep evidence
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
