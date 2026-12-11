@@ -210,7 +210,7 @@ native_suggestions :: proc(
 		return true
 	}
 
-	for commands in ([2][]string{h.commands[:], h.shell_commands}) {
+	for commands in ([2][]string{native_history_window(h), h.shell_commands}) {
 		for i := len(commands) - 1; i >= 0; i -= 1 {
 			if add(e, &seen, commands[i]) && !all {
 				return

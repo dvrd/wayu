@@ -69,9 +69,9 @@ test_history_search_candidates :: proc(t: ^testing.T) {
 		entry_limit = 1,
 	}
 	defer {
-		for cmd in h.commands {delete(cmd)}
+		for cmd in wayu.native_history_window(&h) {delete(cmd)}
 
-		delete(h.commands)
+		delete(h.ring)
 	}
 
 	for cmd in ([]string{"old", "same", "new"}) {
@@ -111,9 +111,9 @@ test_history_record_forms :: proc(t: ^testing.T) {
 		path = path,
 	}
 	defer {
-		for cmd in h.commands {delete(cmd)}
+		for cmd in wayu.native_history_window(&h) {delete(cmd)}
 
-		delete(h.commands)
+		delete(h.ring)
 	}
 
 	// No metadata keeps the bare-string form; metadata writes an object.
@@ -129,7 +129,7 @@ test_history_record_forms :: proc(t: ^testing.T) {
 		string(data),
 		"\"plain\"\n{\"cmd\":\"a\\nb\",\"time\":1700000000,\"duration_ms\":5,\"exit\":1}\n",
 	)
-	testing.expect_value(t, len(h.commands), 2)
+	testing.expect_value(t, len(wayu.native_history_window(&h)), 2)
 
 	entry, ok := wayu.native_history_decode(
 		transmute([]u8)string(`{"cmd":"x","extra":true}`),
