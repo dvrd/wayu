@@ -52,6 +52,7 @@ class OptimizeIntegrationTest
       test_preview_requires_yes
       test_apply_equivalent_and_idempotent
       test_backup_restore_undoes
+      test_fish_apply_equivalent_and_restore
       test_bash_generator_and_alias
       test_prompt_notice_once
       test_auto_optimize
@@ -173,6 +174,49 @@ class OptimizeIntegrationTest
     out, st = wayu(env, 'backup', 'restore', '.zshrc', '--yes')
     check('Test 8: wayu backup restore .zshrc brings the original file back',
           st.success? && File.read("#{home}/.zshrc") == ZSHRC, "exit=#{st.exitstatus} out=#{out}")
+  end
+
+  FISH_LOADER = "if test -n \"$WAYU_DATA_DIR\"; source $WAYU_DATA_DIR/init.fish; else if test -n \"$XDG_DATA_HOME\"; " \
+                "source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end\n"
+
+  FISH_RC = <<~'RC'
+    alias ll 'ls -la'
+    set -gx EDITOR vim
+    fish_add_path $HOME/.grok/bin
+    if status is-interactive
+        set -g kept_in_block yes
+    end
+  RC
+
+  def test_fish_apply_equivalent_and_restore
+    fish = ENV['PATH'].split(':').map { |d| "#{d}/fish" }.find { |f| File.executable?(f) }
+    unless fish
+      puts 'Test 8b: fish optimize... SKIP (fish not installed)'
+      return
+    end
+    home, env = make_home('fish', shell: 'fish')
+    conf = "#{home}/.config/fish/config.fish"
+    FileUtils.mkdir_p(File.dirname(conf))
+    original = FISH_LOADER + FISH_RC
+    File.write(conf, original)
+    probe = 'echo PATH=$PATH; functions -q ll; echo LL=$status; echo (ll -d / | wc -l); echo EDITOR=$EDITOR; echo KEPT=$kept_in_block'
+    fenv = env.merge('PATH' => "#{File.dirname(fish)}:#{env['PATH']}")
+    before, = Open3.capture3(fenv, fish, '-i', '-c', probe, stdin_data: '')
+    out, st = wayu(fenv, 'optimize', '--yes', '--shell', 'fish')
+    after, aerr = Open3.capture3(fenv, fish, '-i', '-c', probe, stdin_data: '')
+    rc = File.read(conf)
+    check('Test 8c: fish: optimize moves alias, constant and PATH dir, keeps the interactive block',
+          st.success? && out.include?('Moved 3 lines') && rc.include?('if status is-interactive') &&
+            rc.include?('set -g kept_in_block yes') && !rc.include?('alias ll') && !rc.include?('EDITOR') &&
+            !rc.include?('fish_add_path'),
+          "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{rc}")
+    check('Test 8d: fish: startup state is identical after optimize',
+          before == after && before.include?('LL=0') && before.include?('EDITOR=vim') && before.include?("#{home}/.grok/bin") &&
+            before.include?('KEPT=yes'),
+          "before=#{before}\nafter=#{after}\naerr=#{aerr[0, 300]}")
+    out, st = wayu(fenv, 'backup', 'restore', conf, '--yes')
+    check('Test 8e: fish: backup restore of config.fish brings the original bytes back',
+          st.success? && File.read(conf) == original, "exit=#{st.exitstatus} out=#{out[0, 400]}")
   end
 
   def test_bash_generator_and_alias
