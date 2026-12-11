@@ -2,12 +2,21 @@
 
 ## Recorded comparison
 
-The landing page displays the dated **2026-11-12 macOS arm64** experiment at
-source `67a4d1a`, with 32 raw samples per metric. Retained reports:
-[macOS JSON](evidence/benchmark-2026-11-12-macos.json) and
-[Linux JSON](evidence/benchmark-2026-11-12-linux.json). Each records its own
-commit, binary hash, machine and tool pins. The Linux and macOS results are
-separate experiments; the landing does not combine their numbers.
+The landing page shows the **2026-12-11** run of the ecosystem workflow on
+GitHub Actions (`macos-15` arm64 and `ubuntu-24.04` x86_64), measuring
+wayu v14.0.0 at source `23568a3`, with 32 raw samples per metric and setup.
+Retained reports: [macOS JSON](evidence/benchmark-2026-12-11-macos.json) and
+[Linux JSON](evidence/benchmark-2026-12-11-linux.json). Each records its own
+commit, binary hash, machine and tool pins. The two platforms are separate
+experiments: the landing page shows one at a time and never compares rows
+across them. The earlier 2026-11-12 reports (wayu v7.0.0, source `67a4d1a`)
+stay in [`evidence/`](evidence/) for comparison.
+
+The landing page charts the medians: first command lag with every plugin
+loaded, first prompt lag with deferred plugins, and the `optimize` scenario.
+On the Linux runner zinit's first command took about 740 ms in this run (and
+in the scheduled run of 2026-12-07); the chart draws that bar cut off so the
+other rows stay readable.
 
 These are recorded measurements, not a claim that every later commit was
 remeasured. Current candidates are gated by startup budgets and the
