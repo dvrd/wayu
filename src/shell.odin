@@ -632,37 +632,6 @@ command_exists :: proc(cmd: string) -> bool {
 // Fish Config File Operations
 // ============================================================================
 
-when ODIN_OS == .Darwin {
-	foreign import libsys "system:c"
-	foreign libsys {
-		proc_name :: proc(pid: c.int, buffer: rawptr, buffersize: u32) -> c.int ---
-	}
-}
-
-// Executable name of the parent process (temp-allocated), or "".
-parent_process_name :: proc() -> string {
-	ppid := posix.getppid()
-	when ODIN_OS == .Darwin {
-		buf := make([]u8, 256, context.temp_allocator)
-		n := proc_name(c.int(ppid), raw_data(buf), u32(len(buf)))
-		if n <= 0 {
-			return ""
-		}
-		return string(buf[:n])
-	} else when ODIN_OS == .Linux {
-		data, err := os.read_entire_file(
-			fmt.tprintf("/proc/%d/comm", ppid),
-			context.temp_allocator,
-		)
-		if err != nil {
-			return ""
-		}
-		return strings.trim_space(string(data))
-	} else {
-		return ""
-	}
-}
-
 // Set by `--shell`: an explicit choice that auto-detection must not override.
 shell_flag_given := false
 

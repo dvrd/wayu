@@ -46,8 +46,6 @@ winsize :: struct {
 // Signal constants
 SIGWINCH :: 28 // Signal number for window resize (macOS/Linux)
 
-// Global resize flag
-terminal_resized: bool
 
 // Get terminal dimensions.
 // Tries three methods in order:
@@ -114,11 +112,10 @@ get_terminal_size :: proc(probe := true, fd: c.int = 1) -> (width, height: int, 
 	return 80, 24, false // Last resort fallback.
 }
 
-// SIGWINCH handler (MUST be "c" convention)
-// Uses volatile_store to ensure the write is visible to the main loop
-sigwinch_handler :: proc "c" (sig: i32) {
-	intrinsics.volatile_store(&terminal_resized, true)
-}
+// SIGWINCH handler (MUST be "c" convention). It does nothing: installing it
+// makes a resize interrupt a blocking read/poll (EINTR) so the loops re-read
+// the terminal size.
+sigwinch_handler :: proc "c" (sig: i32) {}
 
 // Setup resize signal handler
 setup_resize_handler :: proc() {
@@ -365,8 +362,7 @@ tui_suspend_terminal :: proc "contextless" () {
 	}
 }
 
-// Re-enter the TUI's terminal state after tui_suspend_terminal. Sets
-// terminal_resized so the main loop re-reads the size and repaints every cell.
+// Re-enter the TUI's terminal state after tui_suspend_terminal.
 tui_resume_terminal :: proc "contextless" () {
 	if file := intrinsics.volatile_load(&tui_stderr_file); file >= 0 {
 		posix.dup2(file, posix.FD(STDERR_FILENO))
@@ -377,7 +373,6 @@ tui_resume_terminal :: proc "contextless" () {
 	if intrinsics.volatile_load(&tui_screen_active) {
 		write_all_fd(posix.FD(STDOUT_FILENO), TUI_RESUME_SEQ)
 	}
-	intrinsics.volatile_store(&terminal_resized, true)
 }
 
 // SIGTSTP (Ctrl+Z, `kill -TSTP`): restore the terminal, stop with the default
@@ -540,29 +535,6 @@ screen_destroy :: proc(screen: ^Screen) {
 	screen_free_buffers(screen)
 }
 
-// The screen buffer as plain text (no ANSI codes), for tests.
-screen_to_string :: proc(screen: ^Screen) -> string {
-	builder: strings.Builder
-	strings.builder_init(&builder)
-	defer strings.builder_destroy(&builder)
-
-	for y in 0 ..< screen.height {
-		for x in 0 ..< screen.width {
-			cell := screen.buffer[y][x]
-			if cell.char == CELL_CONTINUATION do continue
-			strings.write_rune(&builder, cell.char)
-			if cell.comb != 0 do strings.write_rune(&builder, cell.comb)
-		}
-		// Add newline after each row except the last
-		if y < screen.height - 1 {
-			fmt.sbprintf(&builder, "\n")
-		}
-	}
-
-	// Clone the string before builder is destroyed
-	return strings.clone(strings.to_string(builder))
-}
-
 // Resize screen, preserving content
 screen_resize :: proc(screen: ^Screen, new_width, new_height: int) {
 	// Allocate new buffers
@@ -690,8 +662,6 @@ screen_clear :: proc(screen: ^Screen) {
 // Event types
 Event :: union {
 	KeyEvent,
-	MouseEvent,
-	ResizeEvent,
 	PasteEvent,
 }
 
@@ -710,15 +680,6 @@ KeyEvent :: struct {
 	key:       Key,
 	char:      rune,
 	modifiers: KeyModifiers,
-}
-
-MouseEvent :: struct {
-	x, y:   int,
-	button: int,
-}
-
-ResizeEvent :: struct {
-	width, height: int,
 }
 
 Key :: enum {

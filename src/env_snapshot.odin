@@ -238,29 +238,6 @@ fish_unquote_word :: proc(s: string) -> string {
 	return strings.to_string(sb)
 }
 
-// cleanup_env_snapshot frees the cached snapshot (call at program end)
-cleanup_env_snapshot :: proc() {
-	context.allocator = snapshot_allocator()
-	for entry in ENV_SNAPSHOT_CACHE.path_entries {
-		delete(entry)
-	}
-	delete(ENV_SNAPSHOT_CACHE.path_entries)
-	for k, v in ENV_SNAPSHOT_CACHE.env_vars {
-		delete(k)
-		if s, ok := v.?; ok {
-			crypto.zero_explicit(raw_data(s), len(s)) // may be a secret's value
-			delete(s)
-		}
-	}
-	delete(ENV_SNAPSHOT_CACHE.env_vars)
-	for k, v in ENV_SNAPSHOT_CACHE.aliases {
-		delete(k)
-		delete(v)
-	}
-	delete(ENV_SNAPSHOT_CACHE.aliases)
-	ENV_SNAPSHOT_CACHE = {}
-}
-
 // The snapshot is a process-lifetime cache, so it lives on the heap
 // allocator rather than whatever context.allocator the first caller had
 // (a unit test's tracking allocator reported it as that test's leak).
@@ -271,6 +248,7 @@ snapshot_allocator :: proc() -> runtime.Allocator {
 
 // Does the snapshot hold a copy of `name`? (Tests: unrelated variables are
 // never copied.)
+@(require) // used only by the unit tests
 env_snapshot_holds :: proc(name: string) -> bool {
 	return name in ENV_SNAPSHOT_CACHE.env_vars
 }

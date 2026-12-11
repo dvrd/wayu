@@ -51,9 +51,7 @@ EXIT_USAGE :: 64 // Command line usage error
 EXIT_DATAERR :: 65 // Data format error
 EXIT_NOINPUT :: 66 // Cannot open input
 EXIT_UNAVAILABLE :: 69 // Service unavailable
-EXIT_SOFTWARE :: 70 // Internal software error
 EXIT_OSERR :: 71 // System error (can't fork)
-EXIT_OSFILE :: 72 // Critical OS file missing
 EXIT_CANTCREAT :: 73 // Can't create output file
 EXIT_IOERR :: 74 // Input/output error
 EXIT_NOPERM :: 77 // Permission denied

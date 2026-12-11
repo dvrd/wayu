@@ -370,6 +370,7 @@ is_symlink :: proc(path: string) -> bool {
 }
 
 // Check if directory is git repo
+@(require) // used only by the unit tests
 is_git_repo :: proc(dir: string) -> bool {
 	git_dir := fmt.aprintf("%s/.git", dir)
 	defer delete(git_dir)
@@ -771,6 +772,7 @@ exit_plugin_not_found :: proc(config: ^PluginConfigJSON, query: string) -> ! {
 
 // Validate that all of a plugin's dependencies are installed
 // Returns array of missing dependency names
+@(require) // used only by the unit tests
 validate_plugin_dependencies :: proc(
 	plugin: ^PluginMetadata,
 	config: ^PluginConfigJSON,
