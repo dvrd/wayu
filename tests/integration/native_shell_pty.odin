@@ -480,6 +480,70 @@ done
 }
 
 
+// Types "echo zzz-" and Enter into a native shell whose Atuin is the given
+// script, and returns what the terminal showed up to the command's output.
+atuin_typing_session :: proc(t: ^testing.T, atuin_script: string) -> string {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	testing.expect_value(t, os.make_directory_all(config), nil)
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", config),
+		`[autosuggest]
+enabled = true
+style = "fg=244"
+[tools]
+atuin = {kind = "evalcache", args = "init zsh"}
+`,
+	)
+	history := fmt.tprintf("%s/.zsh_history", cli.home)
+	write_fixture(t, history, ": 1700000000:0;echo unrelated\n")
+	set_cli_env(&cli, "HISTFILE", history)
+	set_cli_env(&cli, "NO_COLOR", "")
+	set_cli_env(&cli, "WAYU_PLAIN", "")
+	set_cli_env(&cli, "TERM", "xterm-256color")
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", cli.home))
+	path := fmt.tprintf("%s/atuin", cli.home)
+	write_fixture(t, path, atuin_script)
+	testing.expect_value(t, os.chmod(path, {.Read_User, .Write_User, .Execute_User}), nil)
+
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		rc: c.int
+		for posix.waitpid(pid, &rc, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo zzz-\r")
+	shown := expect_text(t, fd, "\x1b[?2004lzzz-\r\n")
+	return strings.clone(shown, context.temp_allocator)
+}
+
+@(test)
+native_autosuggest_atuin_deadline :: proc(t: ^testing.T) {
+	// A stalled Atuin (the sleep outlasts expect_text's 5 s) must not block typing.
+	atuin_typing_session(t, "#!/bin/sh\nsleep 20\n")
+
+	// Output cut mid-record (no closing marker) is never offered.
+	shown := atuin_typing_session(
+		t,
+		`#!/bin/sh
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = --format ]; then shift; format=$1; fi
+  shift
+done
+marker=${format%%\{command\}*}
+printf '%s%s%s\n' "$marker" 'echo zzz-whole' "$marker"
+printf '%s%s' "$marker" 'echo zzz-partial'
+`,
+	)
+	testing.expect(t, !strings.contains(shown, "partial"), shown)
+}
+
 @(test)
 native_argument_completion :: proc(t: ^testing.T) {
 	cli := new_cli(t)
