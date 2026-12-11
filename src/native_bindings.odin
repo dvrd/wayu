@@ -161,6 +161,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	}
 
 	foreground := root && posix.tcgetpgrp(0) == posix.getpgrp()
+	native_spawned = true
 	pid := posix.fork()
 	if pid == 0 {
 		posix.close(fds[0])
@@ -192,6 +193,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 		s.last_background_pid = 0
 		s.terminal = false
 		s.pipeline_child = true
+		native_pipeline_child_process = true
 		mark := len(s.deferred)
 		native_eval_at(s, source, s.location)
 		native_run_deferred(s, mark)

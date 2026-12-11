@@ -742,6 +742,17 @@ end of file it assigns any remaining text and returns status 1.
 `umask` prints the current file creation mask in octal. `umask 077` sets it
 for subsequent file creations and child processes.
 
+`echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are builtins, so
+they don't start a process. They behave like bash's: `echo` takes `-n`, `-e`
+(expand backslash escapes) and `-E`; `printf` reuses its format while
+arguments remain and implements `%s`, `%b`, `%c`, `%d`, `%i`, `%o`, `%u`,
+`%x` and `%X` with flags, width and precision; `test` and `[` take the POSIX
+file, string and integer operators plus `==`, `<`, `>`, `-nt`, `-ot` and
+`-ef`, and exit 2 on a malformed expression. A `printf` format with another
+conversion (such as `%f`) and a `test` operator not listed run the system's
+`printf` or `test` instead. A managed function with one of these names takes
+precedence.
+
 Arithmetic expansion evaluates signed 64-bit decimal integers. For example,
 `n=4; echo "$((n * (2 + 3)))"` prints `20`. Expressions support parentheses,
 unary signs, and `+`, `-`, `*`, `/`, and `%`. Division truncates toward zero.

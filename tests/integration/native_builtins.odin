@@ -1,0 +1,118 @@
+package integration
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+
+// echo, printf, true, false, pwd, test and [ run inside the native shell.
+// Their output and status match bash's builtins.
+@(test)
+native_utility_builtins :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	write_fixture(t, fmt.tprintf("%s/file", cli.home), "x")
+	write_fixture(t, fmt.tprintf("%s/empty", cli.home), "")
+
+	Case :: struct {
+		script, out: string,
+	}
+	cases := []Case {
+		{`echo hi there`, "hi there\n"},
+		{`echo -n no newline`, "no newline"},
+		{`echo -e 'a\tb'`, "a\tb\n"},
+		{`echo -ne 'x\cdropped'`, "x"},
+		{`echo -- -n; echo -nx`, "-- -n\n-nx\n"},
+		{`echo '\t'`, "\\t\n"},
+		{`printf '%s-%s\n' a b c d`, "a-b\nc-d\n"},
+		{`printf '%d %o %x %X %u\n' -7 8 255 255 3`, "-7 10 ff FF 3\n"},
+		{`printf '%5s|%-5s|%.2s\n' ab cd efgh`, "   ab|cd   |ef\n"},
+		{`printf '%05d|%+d|% d|%.3d|%#x\n' 42 42 42 7 255`, "00042|+42| 42|007|0xff\n"},
+		{`printf '%c|%b|\101\n' hello 'a\tb'`, "h|a\tb|A\n"},
+		{`printf '%d %d\n' 0x1f "'A"`, "31 65\n"},
+		{`printf '%*d|%%\n' 4 7`, "   7|%\n"},
+		// A conversion the builtin doesn't implement runs the printf utility.
+		{`printf '%.2f\n' 3.14159`, "3.14\n"},
+		{`true && echo t; false || echo f`, "t\nf\n"},
+		{`test -f "$HOME/file" && test -d "$HOME" && echo files`, "files\n"},
+		{`test -s "$HOME/empty" || test -e "$HOME/none" || echo missing`, "missing\n"},
+		{`[ -z "" ] && [ -n x ] && [ a = a ] && [ a != b ] && echo strings`, "strings\n"},
+		{`[ 3 -lt 10 ] && [ 10 -ge 10 ] && [ " 5 " -eq 5 ] && echo integers`, "integers\n"},
+		{
+			`[ -f "$HOME/file" -a ! -d "$HOME/file" ] && [ x = y -o y = y ] && echo logic`,
+			"logic\n",
+		},
+		{`[ \( a = a \) ] && [ ! \( a = b \) ] && echo parens`, "parens\n"},
+		{`[ ] || echo empty; [ abc \< abd ] && echo less`, "empty\nless\n"},
+		{
+			`cd "$HOME" && pwd`,
+			fmt.tprintf(
+				"%s\n",
+				os.get_absolute_path(cli.home, context.temp_allocator) or_else cli.home,
+			),
+		},
+	}
+	for c in cases {
+		out, err, status := cli_streams(t, cli, "-c", c.script)
+		testing.expectf(
+			t,
+			status == 0 && out == c.out,
+			"%s: status %d, out %q, err %q; want %q",
+			c.script,
+			status,
+			out,
+			err,
+			c.out,
+		)
+	}
+
+	// Errors: test exits 2 with a message, like bash.
+	out, err, status := cli_streams(t, cli, "-c", `[ x -eq 1 ] || echo "status $?"`)
+	testing.expect_value(t, out, "status 2\n")
+	testing.expect(t, strings.contains(err, "integer expression expected"))
+	out, err, status = cli_streams(t, cli, "-c", `[ a = a || echo "status $?"`)
+	testing.expect_value(t, out, "status 2\n")
+	testing.expect(t, strings.contains(err, "missing ']'"))
+	out, err, status = cli_streams(t, cli, "-c", `printf '%d\n' abc || echo "status $?"`)
+	testing.expect_value(t, out, "0\nstatus 1\n")
+	testing.expect(t, strings.contains(err, "invalid number"))
+	_ = status
+
+	// A closed reader is a write error in the shell process, not a signal
+	// that ends it, so || and defer still run.
+	sh_cli := cli
+	sh_cli.binary = "/bin/sh"
+	_, broken, _ := cli_streams(
+		t,
+		sh_cli,
+		"-c",
+		`"$1" -c 'defer echo cleanup >&2; sleep 0.2; echo x || echo "recovered $?" >&2' | true`,
+		"sh",
+		cli.binary,
+	)
+	testing.expectf(
+		t,
+		strings.contains(broken, "write error") &&
+		strings.contains(broken, "recovered 1") &&
+		strings.contains(broken, "cleanup"),
+		"broken pipe: %q",
+		broken,
+	)
+
+	// A huge field goes to the printf program instead of being built in memory.
+	out, _, status = cli_streams(t, cli, "-c", `printf '[%*s]' 100000 x`)
+	testing.expect_value(t, status, 0)
+	testing.expect_value(t, len(out), 100002)
+
+	// They are builtins, and a managed function with the same name wins.
+	testing.expect_value(t, checked_cli(t, cli, "-c", `type echo`), "echo is a shell builtin\n")
+	dir := fmt.tprintf("%s/.local/share/wayu/functions", cli.home)
+	testing.expect_value(t, os.make_directory_all(dir), nil)
+	write_fixture(t, fmt.tprintf("%s/echo.zsh", dir), "echo() { print -r -- \"managed $*\"; }\n")
+	sh := cli
+	sh.binary = "/bin/sh"
+	if _, code := run_cli(t, sh, "-c", `command -v zsh`); code == 0 {
+		testing.expect_value(t, checked_cli(t, cli, "-c", `echo hi`), "managed hi\n")
+	}
+}
