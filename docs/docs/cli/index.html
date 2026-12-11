@@ -459,7 +459,8 @@ that as an error, and a value in <code class="nw">secrets.json</code> with no se
 a terminal; one trailing newline is dropped), so it stays out of argv and
 shell history: <code>wayu const get OLD | wayu const add NEW --secret</code>. A value
 given as an argument is accepted with a warning on stderr (other local users
-can read argv with <code class="nw">ps</code>, and it lands in shell history). Like
+can read argv with <code class="nw">ps</code>, and it lands in the history of zsh, bash and fish;
+wayu&#39;s own native shell does not record such a line in <code class="nw">history.jsonl</code>). Like
 <code class="nw">--dry-run</code>, a <code class="nw">--secret</code> at the end of the line is a flag, not part of the
 value. An existing plain constant is converted (its <code class="nw">entries.json</code> entry
 keeps its place, without the value). A plain <code class="nw">add</code> of a name that is a secret exits <code class="nw">65</code>; <code class="nw">--secret</code>

@@ -4,6 +4,7 @@ import wayu "../../src"
 import "core:c"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:sys/posix"
 import "core:testing"
@@ -870,4 +871,56 @@ native_history_picker :: proc(t: ^testing.T) {
 			lines[5],
 		)
 	}
+}
+
+// A secret passed on the command line runs, but wayu's own history file
+// never records it; the next command is recorded as usual.
+@(test)
+native_history_skips_inline_secrets :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	launching := fmt.tprintf("%s/empty_history", cli.home)
+	write_fixture(t, launching, "")
+	set_cli_env(&cli, "HISTFILE", launching)
+	set_cli_env(&cli, "ATUIN_SESSION", "")
+	path, _ := os.lookup_env("PATH", context.temp_allocator)
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:%s", filepath.dir(cli.binary), path))
+	cfg := fmt.tprintf("%s/.config/wayu", cli.home)
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	os.make_directory_all(cfg)
+	os.make_directory_all(data)
+	// The file backend keeps the test away from the real keychain.
+	write_fixture(
+		t,
+		fmt.tprintf("%s/wayu.toml", cfg),
+		"[secrets]\nbackend = \"file\"\n\n[autosuggest]\naccept_keybind = \"ctrl+m\"\n",
+	)
+	history := fmt.tprintf("%s/history.jsonl", data)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "wayu const add DEMO_TOKEN plain-value-123 --secret\r")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo after\r")
+	expect_text(t, fd, "after\r\n")
+	expect_text(t, fd, "wayu> ")
+
+	commands := history_commands(t, history)
+	testing.expectf(t, strings.contains(commands, "echo after"), "history: %s", commands)
+	testing.expectf(
+		t,
+		!strings.contains(commands, "plain-value-123"),
+		"secret recorded: %s",
+		commands,
+	)
+	raw := read_fixture(t, history)
+	testing.expectf(t, !strings.contains(raw, "plain-value-123"), "secret in file: %s", raw)
+	testing.expect(t, os.exists(fmt.tprintf("%s/secrets.json", data)))
 }

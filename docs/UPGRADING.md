@@ -6,6 +6,15 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- The native shell no longer records a `wayu const ... --secret` or
+  `--run-only` command line in `history.jsonl`, so a value typed on the
+  command line stays out of the history file, autosuggest and Ctrl+R. Lines
+  recorded by earlier versions stay in the file until you edit or delete
+  them. The history of zsh, bash and fish is not written by wayu and is
+  unchanged.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead

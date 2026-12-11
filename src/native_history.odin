@@ -557,3 +557,61 @@ foreign_history_line :: proc(r: ^Foreign_History_Reader, line: string, long: boo
 		}
 	}
 }
+
+// A line that passes a secret value on the command line: any statement whose
+// first word is `wayu` (or a path ending in `/wayu`) and that contains the
+// words `const` and `--secret` or `--run-only`. Unparseable lines that
+// contain one of those flags are treated as sensitive too.
+native_history_is_sensitive :: proc(line: string) -> bool {
+	if !strings.contains(line, "--secret") && !strings.contains(line, "--run-only") {
+		return false
+	}
+
+	parts := shell_parse_statements(line, .POSIX)
+	defer shell_statements_destroy(&parts)
+
+	for part in parts {
+		if part.error != "" {
+			return true
+		}
+
+		// Operators (`;`, `&&`, `|`, ...) end a command inside one statement.
+		start := 0
+		tokens := part.tokens[:]
+		for i := 0; i <= len(tokens); i += 1 {
+			if i < len(tokens) && tokens[i].kind != .Op {
+				continue
+			}
+			if native_history_command_is_sensitive(tokens[start:i]) {
+				return true
+			}
+			start = i + 1
+		}
+	}
+
+	return false
+}
+
+@(private = "file")
+native_history_command_is_sensitive :: proc(tokens: []ShellToken) -> bool {
+	if len(tokens) == 0 {
+		return false
+	}
+
+	first := tokens[0].word.text
+	if first != "wayu" && !strings.has_suffix(first, "/wayu") {
+		return false
+	}
+
+	has_const, has_flag := false, false
+	for token in tokens[1:] {
+		switch token.word.text {
+		case "const":
+			has_const = true
+		case "--secret", "--run-only":
+			has_flag = true
+		}
+	}
+
+	return has_const && has_flag
+}
