@@ -11,7 +11,10 @@ import "core:unicode/utf8"
 
 Native_History :: struct {
 	path:                              string,
-	commands:                          [dynamic]string,
+	// The retained commands are ring[head:]; evicted slots before head
+	// are already freed and are reclaimed by native_history_compact.
+	ring:                              [dynamic]string,
+	head:                              int,
 	shell_commands:                    []string,
 	offset:                            i64,
 	inode:                             u64,
@@ -59,16 +62,36 @@ native_history_retain :: proc(h: ^Native_History, cmd: string) {
 		return
 	}
 
-	for len(h.commands) > 0 &&
-	    ((h.entry_limit > 0 && len(h.commands) >= h.entry_limit) ||
+	for len(native_history_window(h)) > 0 &&
+	    ((h.entry_limit > 0 && len(native_history_window(h)) >= h.entry_limit) ||
 			    (h.byte_limit > 0 && h.retained > h.byte_limit - len(cmd))) {
-		h.retained -= len(h.commands[0])
-		delete(h.commands[0])
-		ordered_remove(&h.commands, 0)
+		h.retained -= len(h.ring[h.head])
+		delete(h.ring[h.head])
+		h.head += 1
 	}
 
-	append(&h.commands, strings.clone(cmd))
+	if h.head > 1024 && h.head * 2 > len(h.ring) {
+		native_history_compact(h)
+	}
+
+	append(&h.ring, strings.clone(cmd))
 	h.retained += len(cmd)
+}
+
+// The retained commands, oldest first.
+native_history_window :: proc(h: ^Native_History) -> []string {
+	return h.ring[h.head:]
+}
+
+// Moves the window to the start of ring, so ring[:] is the window.
+native_history_compact :: proc(h: ^Native_History) {
+	if h.head == 0 {
+		return
+	}
+
+	copy(h.ring[:], h.ring[h.head:])
+	resize(&h.ring, len(h.ring) - h.head)
+	h.head = 0
 }
 
 native_history_encoded_limit :: proc(bytes: int) -> int {
@@ -141,8 +164,9 @@ native_history_sync_fd :: proc(
 		return false
 	}
 	if h.inode != u64(st.st_ino) || h.offset > i64(st.st_size) {
-		for cmd in h.commands {delete(cmd)}
-		clear(&h.commands)
+		for cmd in native_history_window(h) {delete(cmd)}
+		clear(&h.ring)
+		h.head = 0
 		h.retained = 0
 		h.offset = 0
 		h.inode = u64(st.st_ino)
@@ -457,7 +481,9 @@ native_read_shell_history :: proc(byte_limit, entry_limit: int) -> []string {
 	}
 
 	foreign_history_flush(&reader)
-	return reader.history.commands[:]
+	// The caller frees the returned slice, so it must start the allocation.
+	native_history_compact(&reader.history)
+	return reader.history.ring[:]
 }
 
 Foreign_History_Reader :: struct {
@@ -556,4 +582,79 @@ foreign_history_line :: proc(r: ^Foreign_History_Reader, line: string, long: boo
 			foreign_history_flush(r)
 		}
 	}
+}
+
+// A line that passes a secret value on the command line: any statement whose
+// first word is `wayu` (or a path ending in `/wayu`) and that contains the
+// words `const` and `--secret` or `--run-only`. Unparseable lines that
+// contain one of those flags are treated as sensitive too.
+native_history_is_sensitive :: proc(line: string) -> bool {
+	if !strings.contains(line, "--secret") && !strings.contains(line, "--run-only") {
+		return false
+	}
+
+	parts := shell_parse_statements(line, .POSIX)
+	defer shell_statements_destroy(&parts)
+
+	for part in parts {
+		if part.error != "" {
+			return true
+		}
+
+		// Operators (`;`, `&&`, `|`, ...) end a command inside one statement.
+		start := 0
+		tokens := part.tokens[:]
+		for i := 0; i <= len(tokens); i += 1 {
+			if i < len(tokens) && tokens[i].kind != .Op {
+				continue
+			}
+			if native_history_command_is_sensitive(tokens[start:i]) {
+				return true
+			}
+			start = i + 1
+		}
+	}
+
+	return false
+}
+
+@(private = "file")
+native_history_command_is_sensitive :: proc(tokens: []ShellToken) -> bool {
+	if len(tokens) == 0 {
+		return false
+	}
+
+	first := tokens[0].word.text
+	if first != "wayu" && !strings.has_suffix(first, "/wayu") {
+		return false
+	}
+
+	has_const, has_flag := false, false
+	for token in tokens[1:] {
+		text := token.word.text
+		if text == "--secret" || text == "--run-only" {
+			has_flag = true
+		} else if native_history_is_constants_name(text) {
+			has_const = true
+		}
+	}
+
+	return has_const && has_flag
+}
+
+// Every name of the constants command in WAYU_COMMAND_SPECS (const, constants, env).
+@(private = "file")
+native_history_is_constants_name :: proc(word: string) -> bool {
+	for spec in WAYU_COMMAND_SPECS {
+		if spec.command != .CONSTANTS {
+			continue
+		}
+		for name in spec.names {
+			if name == word {
+				return true
+			}
+		}
+	}
+
+	return false
 }

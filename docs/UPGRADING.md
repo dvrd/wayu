@@ -6,6 +6,92 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **A bracketed paste in the native shell keeps its line breaks.** Terminals
+  such as xterm, VS Code and Hyper send the lines of a paste separated by CR;
+  wayu read them as blanks and ran the whole paste as one command. CR and
+  CRLF in a paste now become line breaks, so each pasted line runs on its own.
+  A paste is also capped at 1 MiB and ends when no byte arrives for 500 ms,
+  so a lost end marker no longer turns later keystrokes into paste.
+- `cd` no longer waits for the config lock to record a directory visit for
+  `z` / `warp`. It used to hang in every open shell while another wayu
+  command held that lock (`plugin update`, `build`). A visit is now skipped,
+  not waited for, when another wayu process is updating
+  `directories.json`.
+The native shell language now matches POSIX shells in five places:
+
+- `${1}`, `${10}`, `${0}`, `${#}` and `${@}` (and `${1:-default}`) expand in
+  functions and scripts. They used to fail with `invalid word expansion`.
+- An unquoted expansion that is empty (`f $EMPTY`, `for x in $EMPTY`) now
+  produces no argument. It used to produce one empty argument. A quoted
+  `"$EMPTY"` still produces one.
+- `$?` inside an `else` or `elif` branch is the failed condition's status
+  instead of 0. An `if` without a branch to run still leaves status 0.
+- `:` is a builtin that does nothing and succeeds; it used to exit 127.
+- `.` is a builtin that does the same as `source`.
+- **`wayu plugin add --use` patterns now match as documented.** `?` matches
+  exactly one character and a pattern may contain several `*`. Before, `?`
+  was compared literally, a pattern with two or more `*` only matched its
+  exact name, and `ab*ba` also matched `aba`. A pattern that silently
+  matched nothing before may now select files, so check `--use` patterns
+  on plugins you have added.
+- The native shell no longer records a `wayu const ... --secret` or
+  `--run-only` command line (also spelled `wayu env` or `wayu constants`)
+  in `history.jsonl`, so a value typed on the command line stays out of the
+  history file, autosuggest and Ctrl+R. Lines recorded by earlier versions
+  stay in the file until you edit or delete them. The history of zsh, bash
+  and fish is not written by wayu and is unchanged.
+- `plugin add`, `remove`, `update`, `enable`, `disable` and `priority` now
+  rebuild the plugin loader (`plugins.<ext>`) of every shell that is set up
+  (`init.<ext>` or `core.<ext>` exists), not only the one from `$SHELL` or
+  `--shell`. A bash loader no longer keeps sourcing a plugin removed from zsh.
+- `plugin restore` writes loaders only for the shells that are set up. It used
+  to create `plugins.zsh`, `plugins.bash` and `plugins.fish` regardless; run
+  `wayu init` for a shell to set it up.
+- The prompt's background job (zsh, fish, native shell) runs a project's
+  tool version command (`rustc --version`, `go version`, ...) only when a
+  `[prompt.contexts]` format shows `$version`; without one it starts only in
+  a git work tree. It no longer probes Rust in a directory with a
+  `rust-toolchain` or `rust-toolchain.toml` file in it or in a parent
+  (rustup can run a toolchain from the project there), so `$version` shows
+  nothing in such a project.
+  `go version` runs with `GOTOOLCHAIN=local`: the version shown is the
+  installed Go, never a toolchain downloaded for `go.mod`'s `toolchain`
+  line. Control characters in a tool's version output are dropped.
+- The prompt does less work on every Enter. zsh and fish stop the previous
+  background job before starting a new one, so pressing Enter repeatedly in
+  a large repository no longer stacks `git status` runs. `{localip}` is
+  looked up again after 60 seconds (zsh, native shell) or on `cd` and every
+  20 prompts (fish), not before every prompt; the native shell also gives
+  the lookup 300 ms, and a failed lookup keeps the previous address. In zsh
+  and the native shell a project's tool version is probed once per
+  directory and language and reused until `PATH` changes (the native shell
+  also drops it when you leave the directory), so a toolchain switched
+  without changing `PATH` shows in a new shell (zsh) or after leaving the
+  directory (native shell).
+- The generated zsh autosuggest widget no longer runs `atuin search` when
+  zsh's own history already has a match for the line; Atuin is asked only when
+  history has none (cycling with Ctrl-N/Ctrl-P still loads it). The suggestion
+  shown is unchanged.
+- The native shell gives its Atuin autosuggest query a 250 ms deadline and a
+  1 MiB output cap, so a stalled Atuin no longer freezes typing; past the
+  deadline there is simply no Atuin suggestion for that prefix.
+- `backup restore` of entries.json is all or nothing: when secrets.json
+  cannot be written, the previous entries.json is put back and the command
+  prints "Restore aborted: ..." (exit 74). If even that fails, "Restore
+  incomplete: ..." names what was restored.
+- `plugin rm` saves plugins.json and regenerates the loaders before it
+  deletes the plugin's checkout. A failed write keeps the checkout ("Failed to
+  write plugins.json; nothing was removed", exit 74); a checkout that cannot
+  be deleted after a successful save is now a warning naming the directory,
+  and the command exits 0 (it used to exit 74).
+- `plugin check` takes a backup of plugins.json before saving; when the
+  backup fails it exits 74 without saving.
+- When `plugin add` cannot generate the loader and its rollback cannot
+  rewrite plugins.json, it exits 74 and names the `wayu plugin rm` command
+  that removes the half-added plugin.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead

@@ -120,13 +120,13 @@ rprompt_format = '[{git_pending} $(id)](242)'
 test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 	sb := strings.builder_make()
 	defer strings.builder_destroy(&sb)
-	wayu.generate_async_feature(&sb, "[{git_pending}](242)")
+	wayu.generate_async_feature(&sb, "[{git_pending}](242)", true)
 	code := strings.to_string(sb)
 
 	testing.expect(t, !strings.contains(code, ".wayu_async_$$"), "no predictable shared temp file")
 	// The pending count never runs repo-configured commands (fsmonitor off,
 	// skipped when the repo defines a filter driver), zsh and fish.
-	fish_worker := wayu.fish_async_worker_script()
+	fish_worker := wayu.fish_async_worker_script(true)
 	for c in ([]string{code, fish_worker}) {
 		testing.expect(t, strings.contains(c, wayu.PROMPT_GIT_STATUS), "hardened git status")
 		testing.expect(t, strings.contains(c, wayu.PROMPT_GIT_FILTER_RE), "filter driver check")
@@ -175,7 +175,7 @@ test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 		t,
 		strings.contains(
 			code,
-			`if [[ -z "$_WAYU_GIT_BRANCH" && $_WAYU_CONTEXT != ${~_WAYU_VERSIONED} ]]; then`,
+			`if [[ -z "$_WAYU_GIT_BRANCH" && ( -z $_WAYU_VERSIONED || $_WAYU_CONTEXT != ${~_WAYU_VERSIONED} ) ]]; then`,
 		),
 		"worker skipped outside git / versioned contexts",
 	)
@@ -184,6 +184,85 @@ test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 		strings.contains(code, "_WAYU_VERSIONED='(rust|bun|") &&
 		strings.contains(code, `zf_mv -f -- "$tmpf" "$dir/data"`),
 		"versioned contexts listed; worker renames with zf_mv",
+	)
+}
+
+// The version probe runs only when a context format shows $version (zsh and
+// fish), and the version text is stripped of control characters.
+@(test)
+test_prompt_version_probe_gated :: proc(t: ^testing.T) {
+	worker_call := `ver="$(_wayu_version_cmd "$_WAYU_CONTEXT")"`
+	for show in ([]bool{false, true}) {
+		sb := strings.builder_make()
+		defer strings.builder_destroy(&sb)
+
+		wayu.generate_async_feature(&sb, "[{git_pending}](242)", show)
+		code := strings.to_string(sb)
+		testing.expect_value(t, strings.contains(code, worker_call), show)
+		testing.expect_value(t, strings.contains(code, "_WAYU_VERSIONED=''"), !show)
+		testing.expect(
+			t,
+			strings.contains(code, `_WAYU_CONTEXT_VER=${v//[[:cntrl:]]/}`),
+			"zsh version stripped of control characters",
+		)
+		fish_worker := wayu.fish_async_worker_script(show)
+		testing.expect_value(t, strings.contains(fish_worker, "set ver ("), show)
+	}
+
+	for pair in wayu.PROMPT_VERSION_CMDS {
+		switch pair[0] {
+		case "rust":
+			testing.expect(
+				t,
+				strings.has_prefix(
+					pair[1],
+					`command sh -c 'd=$PWD; while :; do [ -e "$d/rust-toolchain" ]`,
+				) &&
+				strings.contains(pair[1], `d=${d%/*}; done' && command rustc`),
+				"no rustc under a dir with a rust-toolchain file (any parent)",
+			)
+		case "golang":
+			testing.expect(
+				t,
+				strings.has_prefix(pair[1], "GOTOOLCHAIN=local "),
+				"go never downloads a toolchain",
+			)
+		}
+	}
+
+	cfg := wayu.parse_full_prompt_config(
+		"[prompt]\nenabled = true\n[prompt.contexts]\nrust = { format = \"rs \" }\n",
+	)
+	defer wayu.destroy_full_prompt_config(&cfg)
+
+	testing.expect(t, !wayu.prompt_shows_version(&cfg), "no $version: no probe")
+	testing.expect(t, !wayu.prompt_shows_version(nil), "no contexts: no probe")
+	cfg2 := wayu.parse_full_prompt_config(
+		"[prompt]\nenabled = true\n[prompt.contexts]\nrust = { format = \"rs $version \" }\n",
+	)
+	defer wayu.destroy_full_prompt_config(&cfg2)
+
+	testing.expect(t, wayu.prompt_shows_version(&cfg2), "$version shown: probe")
+	icfg := wayu.parse_interactive_config("[prompt]\nenabled = true\n")
+	icfg.contexts = &cfg2
+	fish := wayu.generate_fish_prompt(cfg2, icfg)
+	defer delete(fish)
+
+	testing.expect(
+		t,
+		strings.contains(
+			fish,
+			`if test -z "$_wayu_git_branch"; and not contains -- "$_wayu_context" rust bun`,
+		),
+		"fish worker also starts in a versioned context",
+	)
+	testing.expect(
+		t,
+		strings.contains(
+			fish,
+			`set -g _wayu_context_ver (string replace -ra '[[:cntrl:]]' '' -- "$v")`,
+		),
+		"fish version stripped of control characters",
 	)
 }
 
@@ -579,12 +658,11 @@ toggle_key = "^X'; touch pwn"
 	)
 	testing.expect(t, !strings.contains(code, "touch pwn"), "bad toggle key not bound or echoed")
 	testing.expect(t, strings.contains(code, "function fish_right_prompt"), "async right prompt")
+	// No format shows $version: the worker runs only in a git work tree.
 	testing.expect(
 		t,
-		strings.contains(
-			code,
-			`if test -z "$_wayu_git_branch"; and not contains -- "$_wayu_context" rust bun`,
-		),
+		strings.contains(code, "if test -z \"$_wayu_git_branch\"\n") &&
+		!strings.contains(code, `not contains -- "$_wayu_context"`),
 		"worker only where there is something to fetch",
 	)
 

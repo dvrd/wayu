@@ -15,11 +15,11 @@ test_history_hides_space_prefixed_records :: proc(t: ^testing.T) {
 		path = path,
 	}
 	defer {
-		for cmd in h.commands {
+		for cmd in wayu.native_history_window(&h) {
 			delete(cmd)
 		}
 
-		delete(h.commands)
+		delete(h.ring)
 	}
 
 	testing.expect(t, wayu.native_history_sync(&h, " hidden"))
@@ -40,9 +40,9 @@ test_history_window_limits :: proc(t: ^testing.T) {
 		byte_limit  = 7,
 	}
 	defer {
-		for cmd in h.commands {delete(cmd)}
+		for cmd in wayu.native_history_window(&h) {delete(cmd)}
 
-		delete(h.commands)
+		delete(h.ring)
 	}
 
 	for cmd in ([]string{"large old record", "one", "two", "four"}) {
@@ -50,8 +50,8 @@ test_history_window_limits :: proc(t: ^testing.T) {
 	}
 
 	testing.expect_value(t, h.retained, 7)
-	testing.expect_value(t, len(h.commands), 2)
-	testing.expect_value(t, h.commands[0], "two")
+	testing.expect_value(t, len(wayu.native_history_window(&h)), 2)
+	testing.expect_value(t, wayu.native_history_window(&h)[0], "two")
 	cmd, _, _, found := wayu.native_history_page(&h, h.offset, true, "old")
 	testing.expect(t, found)
 	testing.expect_value(t, cmd, "large old record")
@@ -81,9 +81,9 @@ test_history_window_limits :: proc(t: ^testing.T) {
 
 @(private = "file")
 history_destroy :: proc(h: ^wayu.Native_History) {
-	for cmd in h.commands {delete(cmd)}
+	for cmd in wayu.native_history_window(h) {delete(cmd)}
 
-	delete(h.commands)
+	delete(h.ring)
 }
 
 // An append after an interrupted writer leaves only complete records on disk.
@@ -103,7 +103,11 @@ test_history_append_replaces_partial_tail :: proc(t: ^testing.T) {
 	testing.expect(t, err == nil)
 	testing.expect_value(t, string(data), "\"one\"\n\"three\"\n")
 	testing.expect_value(t, h.offset, i64(len(data)))
-	testing.expect_value(t, strings.join(h.commands[:], "|", context.temp_allocator), "one|three")
+	testing.expect_value(
+		t,
+		strings.join(wayu.native_history_window(&h), "|", context.temp_allocator),
+		"one|three",
+	)
 }
 
 // A record far beyond the byte limit is not kept in memory, stays on disk and
@@ -123,7 +127,11 @@ test_history_oversized_record_stays_on_disk :: proc(t: ^testing.T) {
 	defer history_destroy(&h)
 
 	testing.expect(t, wayu.native_history_sync(&h))
-	testing.expect_value(t, strings.join(h.commands[:], "|", context.temp_allocator), "ok")
+	testing.expect_value(
+		t,
+		strings.join(wayu.native_history_window(&h), "|", context.temp_allocator),
+		"ok",
+	)
 	testing.expect_value(t, h.offset, i64(len(content)))
 
 	testing.expect(t, wayu.native_history_sync(&h, "next"))
@@ -170,7 +178,7 @@ test_history_two_sessions_share_one_file :: proc(t: ^testing.T) {
 		testing.expect_value(t, h.offset, i64(len(data)))
 		testing.expect_value(
 			t,
-			strings.join(h.commands[:], "|", context.temp_allocator),
+			strings.join(wayu.native_history_window(h), "|", context.temp_allocator),
 			"b1|a2|b2",
 		)
 	}
@@ -186,6 +194,67 @@ test_history_two_sessions_share_one_file :: proc(t: ^testing.T) {
 
 	_, _, _, more := wayu.native_history_page(&a, pos, true)
 	testing.expect(t, !more)
+}
+
+// The window keeps the newest entry_limit commands in order.
+@(test)
+test_history_retain_entry_limit :: proc(t: ^testing.T) {
+	h := wayu.Native_History {
+		entry_limit = 3,
+	}
+	defer history_destroy(&h)
+
+	for cmd in ([]string{"a", "b", "c", "d", "e", "f"}) {
+		wayu.native_history_retain(&h, cmd)
+	}
+
+	testing.expect_value(
+		t,
+		strings.join(wayu.native_history_window(&h), "|", context.temp_allocator),
+		"d|e|f",
+	)
+	testing.expect_value(t, h.retained, 3)
+}
+
+// A command longer than byte_limit is never retained; older commands are
+// evicted until the new one fits.
+@(test)
+test_history_retain_byte_limit :: proc(t: ^testing.T) {
+	h := wayu.Native_History {
+		byte_limit = 5,
+	}
+	defer history_destroy(&h)
+
+	for cmd in ([]string{"ab", "cd", "toolong", "", "efg"}) {
+		wayu.native_history_retain(&h, cmd)
+	}
+
+	testing.expect_value(
+		t,
+		strings.join(wayu.native_history_window(&h), "|", context.temp_allocator),
+		"cd|efg",
+	)
+	testing.expect_value(t, h.retained, 5)
+}
+
+// Eviction advances head; compaction keeps the backing array bounded.
+@(test)
+test_history_retain_stays_bounded :: proc(t: ^testing.T) {
+	h := wayu.Native_History {
+		entry_limit = 100,
+	}
+	defer history_destroy(&h)
+
+	for i in 0 ..< 10_000 {
+		wayu.native_history_retain(&h, fmt.tprintf("cmd %d", i))
+		testing.expect(t, len(h.ring) <= 2 * 100 + 1024)
+	}
+
+	window := wayu.native_history_window(&h)
+	testing.expect_value(t, len(window), 100)
+	for cmd, i in window {
+		testing.expect_value(t, cmd, fmt.tprintf("cmd %d", 9_900 + i))
+	}
 }
 
 @(private = "file")
@@ -300,4 +369,26 @@ test_foreign_history_window_limits :: proc(t: ^testing.T) {
 		"echo multi\nsecond|echo last",
 	)
 	testing.expect_value(t, foreign_history("bash", bash, byte_limit = 10), "echo last")
+}
+
+@(test)
+test_native_history_is_sensitive :: proc(t: ^testing.T) {
+	cases := []struct {
+		line:      string,
+		sensitive: bool,
+	} {
+		{"wayu const add K v --secret", true},
+		{"wayu const add K v --run-only", true},
+		{"wayu env add K v --secret", true},
+		{"wayu constants add K v --run-only", true},
+		{"wayu env add K v", false},
+		{"/usr/local/bin/wayu const add K v --secret", true},
+		{"echo hi; wayu const add K v --secret", true},
+		{"wayu const add K v", false},
+		{"echo --secret", false},
+		{"wayu const add K 'unterminated --secret", true},
+	}
+	for c in cases {
+		testing.expect_value(t, wayu.native_history_is_sensitive(c.line), c.sensitive)
+	}
 }

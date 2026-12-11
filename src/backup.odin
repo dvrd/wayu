@@ -379,6 +379,7 @@ create_backup_cli :: proc(file_path: string) -> bool {
 
 // Forget which files were backed up in this process (tests that simulate
 // several separate CLI invocations in one process).
+@(require) // used only by the unit tests
 backup_run_reset :: proc() {
 	for f in _backed_up_this_run {delete(f, runtime.heap_allocator())}
 	clear(&_backed_up_this_run)
@@ -605,22 +606,73 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 		delete(pre_path)
 	}
 
+	// entries.json and secrets.json are restored all or nothing: keep the
+	// live entries.json bytes so a failed secrets.json write can put them back.
+	prior_entries: []byte
+	prior_entries_existed := false
+	if has_secrets_copy {
+		data, rerr := os.read_entire_file_from_path(file_path, context.allocator)
+		if rerr == nil {
+			prior_entries = data
+			prior_entries_existed = true
+		} else if rerr != os.General_Error.Not_Exist {
+			print_error_simple("Cannot read %s: %v — aborting restore", file_path, rerr)
+			return false
+		}
+	}
+	defer delete(prior_entries)
+
 	if !safe_write_file(file_path, content) {
 		return false
 	}
 	if has_secrets_copy {
 		store_path := fmt.tprintf("%s/%s", wayu.data, SECRETS_STORE_FILE)
+		secrets_ok := true
 		if len(secrets_copy) == 0 {
 			if os.exists(store_path) && os.remove(store_path) != nil {
 				print_error_simple("Could not remove %s", store_path)
-				return false
+				secrets_ok = false
 			}
 		} else {
 			if err := write_file_atomic(store_path, secrets_copy); err != nil {
 				print_error_simple("Could not restore %s: %v", store_path, err)
-				return false
+				secrets_ok = false
+			} else {
+				restrict_file_mode(store_path)
 			}
-			restrict_file_mode(store_path)
+		}
+		if !secrets_ok {
+			rolled_back := false
+			if prior_entries_existed {
+				if write_file_atomic(file_path, prior_entries) == nil {
+					restrict_file_mode(file_path)
+					rolled_back = true
+				}
+			} else {
+				rolled_back = os.remove(file_path) == nil
+			}
+			if rolled_back {
+				print_error_simple(
+					"Restore aborted: %s could not be restored; %s was left unchanged",
+					store_path,
+					file_path,
+				)
+			} else if !prior_entries_existed {
+				print_error_simple(
+					"Restore incomplete: %s is restored but %s is not; %s did not exist before the restore",
+					file_path,
+					store_path,
+					file_path,
+				)
+			} else {
+				print_error_simple(
+					"Restore incomplete: %s is restored but %s is not; the previous %s is in the pre-restore backup",
+					file_path,
+					store_path,
+					file_path,
+				)
+			}
+			return false
 		}
 		secrets_cache_invalidate()
 	}
@@ -893,6 +945,7 @@ backup_table_add :: proc(table: ^Table, file_name: string, backups: []BackupInfo
 }
 
 // Helper functions for file path manipulation
+@(require) // used only by the unit tests
 get_directory_path :: proc(file_path: string) -> string {
 	last_slash := strings.last_index(file_path, "/")
 	if last_slash == -1 {

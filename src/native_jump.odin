@@ -4,6 +4,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import "core:time"
 
 native_jump_configure :: proc(s: ^Native_Session) {
@@ -142,11 +143,67 @@ native_jump_path_matches :: proc(dir: string, terms: []string) -> bool {
 	return true
 }
 
-native_jump_record :: proc(dir: string) -> bool {
-	if !config_lock_acquire() {
-		return false
+NATIVE_DIRECTORIES_LOCK :: ".directories.lock"
+
+// Try to take the directories.json lock for up to `wait_ms`. Returns nil when
+// another process holds it past the deadline: callers skip the update.
+// Independent of the config lock (.wayu.lock): never take the config lock
+// while holding this one.
+native_directories_lock :: proc(wait_ms: int) -> ^os.File {
+	// A fresh install has no data dir yet: create it, as the config lock does.
+	if !os.is_dir(wayu.data) {
+		_ = make_wayu_dir(wayu.data) // a concurrent wayu may create it first
+		if !os.is_dir(wayu.data) {
+			return nil
+		}
 	}
-	defer config_lock_release()
+
+	lock_path := fmt.tprintf("%s/%s", wayu.data, NATIVE_DIRECTORIES_LOCK)
+	f, err := os.open(lock_path, {.Read, .Write, .Create}, os.perm_number(0o600))
+	if err != nil {
+		return nil
+	}
+
+	fd := posix.FD(os.fd(f))
+	start := time.tick_now()
+	for {
+		if posix.lockf(fd, .TLOCK, 0) == .OK {
+			return f
+		}
+
+		#partial switch posix.errno() {
+		case .EAGAIN, .EACCES, .EINTR:
+		case:
+			os.close(f)
+			return nil
+		}
+
+		if time.tick_since(start) >= time.Duration(wait_ms) * time.Millisecond {
+			os.close(f)
+			return nil
+		}
+
+		time.sleep(5 * time.Millisecond)
+	}
+}
+
+native_directories_unlock :: proc(f: ^os.File) {
+	if f == nil {
+		return
+	}
+
+	_ = posix.lockf(posix.FD(os.fd(f)), .ULOCK, 0)
+	os.close(f)
+}
+
+// Record a visit to dir. Best effort: when another wayu process is updating
+// directories.json the visit is skipped (returns true) instead of waited for.
+native_jump_record :: proc(dir: string) -> bool {
+	lock := native_directories_lock(50)
+	if lock == nil {
+		return true
+	}
+	defer native_directories_unlock(lock)
 
 	path := fmt.tprintf("%s/directories.json", wayu.data)
 	visits, ok := native_directory_visits(path)

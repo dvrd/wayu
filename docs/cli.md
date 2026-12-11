@@ -187,7 +187,8 @@ that as an error, and a value in `secrets.json` with no secret entry in
 a terminal; one trailing newline is dropped), so it stays out of argv and
 shell history: `wayu const get OLD | wayu const add NEW --secret`. A value
 given as an argument is accepted with a warning on stderr (other local users
-can read argv with `ps`, and it lands in shell history). Like
+can read argv with `ps`, and it lands in the history of zsh, bash and fish;
+wayu's own native shell does not record such a line in `history.jsonl`). Like
 `--dry-run`, a `--secret` at the end of the line is a flag, not part of the
 value. An existing plain constant is converted (its `entries.json` entry
 keeps its place, without the value). A plain `add` of a name that is a secret exits `65`; `--secret`
@@ -836,8 +837,9 @@ Managed functions in Bash, zsh, or Fish run in the corresponding interpreter
 as child processes. Directory and environment changes inside a managed
 function are local to that process. Shell-specific editor plugins and rc files
 belong to their respective interpreters. Use native functions to change the current session, for example
-`mkcd() { mkdir -p "$1" && cd "$1"; }`. Functions accept positional parameters,
-`"$@"`, `$#`, and `return [status]`. Use `if/elif/else/fi`, `for name in ...; do ...; done`,
+`mkcd() { mkdir -p "$1" && cd "$1"; }`. Functions accept positional parameters
+(`$1`, `${1}`, `${1:-default}`), `"$@"`, `$#`, `${#}`, `${@}`, and `return [status]`.
+`:` does nothing and succeeds, and `.` is the same as `source`. Use `if/elif/else/fi`, `for name in ...; do ...; done`,
 `while`, and `until` at the prompt, in a sourced file, or with `-c`. Use `break` to leave the nearest loop and `continue` to skip to its next iteration.
 
 A standalone assignment such as `editor=vim` sets a shell variable. Use

@@ -4,7 +4,6 @@
 //   1. Terminal raw mode management (enable_raw_mode, disable_raw_mode, is_tty)
 //   2. calculate_fuzzy_score — subsequence-aware scoring used by search/suggestion
 //   3. interactive_select — CLI interactive picker
-//   4. extract_completion_items — reads completions directory
 //
 // The full-screen FuzzyView-based interactive finder was removed as dead code
 // (only entry point was list_config_interactive which had zero callers).
@@ -70,6 +69,8 @@ terminal_restore_signal_handler :: proc "c" (sig: libc.int) {
 		posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
 		raw_mode_active = false
 	}
+	// The outermost registered modes, when this raw mode is nested.
+	terminal_raw_restore()
 	if no_echo_active {
 		// No cursor/alt-screen state to undo for a hidden prompt.
 		libc.signal(sig, cast(proc "c" (_: libc.int))libc.SIG_DFL)
@@ -98,6 +99,7 @@ enable_raw_mode :: proc(input_fd, output_fd: posix.FD) -> bool {
 		return false
 	}
 	raw_mode_active = true
+	terminal_raw_enter(raw_input_fd, saved_termios, raw_output_fd, "\x1b[?25h")
 
 	for sig, i in RAW_RESTORE_SIGNALS {
 		prev_signal_handlers[i] = libc.signal(sig, terminal_restore_signal_handler)
@@ -125,6 +127,7 @@ disable_raw_mode :: proc() {
 	}
 	posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
 	raw_mode_active = false
+	terminal_raw_leave()
 
 	// Put back whatever handlers were installed before raw mode.
 	for sig, i in RAW_RESTORE_SIGNALS {
@@ -171,6 +174,7 @@ no_echo_mode_enable :: proc() -> bool {
 	no_echo_termios.c_lflag -= {.ECHO}
 	no_echo_active = true
 	raw_mode_active = true
+	terminal_raw_enter(raw_input_fd, saved_termios)
 	for sig, i in RAW_RESTORE_SIGNALS {
 		prev_signal_handlers[i] = libc.signal(sig, terminal_restore_signal_handler)
 	}
@@ -544,47 +548,6 @@ picker_decode_input :: proc(buf: []byte, filter: ^[dynamic]u8) -> (ev: PickerInp
 // Completions Helpers
 // ============================================================================
 
-// extract_completion_items reads the completions directory and returns a
-// list of completion names (without the leading underscore).
-extract_completion_items :: proc() -> []string {
-	completions_dir := fmt.aprintf("%s/completions", wayu.data)
-	defer delete(completions_dir)
-
-	if !os.exists(completions_dir) {
-		return {}
-	}
-
-	dir_handle, err := os.open(completions_dir)
-	if err != nil {
-		return {}
-	}
-	defer os.close(dir_handle)
-
-	file_infos, read_err := os.read_dir(dir_handle, -1, context.allocator)
-	if read_err != nil {
-		return {}
-	}
-	defer os.file_info_slice_delete(file_infos, context.allocator)
-
-	items := make([dynamic]string)
-	defer delete(items)
-
-	for info in file_infos {
-		if strings.has_prefix(info.name, "_") && info.type != .Directory {
-			if strings.contains(info.name, ".backup.") {
-				continue
-			}
-			name := info.name[1:]
-			append(&items, name)
-		}
-	}
-
-	result := make([]string, len(items))
-	for item, i in items {
-		result[i] = strings.clone(item)
-	}
-	return result
-}
 // ============================================================================
 // Scoring and Matching (Pure Odin, no FFI required for basic fuzzy)
 // ============================================================================

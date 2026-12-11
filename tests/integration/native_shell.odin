@@ -4,8 +4,36 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 import "core:time"
+
+@(test)
+native_language_posix :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cases := [?][2]string {
+		{`f() { echo "${1:-def}"; }; f`, "def\n"},
+		{`f() { echo "${1}"; }; f one`, "one\n"},
+		{`E=; f() { echo "n=$#"; }; f $E`, "n=0\n"},
+		{`E=; for x in $E; do echo "[$x]"; done`, ""},
+		{`if false; then :; else echo "st=$?"; fi`, "st=1\n"},
+		{`:; echo ok`, "ok\n"},
+		{`f() { echo "${2:-none}" "${#}"; }; f a`, "none 1\n"},
+		{`f() { echo "${@}"; }; f a b`, "a b\n"},
+		{`f() { echo "${10}"; }; f 1 2 3 4 5 6 7 8 9 ten`, "ten\n"},
+		{`E=; printf '[%s]' "$E"`, "[]"},
+		{`if true; then echo y; else echo n; fi; echo "st=$?"`, "y\nst=0\n"},
+		{`if false; then echo y; fi; echo "st=$?"`, "st=0\n"},
+		{`while :; do break; done; echo out`, "out\n"},
+		{`printf 'echo sourced\n' > "$HOME/s.wy"; . "$HOME/s.wy"`, "sourced\n"},
+	}
+	for c in cases {
+		out := checked_cli(t, cli, "-c", c[0])
+		testing.expect_value(t, out, c[1])
+	}
+}
 
 @(test)
 native_shell :: proc(t: ^testing.T) {
@@ -227,6 +255,86 @@ native_jump_without_zoxide :: proc(t: ^testing.T) {
 		out,
 		read_fixture(t, path),
 	)
+}
+
+// Holds <data>/<name> with a blocking lockf from the test process, like
+// another wayu process would. Close the returned file to release it.
+hold_data_lock :: proc(t: ^testing.T, cli: CLI, name: string) -> ^os.File {
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	testing.expect_value(t, os.make_directory_all(data), nil)
+	f, err := os.open(
+		fmt.tprintf("%s/%s", data, name),
+		{.Read, .Write, .Create},
+		os.perm_number(0o600),
+	)
+	if err != nil {
+		testing.fail_now(t, fmt.tprintf("open %s: %v", name, err))
+	}
+
+	if posix.lockf(posix.FD(os.fd(f)), .LOCK, 0) != .OK {
+		os.close(f)
+		testing.fail_now(t, fmt.tprintf("lock %s", name))
+	}
+
+	return f
+}
+
+@(test)
+native_cd_ignores_config_lock :: proc(t: ^testing.T) {
+	// A held config lock (plugin update, build) never delays a cd, and the
+	// visit is still recorded.
+	{
+		cli := new_cli(t)
+		defer os.remove_all(cli.home)
+
+		testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/a", cli.home)), nil)
+		lock := hold_data_lock(t, cli, ".wayu.lock")
+		start := time.tick_now()
+		out := checked_cli(t, cli, "-c", `cd "$HOME/a"; echo done`)
+		elapsed := time.tick_since(start)
+		_ = posix.lockf(posix.FD(os.fd(lock)), .ULOCK, 0)
+		os.close(lock)
+
+		testing.expect_value(t, out, "done\n")
+		testing.expectf(t, elapsed < 2 * time.Second, "cd took %v", elapsed)
+		path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
+		testing.expect(t, strings.contains(read_fixture(t, path), "/a\""))
+	}
+
+	// Fresh HOME without a data dir: the first cd creates it and records the visit.
+	{
+		cli := new_cli(t)
+		defer os.remove_all(cli.home)
+
+		testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/a", cli.home)), nil)
+		testing.expect(t, !os.exists(fmt.tprintf("%s/.local/share/wayu", cli.home)))
+		out := checked_cli(t, cli, "-c", `cd "$HOME/a"; echo done`)
+		testing.expect_value(t, out, "done\n")
+		path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
+		testing.expect(t, os.exists(path))
+		testing.expect(t, strings.contains(read_fixture(t, path), "/a\""))
+	}
+
+	// Another process updating directories.json: the visit is skipped, not waited for.
+	{
+		cli := new_cli(t)
+		defer os.remove_all(cli.home)
+
+		testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/a", cli.home)), nil)
+		path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
+		lock := hold_data_lock(t, cli, ".directories.lock")
+		before := `{"/elsewhere":{"count":1,"last_visit":1}}`
+		write_fixture(t, path, before)
+		start := time.tick_now()
+		out := checked_cli(t, cli, "-c", `cd "$HOME/a"; echo done`)
+		elapsed := time.tick_since(start)
+		_ = posix.lockf(posix.FD(os.fd(lock)), .ULOCK, 0)
+		os.close(lock)
+
+		testing.expect_value(t, out, "done\n")
+		testing.expectf(t, elapsed < 2 * time.Second, "cd took %v", elapsed)
+		testing.expect_value(t, read_fixture(t, path), before)
+	}
 }
 
 @(test)

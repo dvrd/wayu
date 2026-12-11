@@ -117,10 +117,12 @@ warp_change :: proc(path, dir: string, key: rune, seen: Native_Dir_Visit) -> str
 	if wayu.dry_run {
 		return "Dry run: history unchanged"
 	}
-	if !config_lock_acquire() {
+	lock := native_directories_lock(1000)
+	if lock == nil {
 		return "Could not lock directory history"
 	}
-	defer config_lock_release()
+	defer native_directories_unlock(lock)
+
 	current, ok := native_directory_visits(path)
 	if !ok {
 		return "Could not read directory history"

@@ -551,14 +551,8 @@ expand_env_vars :: proc(path: string, require_resolved: bool = false) -> string 
 
 WAYU_TOML :: "wayu.toml"
 
-// Free the strings of `paths` and the array.
-free_store_paths :: proc(paths: ^[dynamic]StorePath) {
-	for p in paths {delete(p.key); delete(p.dir)}
-	delete(paths^)
-}
-
 // The store's PATH entries (key, dir), in order (= PATH priority). Exits
-// EXIT_CONFIG when entries.json is malformed. Free with free_store_paths.
+// EXIT_CONFIG when entries.json is malformed. Free the strings of each entry and the array.
 path_entries_read :: proc() -> [dynamic]StorePath {
 	store := entries_load()
 	paths := store.paths
@@ -578,20 +572,6 @@ path_dirs_read :: proc() -> [dynamic]string {
 	out := make([dynamic]string, 0, len(entries))
 	for e in entries {append(&out, e.dir)}
 	return out
-}
-
-// PATH entries as ConfigEntry values (name = dir). Free with cleanup_entries.
-read_path_config_entries :: proc() -> []ConfigEntry {
-	dirs := path_dirs_read()
-	defer delete(dirs)
-	entries := make([]ConfigEntry, len(dirs))
-	for d, i in dirs {
-		entries[i] = ConfigEntry {
-			type = .PATH,
-			name = d,
-		}
-	} // ownership moves
-	return entries
 }
 
 // Get a PATH entry (exact, or resolved-equal: `$HOME/bin` == `~/bin`).

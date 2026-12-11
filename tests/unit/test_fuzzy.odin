@@ -78,40 +78,6 @@ test_fuzzy_score_prefix_bonus :: proc(t: ^testing.T) {
 // Extraction / config entry tests
 // ============================================================================
 
-@(test)
-test_extract_alias_items :: proc(t: ^testing.T) {
-	entries := wayu.read_config_entries(&wayu.ALIAS_SPEC)
-	defer {
-		for &entry in entries do wayu.cleanup_entry(&entry)
-		delete(entries)
-	}
-	testing.expect(t, len(entries) >= 0, "Should return valid array")
-	for entry in entries {
-		testing.expect_value(t, entry.type, wayu.ConfigEntryType.ALIAS)
-	}
-}
-
-@(test)
-test_extract_constant_items :: proc(t: ^testing.T) {
-	entries := wayu.read_config_entries(&wayu.CONSTANTS_SPEC)
-	defer {
-		for &entry in entries do wayu.cleanup_entry(&entry)
-		delete(entries)
-	}
-	testing.expect(t, len(entries) >= 0, "Should return valid array")
-	for entry in entries {
-		testing.expect_value(t, entry.type, wayu.ConfigEntryType.CONSTANT)
-	}
-}
-
-@(test)
-test_extract_completion_items :: proc(t: ^testing.T) {
-	items := wayu.extract_completion_items()
-	defer for item in items do delete(item)
-	defer delete(items)
-	testing.expect(t, len(items) >= 0, "Should return valid array")
-}
-
 // UTF-8: query runes used to be compared against text BYTES, so any
 // non-ASCII character never matched.
 @(test)

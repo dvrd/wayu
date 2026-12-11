@@ -36,7 +36,11 @@ new_cli :: proc(t: ^testing.T) -> CLI {
 		     "XDG_DATA_HOME",
 		     "XDG_CACHE_HOME",
 		     "XDG_STATE_HOME",
-		     "ZDOTDIR":
+		     "ZDOTDIR",
+		     "HISTFILE",
+		     "ATUIN_SESSION",
+		     "HISTSIZE",
+		     "SAVEHIST":
 			continue
 		}
 		append(&env, entry)

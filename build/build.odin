@@ -439,6 +439,25 @@ run_unit_tests :: proc(names := "") -> bool {
 	}
 	real_home, had_home := os.lookup_env("HOME", context.temp_allocator)
 	os.set_env("HOME", test_home)
+	// Drop the caller's directory and shell-history overrides: a test must not
+	// read the developer's real dirs, history or Atuin database.
+	isolated_env := [?]string {
+		"WAYU_CONFIG_DIR",
+		"WAYU_DATA_DIR",
+		"XDG_CONFIG_HOME",
+		"XDG_DATA_HOME",
+		"XDG_CACHE_HOME",
+		"XDG_STATE_HOME",
+		"ZDOTDIR",
+		"HISTFILE",
+		"ATUIN_SESSION",
+	}
+	saved_env: [len(isolated_env)]string
+	had_env: [len(isolated_env)]bool
+	for key, i in isolated_env {
+		saved_env[i], had_env[i] = os.lookup_env(key, context.temp_allocator)
+		os.unset_env(key)
+	}
 	// Tests put scratch files under this per-run root (tests/unit/test_tmp.odin),
 	// removed with the sandbox: concurrent runs never share a /tmp path.
 	os.set_env("WAYU_TEST_TMPDIR", fmt.tprintf("%s/tmp", test_home))
@@ -449,6 +468,11 @@ run_unit_tests :: proc(names := "") -> bool {
 			os.unset_env("HOME")
 		}
 		os.unset_env("WAYU_TEST_TMPDIR")
+		for key, i in isolated_env {
+			if had_env[i] {
+				os.set_env(key, saved_env[i])
+			}
+		}
 		remove_private_tmp_dir(test_home)
 	}
 	// The test runner reports progress, per-test logs, leaks and the names of
@@ -577,7 +601,7 @@ git_output :: proc(args: ..string) -> (out: string, ok: bool) {
 
 do_check :: proc() {
 	bld.log_info("Checking code...")
-	ok := bld.check({package_path = SRC_DIR})
+	ok := bld.check({package_path = SRC_DIR, vet = {.Unused_Procedures}, vet_packages = {"wayu"}})
 	if !ok {
 		bld.log_error("Check failed")
 		os.exit(1)
@@ -1288,7 +1312,7 @@ do_help :: proc() {
 	fmt.println("  check     Type-check only")
 	fmt.println("  clean     Remove build artifacts")
 	fmt.println(
-		"  install   Build + install to $PREFIX/bin (default ~/.local/bin) + init for bash/zsh/fish [--force]",
+		"  install   Build + install to $PREFIX/bin (default /usr/local/bin) + init for bash/zsh/fish [--force]",
 	)
 	fmt.println("  dev       Debug build + run (extra args passed through)")
 	fmt.println("  release   Run tests, commit + tag, push to main (bump.yml publishes after CI)")

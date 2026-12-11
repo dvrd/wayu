@@ -62,6 +62,7 @@ Native_Session :: struct {
 	prompt_cache:                                              Native_Prompt_Cache,
 	highlight:                                                 ^Native_Highlight_Styles,
 	suggest:                                                   Native_Suggest_Config,
+	atuin_cache:                                               Native_Atuin_Cache,
 	minimal_prompt:                                            bool,
 	status:                                                    int,
 	exiting:                                                   bool,
@@ -328,7 +329,19 @@ native_expand :: proc(
 			}
 			end := start
 			for end < len(w.text) && w.active[end] && is_env_var_char(w.text[end]) {end += 1}
-			if braced && !is_shell_var_name(w.text[start:end]) {
+			if braced &&
+			   end == start &&
+			   start + 1 < len(w.text) &&
+			   w.active[start] &&
+			   (w.text[start] == '#' || w.text[start] == '@') {
+				end = start + 1
+			}
+			name := w.text[start:end]
+			positional := braced && native_is_parameter_name(name)
+			if braced && !positional && !is_shell_var_name(name) {
+				return "", false
+			}
+			if positional && s == nil {
 				return "", false
 			}
 			if braced && strings.has_prefix(w.text[end:], ":-") {
@@ -336,7 +349,7 @@ native_expand :: proc(
 				if close < 0 {
 					return "", false
 				}
-				value := native_value(s, w.text[start:end])
+				value := native_braced_value(s, name, positional)
 				if value == "" {
 					fallback, ok := native_default_word(w.text[end + 2:close - 1], last, s)
 					if !ok {
@@ -355,7 +368,7 @@ native_expand :: proc(
 				strings.write_byte(&b, ch)
 				continue
 			}
-			native_expand_literal(&b, native_value(s, w.text[start:end]), pattern)
+			native_expand_literal(&b, native_braced_value(s, name, positional), pattern)
 			i = end - 1
 			if braced {
 				i += 1
@@ -374,6 +387,49 @@ native_expand :: proc(
 		}
 	}
 	return strings.to_string(b), true
+}
+
+// `${1}`, `${10}`, `${0}`, `${#}` and `${@}`: all digits, or exactly `#` / `@`.
+native_is_parameter_name :: proc(name: string) -> bool {
+	if name == "#" || name == "@" {
+		return true
+	}
+	if name == "" {
+		return false
+	}
+	for c in transmute([]u8)name {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Value of a braced parameter: a positional/special parameter (s is non-nil)
+// or a variable name.
+native_braced_value :: proc(s: ^Native_Session, name: string, positional: bool) -> string {
+	if !positional {
+		return native_value(s, name)
+	}
+	switch name {
+	case "#":
+		return fmt.tprintf("%d", len(s.positional))
+	case "@":
+		return strings.join(s.positional, " ", context.temp_allocator)
+	}
+	n, ok := strconv.parse_int(name)
+	if !ok {
+		return ""
+	}
+	if n == 0 {
+		return s.shell_name
+	}
+	if n <= len(s.positional) {
+		return s.positional[n - 1]
+	}
+
+	return ""
 }
 
 native_expand_literal :: proc(b: ^strings.Builder, v: string, pattern: bool) {
@@ -419,6 +475,10 @@ native_arguments :: proc(w: ShellWord, s: ^Native_Session, args: ^[dynamic]strin
 		return false
 	}
 	if !splits.unquoted_capture {
+		if value == "" && !w.quoted {
+			return true
+		}
+
 		return native_glob_field(value, glob, args)
 	}
 	begin := 0
@@ -479,6 +539,8 @@ NATIVE_BUILTINS :: [?]string {
 	"fg",
 	"bg",
 	"source",
+	":",
+	".",
 	"reload",
 	"type",
 	"where",
@@ -604,9 +666,11 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		}
 		s.returning = true
 		return code
-	case "source":
+	case ":":
+		return 0
+	case "source", ".":
 		if len(args) != 2 {
-			fmt.eprintln("usage: source FILE")
+			fmt.eprintfln("usage: %s FILE", args[0])
 			return EXIT_USAGE
 		}
 		return native_source(s, args[1])
@@ -1239,7 +1303,7 @@ run_native_shell :: proc(
 				// Recorded once it has run, so the record carries its outcome.
 				_ = native_history_sync(
 					&history,
-					line,
+					"" if native_history_is_sensitive(line) else line,
 					{
 						time = time.to_unix_seconds(started),
 						duration_ms = i64(time.duration_milliseconds(time.since(started))),
@@ -1286,6 +1350,7 @@ run_native_shell :: proc(
 			break
 		}
 	}
+	native_atuin_cache_destroy(&s.atuin_cache)
 	native_run_deferred(&s, 0)
 	wayu_exit(s.status)
 }

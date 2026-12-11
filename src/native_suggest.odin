@@ -78,6 +78,9 @@ Native_Suggest_Sources :: struct {
 	atuin, commands: Native_Suggest_Query,
 }
 
+NATIVE_SUGGEST_ATUIN_TIMEOUT_MS :: 250
+NATIVE_SUGGEST_ATUIN_MAX_BYTES :: 1 << 20
+
 native_atuin_matches :: proc(q: ^Native_Suggest_Query, prefix: string) -> []string {
 	if q.loaded && strings.has_prefix(prefix, q.prefix) {
 		return q.results
@@ -92,29 +95,47 @@ native_atuin_matches :: proc(q: ^Native_Suggest_Query, prefix: string) -> []stri
 	}
 
 	marker := fmt.tprintf("\x1ewayu-%x~", rand.uint64())
-	output := capture_command(
-		{
-			"atuin",
-			"search",
-			"--filter-mode",
-			"global",
-			"--search-mode",
-			"prefix",
-			"--format",
-			strings.concatenate({marker, "{command}", marker}, context.temp_allocator),
-			"--",
-			prefix,
-		},
-	)
-	defer delete(output)
+	args := []string {
+		"atuin",
+		"search",
+		"--filter-mode",
+		"global",
+		"--search-mode",
+		"prefix",
+		"--format",
+		strings.concatenate({marker, "{command}", marker}, context.temp_allocator),
+		"--",
+		prefix,
+	}
 
+	// A stalled Atuin must not hold typing: past the deadline there is no
+	// Atuin suggestion for this prefix.
+	r := run_command_timeout(
+		args,
+		NATIVE_SUGGEST_ATUIN_TIMEOUT_MS,
+		max_capture = NATIVE_SUGGEST_ATUIN_MAX_BYTES,
+	)
+	defer command_result_destroy(&r)
+
+	if !r.ok {
+		return nil
+	}
+
+	// Every record ends in marker + newline, which split consumes; the capture
+	// trimmed the final newline, so put it back. The last element is then the
+	// empty tail, or a record the capture cap cut short: dropped.
 	results := make([dynamic]string, context.temp_allocator)
-	for record in strings.split(output, fmt.tprintf("%s\n", marker), context.temp_allocator) {
+	records := strings.split(
+		strings.concatenate({r.stdout, "\n"}, context.temp_allocator),
+		fmt.tprintf("%s\n", marker),
+		context.temp_allocator,
+	)
+	for record in records[:len(records) - 1] {
 		if !strings.has_prefix(record, marker) {
 			continue
 		}
 
-		cmd := strings.trim_suffix(record[len(marker):], marker)
+		cmd := record[len(marker):]
 		if cmd != "" && cmd[0] != ' ' && strings.has_prefix(cmd, prefix) {
 			append(&results, strings.clone(cmd, context.temp_allocator))
 		}
@@ -189,7 +210,7 @@ native_suggestions :: proc(
 		return true
 	}
 
-	for commands in ([2][]string{h.commands[:], h.shell_commands}) {
+	for commands in ([2][]string{native_history_window(h), h.shell_commands}) {
 		for i := len(commands) - 1; i >= 0; i -= 1 {
 			if add(e, &seen, commands[i]) && !all {
 				return

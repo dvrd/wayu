@@ -329,7 +329,7 @@ secret_service_load_argv :: proc(account := "") -> []string {
 
 // Where wayu 6.0 kept the key: one item shared by every data dir (keychain
 // account "wayu", Secret Service "service wayu account master"). Read only
-// to move the key to the per-data-dir item (secrets_key_load).
+// to move the key to the per-data-dir item (secrets_key_load_item).
 KEYCHAIN_LEGACY_ACCOUNT :: "wayu"
 SECRET_SERVICE_LEGACY_ACCOUNT :: "master"
 

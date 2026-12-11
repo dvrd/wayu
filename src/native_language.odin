@@ -357,7 +357,9 @@ native_run_node :: proc(s: ^Native_Session, n: Native_Node, tested: bool) {
 		if s.status == 0 {
 			native_run_list(s, n.body, tested)
 		} else {
-			s.status = 0
+			if len(n.otherwise) == 0 {
+				s.status = 0
+			}
 			native_run_list(s, n.otherwise, tested)
 		}
 	case .While, .Until:

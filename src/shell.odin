@@ -1,5 +1,4 @@
 package wayu
-import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
@@ -234,11 +233,10 @@ get_cli_terminal_width :: proc() -> int {
 	}
 
 	// Method 2: ioctl TIOCGWINSZ (direct syscall, no subprocess)
-	ws: winsize
 	// Try stdout (fd 1), then stderr (fd 2), then stdin (fd 0)
-	for fd in ([3]c.int{1, 2, 0}) {
-		if ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 {
-			return int(ws.ws_col)
+	for fd in ([3]posix.FD{1, 2, 0}) {
+		if cols, _, ok := terminal_size(fd); ok && cols > 0 {
+			return cols
 		}
 	}
 
@@ -631,37 +629,6 @@ command_exists :: proc(cmd: string) -> bool {
 // ============================================================================
 // Fish Config File Operations
 // ============================================================================
-
-when ODIN_OS == .Darwin {
-	foreign import libsys "system:c"
-	foreign libsys {
-		proc_name :: proc(pid: c.int, buffer: rawptr, buffersize: u32) -> c.int ---
-	}
-}
-
-// Executable name of the parent process (temp-allocated), or "".
-parent_process_name :: proc() -> string {
-	ppid := posix.getppid()
-	when ODIN_OS == .Darwin {
-		buf := make([]u8, 256, context.temp_allocator)
-		n := proc_name(c.int(ppid), raw_data(buf), u32(len(buf)))
-		if n <= 0 {
-			return ""
-		}
-		return string(buf[:n])
-	} else when ODIN_OS == .Linux {
-		data, err := os.read_entire_file(
-			fmt.tprintf("/proc/%d/comm", ppid),
-			context.temp_allocator,
-		)
-		if err != nil {
-			return ""
-		}
-		return strings.trim_space(string(data))
-	} else {
-		return ""
-	}
-}
 
 // Set by `--shell`: an explicit choice that auto-detection must not override.
 shell_flag_given := false

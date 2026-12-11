@@ -1,5 +1,6 @@
 package test_wayu
 
+import wayu "../../src"
 import "base:runtime"
 import "core:fmt"
 import "core:os"
@@ -33,3 +34,20 @@ test_tmp :: proc(name: string) -> string {
 
 @(private = "file")
 test_tmp_root: string
+
+Saved_Dirs :: struct {
+	config, data: string,
+}
+
+// Point wayu's config and data dirs at scratch dirs; restore with dirs_restore.
+dirs_use :: proc(config, data: string) -> Saved_Dirs {
+	saved := Saved_Dirs{wayu.wayu.config, wayu.wayu.data}
+	wayu.wayu.config = config
+	wayu.wayu.data = data
+	return saved
+}
+
+dirs_restore :: proc(saved: Saved_Dirs) {
+	wayu.wayu.config = saved.config
+	wayu.wayu.data = saved.data
+}

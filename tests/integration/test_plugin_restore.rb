@@ -46,6 +46,7 @@ class PluginRestoreTest
       test_existing_checkout
       test_runtime_publication_failure
       test_loader_publication_failure
+      test_restore_skips_unset_shells
       test_destination_collision
       test_invalid_metadata
       test_unpinned_branch
@@ -83,9 +84,10 @@ class PluginRestoreTest
     out
   end
 
-  def fixture(name, snapshot = @snapshot)
+  def fixture(name, snapshot = @snapshot, extra_shells: [])
     home = "#{@root}/#{name}"
     command(home, 'init')
+    extra_shells.each { |shell| command(home, '--shell', shell, 'init') }
     File.write(data(home) + '/plugins.json', JSON.pretty_generate(snapshot))
     home
   end
@@ -206,7 +208,7 @@ class PluginRestoreTest
   # A loader that cannot be written is named with its shell. The other shells'
   # loaders and the runtime are still written, and build publishes the rest.
   def test_loader_publication_failure
-    home = fixture('loader')
+    home = fixture('loader', extra_shells: %w[bash fish])
     loader = data(home) + '/plugins.zsh'
     FileUtils.rm_f(loader)
     Dir.mkdir(loader)
@@ -223,6 +225,15 @@ class PluginRestoreTest
     command(home, 'build')
     loaded, st = Open3.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
     check('build publishes the loader that was blocked', st.success? && loaded.include?('old'), loaded)
+  end
+
+  # Only set-up shells get a loader: a zsh-only machine gets no plugins.fish.
+  def test_restore_skips_unset_shells
+    home = fixture('unset-shells')
+    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    check('restore writes the set-up shell loader and skips the others',
+          st.success? && File.file?(data(home) + '/plugins.zsh') &&
+          !File.exist?(data(home) + '/plugins.fish') && !File.exist?(data(home) + '/plugins.bash'), out)
   end
 
   def test_backup_failure_rolls_back
