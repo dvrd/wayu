@@ -6,6 +6,20 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+The native shell language now matches POSIX shells in five places:
+
+- `${1}`, `${10}`, `${0}`, `${#}` and `${@}` (and `${1:-default}`) expand in
+  functions and scripts. They used to fail with `invalid word expansion`.
+- An unquoted expansion that is empty (`f $EMPTY`, `for x in $EMPTY`) now
+  produces no argument. It used to produce one empty argument. A quoted
+  `"$EMPTY"` still produces one.
+- `$?` inside an `else` or `elif` branch is the failed condition's status
+  instead of 0. An `if` without a branch to run still leaves status 0.
+- `:` is a builtin that does nothing and succeeds; it used to exit 127.
+- `.` is a builtin that does the same as `source`.
+
 ## 13.0.0
 
 - Ctrl+R in the native shell opens a history picker below the prompt instead

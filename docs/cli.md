@@ -836,8 +836,9 @@ Managed functions in Bash, zsh, or Fish run in the corresponding interpreter
 as child processes. Directory and environment changes inside a managed
 function are local to that process. Shell-specific editor plugins and rc files
 belong to their respective interpreters. Use native functions to change the current session, for example
-`mkcd() { mkdir -p "$1" && cd "$1"; }`. Functions accept positional parameters,
-`"$@"`, `$#`, and `return [status]`. Use `if/elif/else/fi`, `for name in ...; do ...; done`,
+`mkcd() { mkdir -p "$1" && cd "$1"; }`. Functions accept positional parameters
+(`$1`, `${1}`, `${1:-default}`), `"$@"`, `$#`, `${#}`, `${@}`, and `return [status]`.
+`:` does nothing and succeeds, and `.` is the same as `source`. Use `if/elif/else/fi`, `for name in ...; do ...; done`,
 `while`, and `until` at the prompt, in a sourced file, or with `-c`. Use `break` to leave the nearest loop and `continue` to skip to its next iteration.
 
 A standalone assignment such as `editor=vim` sets a shell variable. Use

@@ -8,6 +8,33 @@ import "core:testing"
 import "core:time"
 
 @(test)
+native_language_posix :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cases := [?][2]string {
+		{`f() { echo "${1:-def}"; }; f`, "def\n"},
+		{`f() { echo "${1}"; }; f one`, "one\n"},
+		{`E=; f() { echo "n=$#"; }; f $E`, "n=0\n"},
+		{`E=; for x in $E; do echo "[$x]"; done`, ""},
+		{`if false; then :; else echo "st=$?"; fi`, "st=1\n"},
+		{`:; echo ok`, "ok\n"},
+		{`f() { echo "${2:-none}" "${#}"; }; f a`, "none 1\n"},
+		{`f() { echo "${@}"; }; f a b`, "a b\n"},
+		{`f() { echo "${10}"; }; f 1 2 3 4 5 6 7 8 9 ten`, "ten\n"},
+		{`E=; printf '[%s]' "$E"`, "[]"},
+		{`if true; then echo y; else echo n; fi; echo "st=$?"`, "y\nst=0\n"},
+		{`if false; then echo y; fi; echo "st=$?"`, "st=0\n"},
+		{`while :; do break; done; echo out`, "out\n"},
+		{`printf 'echo sourced\n' > "$HOME/s.wy"; . "$HOME/s.wy"`, "sourced\n"},
+	}
+	for c in cases {
+		out := checked_cli(t, cli, "-c", c[0])
+		testing.expect_value(t, out, c[1])
+	}
+}
+
+@(test)
 native_shell :: proc(t: ^testing.T) {
 	cli := new_cli(t)
 	defer os.remove_all(cli.home)
