@@ -14,6 +14,11 @@ releases, so they are listed here too.
   CRLF in a paste now become line breaks, so each pasted line runs on its own.
   A paste is also capped at 1 MiB and ends when no byte arrives for 500 ms,
   so a lost end marker no longer turns later keystrokes into paste.
+- `cd` no longer waits for the config lock to record a directory visit for
+  `z` / `warp`. It used to hang in every open shell while another wayu
+  command held that lock (`plugin update`, `build`). A visit is now skipped,
+  not waited for, when another wayu process is updating
+  `directories.json`.
 
 ## 13.0.0
 
