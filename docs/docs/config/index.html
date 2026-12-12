@@ -457,14 +457,14 @@ top-level <code class="nw">shell = &quot;...&quot;</code> string is not read (<c
 <tr>
 <td><code class="nw">history_bytes</code></td>
 <td>nonnegative integer</td>
-<td><code class="nw">0</code></td>
-<td>Maximum retained command-text bytes in each of the native and launching-shell suggestion histories. Native records stay on disk and remain available through Up/Down and Ctrl+R.</td>
+<td><code class="nw">4194304</code> (4 MiB)</td>
+<td>Maximum retained command-text bytes in each of the native and launching-shell suggestion histories. Native records stay on disk and remain available through Up/Down and Ctrl+R, which searches the newest 32 MiB of <code class="nw">history.jsonl</code>.</td>
 </tr>
 <tr>
 <td><code class="nw">history_entries</code></td>
 <td>nonnegative integer</td>
-<td><code class="nw">0</code></td>
-<td>Maximum retained records in each history source. When both history limits are set, both apply.</td>
+<td><code class="nw">10000</code></td>
+<td>Maximum retained records in each history source. Both history limits apply.</td>
 </tr>
 <tr>
 <td><code class="nw">compinit_guard</code></td>

@@ -1627,9 +1627,9 @@ secrets_store_verify_written :: proc(
 	ok: bool,
 	why: string,
 ) {
-	data, rerr := os.read_entire_file_from_path(secrets_store_path(), context.allocator)
+	data, rerr := read_entire_file_capped(secrets_store_path(), context.allocator)
 	if rerr != nil {
-		return false, fmt.tprintf("cannot read it back: %v", rerr)
+		return false, fmt.tprintf("cannot read it back: %s", read_error_text(rerr))
 	}
 	s, perr := secrets_store_parse(string(data))
 	delete(data)
@@ -2752,7 +2752,7 @@ check_secrets_files :: proc(
 // returned as is. err (temp-allocated) refuses the restore. The result is
 // heap-allocated when `rewrapped`.
 secrets_restore_merge :: proc(copy: []byte) -> (text: []byte, rewrapped: bool, err: string) {
-	data, rerr := os.read_entire_file_from_path(secrets_store_path(), context.allocator)
+	data, rerr := read_entire_file_capped(secrets_store_path(), context.allocator)
 	if rerr != nil {
 		return copy, false, ""
 	}

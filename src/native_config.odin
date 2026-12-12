@@ -10,7 +10,16 @@ import "core:sys/posix"
 
 NATIVE_LIMIT_KEYS :: []string{"capture_bytes", "undo_bytes", "history_bytes", "history_entries"}
 
+// Default history window per source (native, and the launching shell's):
+// 10,000 commands or 4 MiB, whichever is reached first. Older commands stay
+// on disk for Up/Down and Ctrl+R. [settings] history_entries/history_bytes
+// override them; 0 means no limit.
+NATIVE_HISTORY_ENTRIES_DEFAULT :: 10_000
+NATIVE_HISTORY_BYTES_DEFAULT :: 4 * 1024 * 1024
+
 native_resource_limits :: proc(s: ^Native_Session) {
+	s.history_entries = NATIVE_HISTORY_ENTRIES_DEFAULT
+	s.history_bytes = NATIVE_HISTORY_BYTES_DEFAULT
 	content, ok := get_cached_toml_content()
 	if !ok {
 		return
@@ -77,7 +86,7 @@ native_system_path :: proc(etc, inherited: string, allocator := context.temp_all
 	context.temp_allocator = allocator
 	dirs := make([dynamic]string, context.temp_allocator)
 	add_lines :: proc(dirs: ^[dynamic]string, file: string) {
-		data, err := os.read_entire_file(file, context.temp_allocator)
+		data, err := read_entire_file_capped(file, context.temp_allocator)
 		if err != nil {
 			return
 		}
@@ -423,6 +432,15 @@ native_load_alias :: proc(s: ^Native_Session, name, command: string) {
 	s.aliases[strings.clone(name)] = parts
 }
 
+// Limits on what one line's aliases expand to. An alias whose definition
+// runs another alias twice doubles with each level: 18 such entries once made
+// one command take 962 MB. Each alias may still expand once per command head.
+NATIVE_ALIAS_DEPTH_MAX :: 64
+NATIVE_ALIAS_TOKENS_MAX :: 65536
+
+// Expand aliases at command heads into output. False when the expansion would
+// nest deeper than NATIVE_ALIAS_DEPTH_MAX or produce more than
+// NATIVE_ALIAS_TOKENS_MAX tokens; output is then incomplete and must not run.
 native_alias_tokens :: proc(
 	s: ^Native_Session,
 	tokens: []ShellToken,
@@ -430,7 +448,7 @@ native_alias_tokens :: proc(
 	active: ^map[string]bool,
 	at_head: ^bool,
 	target: ^bool,
-) {
+) -> bool {
 	for t in tokens {
 		if t.kind == .Op {
 			_, _, redirect := native_redirection(t.op)
@@ -451,9 +469,14 @@ native_alias_tokens :: proc(
 				}
 			}
 			if found && literal && !active^[name] {
+				if len(active^) >= NATIVE_ALIAS_DEPTH_MAX {
+					return false
+				}
 				active^[name] = true
 				start := len(output^)
-				native_alias_tokens(s, alias[0].tokens[:], output, active, at_head, target)
+				if !native_alias_tokens(s, alias[0].tokens[:], output, active, at_head, target) {
+					return false
+				}
 				for &expanded in output^[start:] {
 					expanded.line = t.line
 				}
@@ -463,8 +486,12 @@ native_alias_tokens :: proc(
 			}
 			at_head^ = native_assignment(t.word)
 		}
+		if len(output^) >= NATIVE_ALIAS_TOKENS_MAX {
+			return false
+		}
 		append(output, t)
 	}
+	return true
 }
 
 Native_Function :: struct {
@@ -539,9 +566,9 @@ native_source :: proc(s: ^Native_Session, path: string) -> int {
 		fmt.eprintln("source: nesting exceeds 32 files")
 		return 1
 	}
-	data, err := os.read_entire_file_from_path(path, context.temp_allocator)
+	data, err := read_entire_file_capped(path, context.temp_allocator)
 	if err != nil {
-		fmt.eprintfln("source: cannot read %s: %s", path, os.error_string(err))
+		fmt.eprintfln("source: cannot read %s: %s", path, read_error_text(err))
 		return 1
 	}
 	s.source_depth += 1

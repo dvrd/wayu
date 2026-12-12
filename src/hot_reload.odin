@@ -609,7 +609,7 @@ read_watcher_pid :: proc() -> int {
 		return 0
 	}
 
-	content, read_err := os.read_entire_file(pid_file, context.temp_allocator)
+	content, read_err := read_entire_file_capped(pid_file, context.temp_allocator)
 	if read_err != nil {
 		return 0
 	}

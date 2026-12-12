@@ -1,7 +1,9 @@
 package wayu
 
+import "base:runtime"
 import "core:fmt"
 import "core:math/rand"
+import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -68,10 +70,42 @@ native_suggest_configure :: proc(cfg: ^Native_Suggest_Config, content: string) {
 
 // Each query contains every result for its prefix, so subsequent extensions
 // can filter the same list without starting another process or scanning PATH.
+// One suggestion source's answer for a prefix. Its memory is an arena reset
+// on every new query: kept in the prompt's temporary memory, each change of
+// prefix (a backspace) added up to 3 MiB of Atuin output until Enter.
 Native_Suggest_Query :: struct {
 	loaded:  bool,
 	prefix:  string,
 	results: []string,
+	arena:   virtual.Arena,
+	ready:   bool,
+	stop:    Fail_Stop,
+}
+
+// Start a new query for prefix: release the previous answer and return the
+// allocator its results go to.
+@(private = "file")
+native_suggest_query_reset :: proc(q: ^Native_Suggest_Query, prefix: string) -> runtime.Allocator {
+	if !q.ready {
+		if virtual.arena_init_growing(&q.arena) != nil {
+			fail_stop_out_of_memory()
+		}
+		q.ready = true
+	} else {
+		virtual.arena_free_all(&q.arena)
+	}
+	allocator := fail_stop_arena(&q.stop, &q.arena)
+	q.loaded = true
+	q.prefix = strings.clone(prefix, allocator)
+	q.results = nil
+	return allocator
+}
+
+native_suggest_query_destroy :: proc(q: ^Native_Suggest_Query) {
+	if q.ready {
+		virtual.arena_destroy(&q.arena)
+		q.ready = false
+	}
 }
 
 Native_Suggest_Sources :: struct {
@@ -86,10 +120,7 @@ native_atuin_matches :: proc(q: ^Native_Suggest_Query, prefix: string) -> []stri
 		return q.results
 	}
 
-	q^ = {
-		loaded = true,
-		prefix = strings.clone(prefix, context.temp_allocator),
-	}
+	context.temp_allocator = native_suggest_query_reset(q, prefix)
 	if script_find_on_path("atuin") == "" {
 		return nil
 	}
@@ -164,6 +195,7 @@ native_command_matches :: proc(
 		return q.results
 	}
 
+	context.temp_allocator = native_suggest_query_reset(q, prefix)
 	names := make(map[string]bool, context.temp_allocator)
 	native_command_names(s, &names, prefix)
 
@@ -174,7 +206,7 @@ native_command_matches :: proc(
 		results[:],
 		proc(a, b: string) -> bool {return len(a) < len(b) || (len(a) == len(b) && a < b)},
 	)
-	q^ = {true, strings.clone(prefix, context.temp_allocator), results[:]}
+	q.results = results[:]
 
 	return q.results
 }

@@ -1100,7 +1100,7 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 		if !os.is_file(f.path) {
 			continue
 		}
-		data, err := os.read_entire_file(f.path, context.temp_allocator)
+		data, err := read_entire_file_capped(f.path, context.temp_allocator)
 		if err != nil {
 			continue
 		}
@@ -1559,7 +1559,7 @@ optimize_apply :: proc(
 
 	// The files must still be what the plan was computed from.
 	for f in plan.files {
-		data, rerr := os.read_entire_file(f.path, context.temp_allocator)
+		data, rerr := read_entire_file_capped(f.path, context.temp_allocator)
 		if rerr != nil || string(data) != f.content {
 			return 0, false, fmt.tprintf(
 				"%s changed while optimizing; run 'wayu optimize' again",

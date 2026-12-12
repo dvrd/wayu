@@ -4,6 +4,10 @@ import "base:intrinsics"
 import "core:fmt"
 import "core:strings"
 
+// Pending `defer` commands a session holds at once (a defer in a long loop
+// would otherwise grow the stack until the script ends).
+NATIVE_DEFERRED_MAX :: 10_000
+
 Native_Deferred :: struct {
 	command:  string,
 	location: Native_Location,
@@ -41,6 +45,11 @@ native_register_defer :: proc(
 		}
 
 		fmt.sbprintf(&command, " %d%s%s", redir.target, redir.op, shell_quote(path, .ZSH))
+	}
+
+	if len(s.deferred) >= NATIVE_DEFERRED_MAX {
+		fmt.eprintfln("defer: more than %d deferred commands are pending", NATIVE_DEFERRED_MAX)
+		return EXIT_FAILURE
 	}
 
 	location := s.location

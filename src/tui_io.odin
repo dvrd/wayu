@@ -281,6 +281,7 @@ tui_emergency_restore :: proc "contextless" () {
 // posix._exit.
 wayu_exit :: proc "contextless" (code: int) -> ! {
 	tui_emergency_restore()
+	alloc_fault_report()
 	os.exit(code)
 }
 

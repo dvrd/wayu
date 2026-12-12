@@ -6,6 +6,60 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **The native shell refuses a line whose aliases expand past a limit.** An
+  alias whose definition runs another alias twice doubles with each level;
+  a chain of 18 such aliases made one command take about 1 GB. A line whose
+  aliases nest more than 64 levels or expand to more than 65,536 words now
+  fails with status 2 and `aliases expand to more than …`, and runs nothing.
+- **At most 1,024 background jobs run at once in the native shell.** Starting
+  one more fails with status 1 and a message. Finished background jobs are
+  now collected before each new one starts, so a script that starts jobs in a
+  loop no longer leaves them as zombie processes.
+- **Plugin files that are symlinks must lead to a regular file inside the
+  plugin.** A symlink in a plugin checkout that points outside it, or to a
+  device such as `/dev/zero`, is no longer sourced by the generated loader or
+  read by the conflict check; the conflict check also skips plugin files over
+  4 MiB.
+- **wayu reads only regular files of a bounded size.** `wayu.toml`,
+  `entries.json`, `plugins.json`, `secrets.json`, `hooks.conf`,
+  `alias-sources.conf`, rc files, backups and generated files must be
+  regular files of at most 16 MiB (a script run with `wayu file.wy` up to
+  64 MiB, the secrets key file up to 4 KiB). A FIFO, device or directory in
+  their place is refused with "not a regular file", and a larger file with
+  "larger than the 16 MiB wayu reads", where the command used to hang or
+  run out of memory. The exit status is the one each command already used
+  for an unreadable file (78 for `entries.json`).
+- Programs wayu runs to read a value (git in plugin commands, `which`) are
+  stopped after 30 seconds and their output is read up to 1 MiB.
+- The native shell waits at most 1 second for another session's lock on
+  `history.jsonl`; past that the prompt doesn't wait, and the command is
+  recorded at a later prompt. A command that still can't be written is
+  reported once (`cannot write … commands are not being recorded`) instead
+  of being dropped silently.
+- **More native shell limits.** `read` fails with status 1 after 16 MiB of
+  input without a newline (`read x </dev/zero` used to run forever) and
+  stops on Ctrl+C at a prompt-started command; `defer` fails with status 1
+  when 10,000 deferred commands are already pending; an edit that would
+  make the command line longer than 16 MiB rings the bell and changes
+  nothing.
+- **wayu stops when memory runs out.** A failed allocation used to hand
+  back empty data that wayu sometimes carried on with: commands could exit 0
+  with wrong output, write to the wrong path, or run a mangled command line.
+  Now it restores the terminal, prints `wayu: out of memory` and exits 71
+  (`EXIT_OSERR`).
+- **The native shell keeps at most 10,000 commands (4 MiB) of each history
+  source in memory by default** (`[settings] history_entries` and
+  `history_bytes`, which used to default to unlimited; `0` still means no
+  limit). Older commands stay in `history.jsonl` and are reached with
+  Up/Down; Ctrl+R searches the newest 32 MiB of the file. Up/Down skips a
+  single record larger than 16 MiB.
+- The native shell releases the memory of each `for` iteration and of each
+  top-level command of a script or command line as it goes. A `for` over
+  200,000 words used 48 MB and now uses 18 MB; a 300-line script that
+  captured 200 KB per line used 69 MB and now uses under 6 MB.
+
 ## 15.0.0
 
 - **`echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are native

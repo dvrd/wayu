@@ -7,7 +7,17 @@ import "core:mem/virtual"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
+import "core:time"
 import "core:unicode/utf8"
+
+NATIVE_HISTORY_LOCK_WAIT_MS :: 1000
+
+// The largest single history record Up/Down recalls (a pasted file, say).
+NATIVE_HISTORY_RECORD_BYTES_MAX :: 16 * 1024 * 1024
+
+// Set once a command could not be written to history.jsonl, so the warning
+// is printed once per session.
+native_history_write_warned: bool
 
 Native_History :: struct {
 	path:                              string,
@@ -32,6 +42,14 @@ Native_History :: struct {
 // Queue a finished command for history; native_history_flush writes it.
 native_history_defer :: proc(h: ^Native_History, record: string, meta: Native_History_Meta) {
 	native_history_flush(h)
+	if old, still := h.pending.?; still {
+		if !native_history_write_warned {
+			fmt.eprintfln("wayu: cannot write %s; commands are not being recorded", h.path)
+			native_history_write_warned = true
+		}
+		h.pending = nil
+		delete(old)
+	}
 	if len(record) == 0 || record[0] == ' ' {
 		return
 	}
@@ -46,9 +64,13 @@ native_history_flush :: proc(h: ^Native_History) -> bool {
 	if !queued {
 		return false
 	}
-	h.pending = nil
-	_ = native_history_sync(h, record, h.pending_meta)
-	delete(record)
+	// A failed write keeps the record for the next prompt (the file may be
+	// locked or briefly unwritable); native_history_defer reports one that
+	// still can't be written when the next command finishes.
+	if native_history_sync(h, record, h.pending_meta) {
+		h.pending = nil
+		delete(record)
+	}
 	return true
 }
 
@@ -151,11 +173,22 @@ native_history_open :: proc(path: string) -> posix.FD {
 		return -1
 	}
 
-	for posix.lockf(fd, .LOCK, 0) != .OK {
-		if posix.errno() != .EINTR {
+	// Another session holds the lock only while it appends a record. One that
+	// is stuck must not freeze every prompt: give up after
+	// NATIVE_HISTORY_LOCK_WAIT_MS, and this sync is skipped.
+	start := time.tick_now()
+	for posix.lockf(fd, .TLOCK, 0) != .OK {
+		#partial switch posix.errno() {
+		case .EAGAIN, .EACCES, .EINTR:
+		case:
 			posix.close(fd)
 			return -1
 		}
+		if time.tick_since(start) >= NATIVE_HISTORY_LOCK_WAIT_MS * time.Millisecond {
+			posix.close(fd)
+			return -1
+		}
+		time.sleep(2 * time.Millisecond)
 	}
 
 	return fd
@@ -217,7 +250,8 @@ native_history_sync_fd :: proc(
 	scratch := &h.scratch
 	defer virtual.arena_free_all(scratch)
 
-	context.temp_allocator = virtual.arena_allocator(scratch)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, scratch)
 
 	raw_length: i64
 	encoded_limit := native_history_encoded_limit(h.byte_limit)
@@ -346,7 +380,8 @@ native_history_page :: proc(
 	defer virtual.arena_destroy(&scratch)
 
 	result_allocator := context.temp_allocator
-	context.temp_allocator = virtual.arena_allocator(&scratch)
+	arena_stop: Fail_Stop
+	context.temp_allocator = fail_stop_arena(&arena_stop, &scratch)
 	block: [8192]u8
 	for (backwards && pos > 0) || (!backwards && pos < h.offset) {
 		start, end = pos, pos
@@ -403,6 +438,11 @@ native_history_page :: proc(
 
 		n := int(end - start - 1)
 		if n <= 0 {
+			continue
+		}
+		// Recall reaches records too large for the in-memory window, but not
+		// one so large that reading it whole would be the problem.
+		if n > NATIVE_HISTORY_RECORD_BYTES_MAX {
 			continue
 		}
 

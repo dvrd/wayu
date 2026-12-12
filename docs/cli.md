@@ -737,7 +737,8 @@ statuses. An unknown, dropped or already consumed job returns 127.
 `read [-r] NAME` reads one line from standard input into a shell variable and
 preserves surrounding spaces. Use `read -r name <file` to preserve backslashes.
 Plain `read` handles backslash escapes and backslash-newline continuation. At
-end of file it assigns any remaining text and returns status 1.
+end of file it assigns any remaining text and returns status 1. A line longer
+than 16 MiB is an error (status 1, the variable unchanged).
 
 `umask` prints the current file creation mask in octal. `umask 077` sets it
 for subsequent file creations and child processes.
@@ -788,7 +789,8 @@ Wayu captures its arguments and redirection paths immediately, then runs the
 registered commands in reverse order when the function, sourced file,
 command substitution, or script exits. At the interactive prompt, top-level
 cleanup runs on shell exit. For a sequence of cleanup commands, define a
-function and defer the function call.
+function and defer the function call. At most 10,000 deferred commands can
+be pending at once; `defer` past that fails with status 1.
 
 ```sh
 tmp=$(mktemp)
@@ -1031,7 +1033,7 @@ BSD `sysexits.h` values (`EXIT_*` in `src/interfaces.odin`):
 | 65 | `EXIT_DATAERR` | Bad input: invalid name or value, no such entry, unknown template, `toml validate` failed |
 | 66 | `EXIT_NOINPUT` | Input file or directory not found or unreadable (`path add` of a missing dir) |
 | 69 | `EXIT_UNAVAILABLE` | A required tool is not installed (`script new`: the language's interpreter or compiler) |
-| 71 | `EXIT_OSERR` | Could not set up the terminal |
+| 71 | `EXIT_OSERR` | Could not set up the terminal; out of memory |
 | 73 | `EXIT_CANTCREAT` | Cannot create an output file or directory |
 | 74 | `EXIT_IOERR` | Read/write failure, including a saved change whose required host runtime could not be refreshed, or failed git operation |
 | 77 | `EXIT_NOPERM` | Permission denied |

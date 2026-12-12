@@ -267,7 +267,21 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 				if p.session != nil {
 					active := make(map[string]bool, context.temp_allocator)
 					head, target := true, false
-					native_alias_tokens(p.session, raw, &stmt.tokens, &active, &head, &target)
+					if !native_alias_tokens(
+						p.session,
+						raw,
+						&stmt.tokens,
+						&active,
+						&head,
+						&target,
+					) {
+						p.err = fmt.tprintf(
+							"aliases expand to more than %d words or %d levels",
+							NATIVE_ALIAS_TOKENS_MAX,
+							NATIVE_ALIAS_DEPTH_MAX,
+						)
+						break
+					}
 				} else {
 					append(&stmt.tokens, ..raw)
 				}
@@ -316,8 +330,32 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 	return nodes[:]
 }
 
-native_run_list :: proc(s: ^Native_Session, nodes: []Native_Node, test_result := false) {
+// scratch: run each node with a temporary allocator of its own, released
+// after the node. The outermost list of a script or command line uses it, so
+// a long script keeps the memory of one command at a time instead of all of
+// them. Whatever outlives a node (variables, definitions, jobs, deferred
+// commands) is copied to the heap when stored.
+native_run_list :: proc(
+	s: ^Native_Session,
+	nodes: []Native_Node,
+	test_result := false,
+	scratch := false,
+) {
+	arena: virtual.Arena
+	scoped := scratch && virtual.arena_init_growing(&arena) == nil
+	defer if scoped {
+		virtual.arena_destroy(&arena)
+	}
+
+	// Set at this scope, not inside an if: a context change lasts only until
+	// the end of the block that makes it.
+	arena_stop: Fail_Stop
+	context.temp_allocator =
+		fail_stop_arena(&arena_stop, &arena) if scoped else context.temp_allocator
 	for n, index in nodes {
+		if scoped {
+			virtual.arena_free_all(&arena)
+		}
 		if native_stop_list(s) {
 			return
 		}
@@ -335,7 +373,7 @@ native_run_list :: proc(s: ^Native_Session, nodes: []Native_Node, test_result :=
 
 		quiet := s.quiet_failure
 		s.quiet_failure = quiet || tested
-		native_run_node(s, n, tested)
+		native_run_node(s, n, tested, &arena if scoped else nil)
 		s.quiet_failure = quiet
 		if tested {
 			s.unhandled = false
@@ -343,7 +381,14 @@ native_run_list :: proc(s: ^Native_Session, nodes: []Native_Node, test_result :=
 	}
 }
 
-native_run_node :: proc(s: ^Native_Session, n: Native_Node, tested: bool) {
+// scratch: the outermost list's arena, freed before each pipeline of a simple
+// node (consecutive commands of a script are one node).
+native_run_node :: proc(
+	s: ^Native_Session,
+	n: Native_Node,
+	tested: bool,
+	scratch: ^virtual.Arena = nil,
+) {
 	switch n.kind {
 	case .Function:
 		native_define(s, n.name, n.source, n.body_line)
@@ -376,7 +421,8 @@ native_run_node :: proc(s: ^Native_Session, n: Native_Node, tested: bool) {
 
 		defer virtual.arena_destroy(&arena)
 
-		context.temp_allocator = virtual.arena_allocator(&arena)
+		arena_stop: Fail_Stop
+		context.temp_allocator = fail_stop_arena(&arena_stop, &arena)
 		status := 0
 		for !s.exiting && !s.returning && !s.unhandled {
 			virtual.arena_free_all(&arena)
@@ -434,8 +480,22 @@ native_run_node :: proc(s: ^Native_Session, n: Native_Node, tested: bool) {
 			}
 		}
 
+		// Each iteration's temporary memory is released before the next, as
+		// in while loops: a for over 200,000 words kept 48 MB until the loop
+		// ended. The words themselves stay in the caller's memory.
+		arena: virtual.Arena
+		if virtual.arena_init_growing(&arena) != nil {
+			s.status = 1
+			return
+		}
+
+		defer virtual.arena_destroy(&arena)
+
+		arena_stop: Fail_Stop
+		context.temp_allocator = fail_stop_arena(&arena_stop, &arena)
 		s.status = 0
 		for v in args {
+			virtual.arena_free_all(&arena)
 			native_assign(s, n.name, v)
 			native_run_list(s, n.body)
 			if s.loop_action == .Break {
@@ -451,6 +511,10 @@ native_run_node :: proc(s: ^Native_Session, n: Native_Node, tested: bool) {
 		for p, i in n.pipelines {
 			if native_stop_list(s) {
 				return
+			}
+
+			if scratch != nil {
+				virtual.arena_free_all(scratch)
 			}
 
 			if p.condition == "&&" && s.status != 0 || p.condition == "||" && s.status == 0 {

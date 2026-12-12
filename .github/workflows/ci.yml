@@ -151,6 +151,13 @@ jobs:
         mkdir -p evidence
         ./build_it integration 2>&1 | tee evidence/integration.txt
 
+    - name: Allocation failure sweep
+      # Fails each allocation of a few commands in turn: every one must stop
+      # with exit 71 or leave the result unchanged (src/alloc_fault.odin).
+      run: |
+        odin build src -out:bin/wayu-fault -define:WAYU_ALLOC_FAULT=true -o:speed
+        python3 tests/fault/sweep.py bin/wayu-fault
+
     - name: Record security source manifest
       run: |
         ruby tests/release/security_evidence.rb --manifest-only > evidence/security-sources.txt
