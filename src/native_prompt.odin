@@ -410,7 +410,7 @@ fi`,
 	pid := posix.fork()
 	if pid == 0 {
 		posix.close(fds[0])
-		if posix.setpgid(0, 0) != .OK {
+		if !native_lead_own_group() {
 			posix._exit(1)
 		}
 		null := posix.open("/dev/null", {.RDWR})

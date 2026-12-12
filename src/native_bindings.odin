@@ -124,9 +124,30 @@ capture_interrupt_fd: posix.FD
 capture_interrupt_group: posix.pid_t
 
 native_capture_interrupt :: proc "c" (_: posix.Signal) {
+	// The interrupted code reads errno after this returns.
+	saved_errno := posix.errno()
+	defer posix.errno(saved_errno)
+
 	token := Capture_Notice.Interrupted
 	_ = posix.write(capture_interrupt_fd, auto_cast &token, 1)
 	_ = posix.kill(-capture_interrupt_group, .SIGKILL)
+}
+
+// Make the calling (just forked) process lead its own process group. The
+// parent calls setpgid(pid, pid) too, and on macOS the two calls racing can
+// fail with EPERM in the child (about 1 in 300 substitutions under load):
+// what matters is the outcome, so a group already led by this process
+// counts, and a failure is retried a bounded number of times.
+native_lead_own_group :: proc "contextless" () -> bool {
+	for _ in 0 ..< 1000 {
+		if posix.setpgid(0, 0) == .OK || posix.getpgrp() == posix.getpid() {
+			return true
+		}
+
+		posix.sched_yield()
+	}
+
+	return posix.getpgrp() == posix.getpid()
 }
 
 native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder) -> bool {
@@ -168,7 +189,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 		if root {
 			posix.close(notice[0])
 			s.capture_notice = notice[1]
-			if posix.setpgid(0, 0) != .OK {
+			if !native_lead_own_group() {
 				posix._exit(EXIT_OSERR)
 			}
 
