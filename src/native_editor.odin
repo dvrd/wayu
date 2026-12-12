@@ -66,6 +66,8 @@ native_edit_destroy :: proc(e: ^Native_Editor) {
 	for e.last != nil {native_edit_drop(e, e.last)}
 
 	delete(e.buffer)
+	native_suggest_query_destroy(&e.sources.atuin)
+	native_suggest_query_destroy(&e.sources.commands)
 }
 
 native_edit_apply :: proc(e: ^Native_Editor, start, end: int, text: string, cursor: int) {
@@ -83,7 +85,17 @@ native_edit_apply :: proc(e: ^Native_Editor, start, end: int, text: string, curs
 	e.has_matches = false
 }
 
+// The longest line the editor holds: the largest record history recalls, so
+// any recalled command fits. An edit past it rings the bell and changes
+// nothing (repeated pastes used to grow the line without a limit).
+NATIVE_EDIT_LINE_BYTES_MAX :: NATIVE_HISTORY_RECORD_BYTES_MAX
+
 native_edit_replace :: proc(e: ^Native_Editor, start, end: int, text: string) {
+	if len(e.line) - (end - start) + len(text) > NATIVE_EDIT_LINE_BYTES_MAX {
+		write_all_fd(2, "\a")
+		return
+	}
+
 	for e.last != e.applied {native_edit_drop(e, e.last)}
 
 	bytes := size_of(Native_Edit_Change) + end - start + len(text)

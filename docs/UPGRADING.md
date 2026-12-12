@@ -38,6 +38,12 @@ releases, so they are listed here too.
   recorded at a later prompt. A command that still can't be written is
   reported once (`cannot write … commands are not being recorded`) instead
   of being dropped silently.
+- **More native shell limits.** `read` fails with status 1 after 16 MiB of
+  input without a newline (`read x </dev/zero` used to run forever) and
+  stops on Ctrl+C at a prompt-started command; `defer` fails with status 1
+  when 10,000 deferred commands are already pending; an edit that would
+  make the command line longer than 16 MiB rings the bell and changes
+  nothing.
 - **wayu stops when memory runs out.** A failed allocation used to hand
   back empty data that wayu sometimes carried on with: commands could exit 0
   with wrong output, write to the wrong path, or run a mangled command line.

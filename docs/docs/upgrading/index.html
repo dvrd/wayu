@@ -158,6 +158,13 @@ recorded at a later prompt. A command that still can&#39;t be written is
 reported once (<code>cannot write … commands are not being recorded</code>) instead
 of being dropped silently.
 </li>
+<li><strong>More native shell limits.</strong> <code class="nw">read</code> fails with status 1 after 16 MiB of
+input without a newline (<code class="nw">read x &lt;/dev/zero</code> used to run forever) and
+stops on Ctrl+C at a prompt-started command; <code class="nw">defer</code> fails with status 1
+when 10,000 deferred commands are already pending; an edit that would
+make the command line longer than 16 MiB rings the bell and changes
+nothing.
+</li>
 <li><strong>wayu stops when memory runs out.</strong> A failed allocation used to hand
 back empty data that wayu sometimes carried on with: commands could exit 0
 with wrong output, write to the wrong path, or run a mangled command line.

@@ -37,6 +37,10 @@ _guard_prev: [len(CHILD_GUARD_SIGNALS)]posix.sigaction_t
 
 @(private = "file")
 child_guard_handler :: proc "c" (sig: posix.Signal) {
+	// The interrupted code reads errno after this returns.
+	saved_errno := posix.errno()
+	defer posix.errno(saved_errno)
+
 	idx := -1
 	for g, i in CHILD_GUARD_SIGNALS {
 		if g == sig do idx = i

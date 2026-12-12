@@ -1429,6 +1429,10 @@ run_native_shell :: proc(
 	wayu_exit(s.status)
 }
 
+// The most input `read` consumes for one line (NUL bytes, which are dropped,
+// included): `read x </dev/zero` stops instead of spinning forever.
+NATIVE_READ_LINE_BYTES_MAX :: 16 * 1024 * 1024
+
 native_read :: proc(s: ^Native_Session, args: []string) -> int {
 	raw := len(args) == 3 && args[1] == "-r"
 	if (!raw && len(args) != 2) || !is_shell_var_name(args[len(args) - 1]) {
@@ -1445,7 +1449,20 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 	// is taken from the next reader.
 	seekable := posix.lseek(0, 0, .CUR) >= 0
 	buf: [4096]u8
+	consumed := 0
 	for {
+		if intrinsics.volatile_load(&native_interrupted) {
+			return 130
+		}
+
+		if consumed >= NATIVE_READ_LINE_BYTES_MAX {
+			fmt.eprintfln(
+				"read: line longer than %d MiB",
+				NATIVE_READ_LINE_BYTES_MAX / (1024 * 1024),
+			)
+			return 1
+		}
+
 		n := posix.read(0, &buf[0], len(buf) if seekable else 1)
 		if n < 0 {
 			if posix.errno() == .EINTR {
@@ -1465,6 +1482,7 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 			return 1
 		}
 
+		consumed += n
 		for ch, i in buf[:n] {
 			if ch == '\n' && !escaped {
 				if i + 1 < n {

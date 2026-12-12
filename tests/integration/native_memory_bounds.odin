@@ -60,6 +60,20 @@ echo "$x $n $y"`,
 	)
 	testing.expect_value(t, out, "started\n")
 
+	// read stops after 16 MiB of input without a newline (/dev/zero used to
+	// spin forever), and defer refuses past 10,000 pending commands.
+	out, err, status = cli_streams(t, cli, "-c", "read x </dev/zero || echo $?")
+	testing.expect_value(t, out, "1\n")
+	testing.expect(t, strings.contains(err, "read: line longer than 16 MiB"))
+	out, err, status = cli_streams(
+		t,
+		cli,
+		"-c",
+		"i=0; while [ $i -lt 10001 ]; do defer true || break; i=$((i + 1)); done; echo $i",
+	)
+	testing.expect_value(t, out, "10000\n")
+	testing.expect(t, strings.contains(err, "more than 10000 deferred commands"))
+
 	// A FIFO named entries.json used to block every command and the login
 	// shell; now it is refused at once, and the native shell still starts.
 	entries := fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home)

@@ -136,3 +136,25 @@ test_edit_undo_limit_evicts_oldest_edits :: proc(t: ^testing.T) {
 	wayu.native_edit_undo(&e)
 	testing.expect_value(t, e.line, paste)
 }
+
+// An edit that would make the line longer than NATIVE_EDIT_LINE_BYTES_MAX
+// is refused whole; one that fits exactly is applied.
+@(test)
+test_edit_line_length_cap :: proc(t: ^testing.T) {
+	e: wayu.Native_Editor
+	e.undo_limit = 1
+	defer wayu.native_edit_destroy(&e)
+
+	big := strings.repeat("x", wayu.NATIVE_EDIT_LINE_BYTES_MAX - 1)
+	defer delete(big)
+
+	wayu.native_edit_replace(&e, 0, 0, big)
+	testing.expect_value(t, len(e.line), len(big))
+	wayu.native_edit_replace(&e, len(e.line), len(e.line), "ab")
+	testing.expect_value(t, len(e.line), len(big))
+	wayu.native_edit_replace(&e, len(e.line), len(e.line), "a")
+	testing.expect_value(t, len(e.line), wayu.NATIVE_EDIT_LINE_BYTES_MAX)
+	wayu.native_edit_replace(&e, 0, 1, "yy")
+	testing.expect_value(t, len(e.line), wayu.NATIVE_EDIT_LINE_BYTES_MAX)
+	testing.expect_value(t, e.line[0], u8('x'))
+}
