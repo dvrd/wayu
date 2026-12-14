@@ -17,7 +17,14 @@ NATIVE_LIMIT_KEYS :: []string{"capture_bytes", "undo_bytes", "history_bytes", "h
 NATIVE_HISTORY_ENTRIES_DEFAULT :: 10_000
 NATIVE_HISTORY_BYTES_DEFAULT :: 4 * 1024 * 1024
 
+// A command substitution's output is held in memory until it ends: past
+// 1 GiB the command stops (status 65) instead of the machine running out
+// of memory, as fish does. [settings] capture_bytes overrides it; 0 means
+// no limit.
+NATIVE_CAPTURE_BYTES_DEFAULT :: 1024 * 1024 * 1024
+
 native_resource_limits :: proc(s: ^Native_Session) {
+	s.capture_bytes = NATIVE_CAPTURE_BYTES_DEFAULT
 	s.history_entries = NATIVE_HISTORY_ENTRIES_DEFAULT
 	s.history_bytes = NATIVE_HISTORY_BYTES_DEFAULT
 	content, ok := get_cached_toml_content()

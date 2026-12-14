@@ -445,8 +445,8 @@ top-level <code class="nw">shell = &quot;...&quot;</code> string is not read (<c
 <tr>
 <td><code class="nw">capture_bytes</code></td>
 <td>nonnegative integer</td>
-<td><code class="nw">0</code></td>
-<td>Maximum raw stdout bytes for one native command substitution. Counting includes trailing newlines. Overflow stops the enclosing command with status 65.</td>
+<td><code class="nw">1073741824</code> (1 GiB)</td>
+<td>Maximum raw stdout bytes for one native command substitution, <code class="nw">$(...)</code>, which holds all of its output in memory. Counting includes trailing newlines. Overflow stops the enclosing command with status 65 and prints how to stream the output instead (pipe it into another program, into a file, or into a function that reads it line by line).</td>
 </tr>
 <tr>
 <td><code class="nw">undo_bytes</code></td>

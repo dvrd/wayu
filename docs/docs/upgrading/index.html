@@ -122,24 +122,24 @@ section after its version and publishes it as the GitHub release&#39;s
 releases, so they are listed here too.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>The native shell refuses a line whose aliases expand past a limit.</strong> An
+<li><p><strong>The native shell refuses a line whose aliases expand past a limit.</strong> An
 alias whose definition runs another alias twice doubles with each level;
 a chain of 18 such aliases made one command take about 1 GB. A line whose
 aliases nest more than 64 levels or expand to more than 65,536 words now
-fails with status 2 and <code>aliases expand to more than …</code>, and runs nothing.
+fails with status 2 and <code>aliases expand to more than …</code>, and runs nothing.</p>
 </li>
-<li><strong>At most 1,024 background jobs run at once in the native shell.</strong> Starting
+<li><p><strong>At most 1,024 background jobs run at once in the native shell.</strong> Starting
 one more fails with status 1 and a message. Finished background jobs are
 now collected before each new one starts, so a script that starts jobs in a
-loop no longer leaves them as zombie processes.
+loop no longer leaves them as zombie processes.</p>
 </li>
-<li><strong>Plugin files that are symlinks must lead to a regular file inside the
+<li><p><strong>Plugin files that are symlinks must lead to a regular file inside the
 plugin.</strong> A symlink in a plugin checkout that points outside it, or to a
 device such as <code class="nw">/dev/zero</code>, is no longer sourced by the generated loader or
 read by the conflict check; the conflict check also skips plugin files over
-4 MiB.
+4 MiB.</p>
 </li>
-<li><strong>wayu reads only regular files of a bounded size.</strong> <code class="nw">wayu.toml</code>,
+<li><p><strong>wayu reads only regular files of a bounded size.</strong> <code class="nw">wayu.toml</code>,
 <code class="nw">entries.json</code>, <code class="nw">plugins.json</code>, <code class="nw">secrets.json</code>, <code class="nw">hooks.conf</code>,
 <code class="nw">alias-sources.conf</code>, rc files, backups and generated files must be
 regular files of at most 16 MiB (a script run with <code class="nw">wayu file.wy</code> up to
@@ -147,41 +147,49 @@ regular files of at most 16 MiB (a script run with <code class="nw">wayu file.wy
 their place is refused with &quot;not a regular file&quot;, and a larger file with
 &quot;larger than the 16 MiB wayu reads&quot;, where the command used to hang or
 run out of memory. The exit status is the one each command already used
-for an unreadable file (78 for <code class="nw">entries.json</code>).
+for an unreadable file (78 for <code class="nw">entries.json</code>).</p>
 </li>
-<li>Programs wayu runs to read a value (git in plugin commands, <code class="nw">which</code>) are
-stopped after 30 seconds and their output is read up to 1 MiB.
+<li><p>Programs wayu runs to read a value (git in plugin commands, <code class="nw">which</code>) are
+stopped after 30 seconds and their output is read up to 1 MiB.</p>
 </li>
-<li>The native shell waits at most 1 second for another session&#39;s lock on
+<li><p>The native shell waits at most 1 second for another session&#39;s lock on
 <code class="nw">history.jsonl</code>; past that the prompt doesn&#39;t wait, and the command is
 recorded at a later prompt. A command that still can&#39;t be written is
 reported once (<code>cannot write … commands are not being recorded</code>) instead
-of being dropped silently.
+of being dropped silently.</p>
 </li>
-<li><strong>More native shell limits.</strong> <code class="nw">read</code> fails with status 1 after 16 MiB of
+<li><p><strong>More native shell limits.</strong> <code class="nw">read</code> fails with status 1 after 16 MiB of
 input without a newline (<code class="nw">read x &lt;/dev/zero</code> used to run forever) and
 stops on Ctrl+C at a prompt-started command; <code class="nw">defer</code> fails with status 1
 when 10,000 deferred commands are already pending; an edit that would
 make the command line longer than 16 MiB rings the bell and changes
-nothing.
+nothing.</p>
 </li>
-<li><strong>wayu stops when memory runs out.</strong> A failed allocation used to hand
+<li><p><strong>wayu stops when memory runs out.</strong> A failed allocation used to hand
 back empty data that wayu sometimes carried on with: commands could exit 0
 with wrong output, write to the wrong path, or run a mangled command line.
 Now it restores the terminal, prints <code class="nw">wayu: out of memory</code> and exits 71
-(<code class="nw">EXIT_OSERR</code>).
+(<code class="nw">EXIT_OSERR</code>).</p>
 </li>
-<li><strong>The native shell keeps at most 10,000 commands (4 MiB) of each history
+<li><p><strong>The native shell keeps at most 10,000 commands (4 MiB) of each history
 source in memory by default</strong> (<code class="nw">[settings] history_entries</code> and
 <code class="nw">history_bytes</code>, which used to default to unlimited; <code class="nw">0</code> still means no
 limit). Older commands stay in <code class="nw">history.jsonl</code> and are reached with
 Up/Down; Ctrl+R searches the newest 32 MiB of the file. Up/Down skips a
-single record larger than 16 MiB.
+single record larger than 16 MiB.</p>
 </li>
-<li>The native shell releases the memory of each <code class="nw">for</code> iteration and of each
+<li><p>The native shell releases the memory of each <code class="nw">for</code> iteration and of each
 top-level command of a script or command line as it goes. A <code class="nw">for</code> over
 200,000 words used 48 MB and now uses 18 MB; a 300-line script that
-captured 200 KB per line used 69 MB and now uses under 6 MB.
+captured 200 KB per line used 69 MB and now uses under 6 MB.</p>
+</li>
+<li><p><strong>A command substitution stops at 1 GiB of output by default</strong>
+(<code class="nw">[settings] capture_bytes</code>, which used to default to unlimited; <code class="nw">0</code>
+still means no limit). <code class="nw">x=$(cmd)</code> keeps all of <code class="nw">cmd</code>&#39;s output in memory,
+so a runaway one (<code class="nw">x=$(yes)</code>) used up the machine&#39;s memory; now the
+command stops with status 65 and the error shows how to stream the output
+instead. Each substitution costs about 20-35 us more, for the
+process group that lets wayu stop it.</p>
 </li>
 </ul>
 <h2 id="1500">15.0.0<a class="anchor" href="#1500" aria-label="Link to this section">#</a></h2>
