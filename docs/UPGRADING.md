@@ -60,6 +60,14 @@ releases, so they are listed here too.
   200,000 words used 48 MB and now uses 18 MB; a 300-line script that
   captured 200 KB per line used 69 MB and now uses under 6 MB.
 
+- **A command substitution stops at 1 GiB of output by default**
+  (`[settings] capture_bytes`, which used to default to unlimited; `0`
+  still means no limit). `x=$(cmd)` keeps all of `cmd`'s output in memory,
+  so a runaway one (`x=$(yes)`) used up the machine's memory; now the
+  command stops with status 65 and the error shows how to stream the output
+  instead. Each substitution costs about 20-35 us more, for the
+  process group that lets wayu stop it.
+
 ## 15.0.0
 
 - **`echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are native

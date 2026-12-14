@@ -237,7 +237,7 @@ top-level `shell = "..."` string is not read (`toml validate` rejects it).
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `auto_optimize` | boolean | `false` | When an open shell notices that a startup file changed (prompt hook) and it has lines `wayu optimize` can move, move them right away (backups first) and print what moved, instead of printing the `wayu: ~/.zshrc changed: N lines can be optimized` notice. |
-| `capture_bytes` | nonnegative integer | `0` | Maximum raw stdout bytes for one native command substitution. Counting includes trailing newlines. Overflow stops the enclosing command with status 65. |
+| `capture_bytes` | nonnegative integer | `1073741824` (1 GiB) | Maximum raw stdout bytes for one native command substitution, `$(...)`, which holds all of its output in memory. Counting includes trailing newlines. Overflow stops the enclosing command with status 65 and prints how to stream the output instead (pipe it into another program, into a file, or into a function that reads it line by line). |
 | `undo_bytes` | nonnegative integer | `0` | Bytes retained for edit records and their text in the current native prompt. Oldest edits expire first. A larger single edit takes effect and clears undo history. |
 | `history_bytes` | nonnegative integer | `4194304` (4 MiB) | Maximum retained command-text bytes in each of the native and launching-shell suggestion histories. Native records stay on disk and remain available through Up/Down and Ctrl+R, which searches the newest 32 MiB of `history.jsonl`. |
 | `history_entries` | nonnegative integer | `10000` | Maximum retained records in each history source. Both history limits apply. |

@@ -150,6 +150,168 @@ native_lead_own_group :: proc "contextless" () -> bool {
 	return posix.getpgrp() == posix.getpid()
 }
 
+// A byte count as the largest whole binary unit: "1 GiB", "8 KiB", "10000 bytes".
+native_size_text :: proc(n: int) -> string {
+	units := [?]struct {
+		size: int,
+		name: string,
+	}{{1 << 40, "TiB"}, {1 << 30, "GiB"}, {1 << 20, "MiB"}, {1 << 10, "KiB"}}
+	for u in units {
+		if n >= u.size && n % u.size == 0 {
+			return fmt.tprintf("%d %s", n / u.size, u.name)
+		}
+	}
+
+	return fmt.tprintf("%d bytes", n)
+}
+
+// What to tell someone whose $(...) went over capture_bytes: what happened,
+// why wayu stops it, and how to stream that same command instead of storing
+// its output. The examples use the substitution's own text: a simple command
+// or pipeline as it is; a compound one (`a; b`, `a && b`, several lines),
+// where a following `| grep` would only apply to the last part, wrapped in a
+// function so the whole of it feeds the pipe.
+// A multi-line command written on one line, its lines joined with "; ".
+native_one_line :: proc(cmd: string) -> string {
+	lines, _ := strings.split_lines(cmd, context.temp_allocator)
+	parts := make([dynamic]string, context.temp_allocator)
+	for line in lines {
+		if part := strings.trim_space(line); part != "" {
+			append(&parts, part)
+		}
+	}
+	return strings.join(parts[:], "; ", context.temp_allocator)
+}
+
+native_capture_overflow_text :: proc(source: string, limit: int) -> string {
+	cmd := strings.trim_space(source)
+	size := native_size_text(limit)
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintfln(
+		&b,
+		"wayu: $(%s) printed more than %s, so this command stopped (status 65).",
+		native_one_line(cmd),
+		size,
+	)
+	fmt.sbprintln(
+		&b,
+		"  A command substitution keeps all of its output in memory until the command ends,",
+	)
+	fmt.sbprintfln(
+		&b,
+		"  so wayu stops it at [settings] capture_bytes (%s) instead of running out of memory.",
+		size,
+	)
+	fmt.sbprintln(
+		&b,
+		"  Stream the output through a pipe instead: it uses a few KiB however much flows.",
+	)
+
+	producer := cmd
+	if strings.contains_any(cmd, "\n;&") {
+		lines, _ := strings.split_lines(cmd, context.temp_allocator)
+		if len(lines) == 1 {
+			strings.write_string(&b, "    produce() { ")
+			strings.write_string(&b, strings.trim_right(cmd, "; \t"))
+			strings.write_string(&b, "; }\n")
+		} else {
+			strings.write_string(&b, "    produce() {\n")
+			for line in lines {
+				if strings.trim_space(line) != "" {
+					strings.write_string(&b, "      ")
+					strings.write_string(&b, strings.trim_space(line))
+					strings.write_string(&b, "\n")
+				}
+			}
+			strings.write_string(&b, "    }\n")
+		}
+		producer = "produce"
+	}
+
+	examples := [?][2]string {
+		{fmt.tprintf("%s | grep pattern | head -n 20", producer), "filter it with other programs"},
+		{fmt.tprintf("%s > out.txt", producer), "keep it in a file, read it in parts"},
+		{`each() { while read -r line; do echo "$line"; done; }`, ""},
+		{fmt.tprintf("%s | each", producer), "handle it one line at a time"},
+	}
+	width := 0
+	for e in examples {
+		if e[1] != "" && !strings.contains(e[0], "\n") {
+			width = max(width, len(e[0]))
+		}
+	}
+	for e in examples {
+		if e[1] == "" {
+			fmt.sbprintfln(&b, "    %s", e[0])
+		} else {
+			fmt.sbprintfln(&b, "    %s%*s# %s", e[0], max(width - len(e[0]), 0) + 3, "", e[1])
+		}
+	}
+
+	fmt.sbprintln(&b, "  If you need all of it in one variable, raise the limit in wayu.toml:")
+	fmt.sbprintln(&b, "    [settings]")
+	fmt.sbprintfln(
+		&b,
+		"    capture_bytes = %d    # bytes; 0 means no limit",
+		limit * 4 if limit < (1 << 40) else limit,
+	)
+	return strings.to_string(b)
+}
+
+// A substitution's output while it is read: heap chunks growing from 64 KiB
+// to 8 MiB, so the memory held is the output plus at most one chunk.
+Native_Capture_Chunks :: struct {
+	chunks:          [dynamic][]u8,
+	used:            int, // bytes used in the last chunk
+	total, capacity: int,
+}
+
+NATIVE_CAPTURE_CHUNK_MIN :: 64 * 1024
+NATIVE_CAPTURE_CHUNK_MAX :: 8 * 1024 * 1024
+
+native_capture_chunks_append :: proc(c: ^Native_Capture_Chunks, data: []u8) {
+	rest := data
+	for len(rest) > 0 {
+		if len(c.chunks) == 0 || c.used == len(c.chunks[len(c.chunks) - 1]) {
+			size := NATIVE_CAPTURE_CHUNK_MIN
+			if len(c.chunks) > 0 {
+				size = min(2 * len(c.chunks[len(c.chunks) - 1]), NATIVE_CAPTURE_CHUNK_MAX)
+			}
+			chunk := make([]u8, size, context.allocator)
+			append(&c.chunks, chunk)
+			c.used = 0
+			c.capacity += size
+		}
+		last := c.chunks[len(c.chunks) - 1]
+		n := copy(last[c.used:], rest)
+		c.used += n
+		c.total += n
+		rest = rest[n:]
+	}
+}
+
+// Append everything to out with one allocation of the exact size, freeing
+// each chunk once copied.
+native_capture_chunks_move :: proc(c: ^Native_Capture_Chunks, out: ^strings.Builder) {
+	reserve(&out.buf, len(out.buf) + c.total)
+	for &chunk, i in c.chunks {
+		used := c.used if i == len(c.chunks) - 1 else len(chunk)
+		append(&out.buf, ..chunk[:used])
+		delete(chunk)
+		chunk = nil
+	}
+	clear(&c.chunks)
+	c.used, c.total = 0, 0
+}
+
+native_capture_chunks_destroy :: proc(c: ^Native_Capture_Chunks) {
+	for chunk in c.chunks {
+		delete(chunk)
+	}
+	delete(c.chunks)
+	c^ = {}
+}
+
 native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder) -> bool {
 	root := s.capture_bytes > 0 && s.capture_group == 0
 	notice: [2]posix.FD
@@ -241,8 +403,12 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	}
 
 	start := len(out.buf)
-	peak := cap(out.buf)
-	overlap := 0
+	// Read into heap chunks and copy them into out once, at its final size.
+	// out is usually the expansion buffer in the per-command arena, which
+	// cannot release the smaller buffers it grows out of: a 1 GiB capture
+	// held 256 + 512 + 1024 MiB at once.
+	chunks: Native_Capture_Chunks
+	defer native_capture_chunks_destroy(&chunks)
 	buf: [8192]u8
 	ok := true
 	reason := Capture_Notice.None
@@ -295,7 +461,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 			break
 		}
 
-		if !native_capture_fits(s.capture_bytes, len(out.buf) - start, int(n)) {
+		if !native_capture_fits(s.capture_bytes, chunks.total, int(n)) {
 			reason = .Overflow
 			group := pid if root else s.capture_group
 			if !root {
@@ -307,16 +473,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 			break
 		}
 
-		if NATIVE_METRICS {
-			old_ptr, old_cap := raw_data(out.buf), cap(out.buf)
-			strings.write_bytes(out, buf[:n])
-			peak = max(peak, cap(out.buf))
-			if old_ptr != raw_data(out.buf) {
-				overlap = max(overlap, old_cap + cap(out.buf))
-			}
-		} else {
-			strings.write_bytes(out, buf[:n])
-		}
+		native_capture_chunks_append(&chunks, buf[:n])
 	}
 
 	posix.close(fds[0])
@@ -342,10 +499,7 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	if reason == .Overflow {
 		s.expansion_failure = EXIT_DATAERR
 		if native_should_explain(s) {
-			fmt.eprintfln(
-				"wayu: command substitution exceeded settings.capture_bytes (%d bytes)",
-				s.capture_bytes,
-			)
+			fmt.eprint(native_capture_overflow_text(source, s.capture_bytes))
 		}
 
 		return false
@@ -363,12 +517,13 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	if NATIVE_METRICS {
 		fmt.eprintfln(
 			"wayu-capture raw=%d capacity=%d resize_overlap=%d",
-			len(out.buf) - start,
-			peak,
-			overlap,
+			chunks.total,
+			chunks.capacity,
+			0,
 		)
 	}
 
+	native_capture_chunks_move(&chunks, out)
 	for len(out.buf) > start && out.buf[len(out.buf) - 1] == '\n' {_ = pop(&out.buf)}
 
 	return ok
