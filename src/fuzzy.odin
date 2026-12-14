@@ -9,6 +9,7 @@
 // (only entry point was list_config_interactive which had zero callers).
 
 package wayu
+import "base:intrinsics"
 import "core:c"
 import "core:c/libc"
 import "core:fmt"
@@ -65,13 +66,13 @@ prev_tstp_handler: proc "c" (_: posix.Signal)
 
 // Async-signal-safe: only tcsetattr, write, signal, raise.
 terminal_restore_signal_handler :: proc "c" (sig: libc.int) {
-	if raw_mode_active {
+	if intrinsics.volatile_load(&raw_mode_active) {
 		posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
-		raw_mode_active = false
+		intrinsics.volatile_store(&raw_mode_active, false)
 	}
 	// The outermost registered modes, when this raw mode is nested.
 	terminal_raw_restore()
-	if no_echo_active {
+	if intrinsics.volatile_load(&no_echo_active) {
 		// No cursor/alt-screen state to undo for a hidden prompt.
 		libc.signal(sig, cast(proc "c" (_: libc.int))libc.SIG_DFL)
 		libc.raise(sig)
@@ -98,7 +99,7 @@ enable_raw_mode :: proc(input_fd, output_fd: posix.FD) -> bool {
 		debug("Failed to set terminal to raw mode")
 		return false
 	}
-	raw_mode_active = true
+	intrinsics.volatile_store(&raw_mode_active, true)
 	terminal_raw_enter(raw_input_fd, saved_termios, raw_output_fd, "\x1b[?25h")
 
 	for sig, i in RAW_RESTORE_SIGNALS {
@@ -122,20 +123,20 @@ is_stdout_tty :: proc() -> bool {
 }
 
 disable_raw_mode :: proc() {
-	if !raw_mode_active {
+	if !intrinsics.volatile_load(&raw_mode_active) {
 		return
 	}
 	posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
-	raw_mode_active = false
+	intrinsics.volatile_store(&raw_mode_active, false)
 	terminal_raw_leave()
 
 	// Put back whatever handlers were installed before raw mode.
 	for sig, i in RAW_RESTORE_SIGNALS {
 		libc.signal(sig, prev_signal_handlers[i])
 	}
-	if no_echo_active {
+	if intrinsics.volatile_load(&no_echo_active) {
 		posix.signal(.SIGTSTP, prev_tstp_handler)
-		no_echo_active = false
+		intrinsics.volatile_store(&no_echo_active, false)
 	}
 	debug("Terminal restored to original state")
 }
@@ -154,7 +155,7 @@ no_echo_sigtstp_handler :: proc "c" (sig: posix.Signal) {
 	posix.sigprocmask(.UNBLOCK, &set, nil)
 	posix.raise(.SIGTSTP) // stopped here until SIGCONT
 	posix.signal(.SIGTSTP, no_echo_sigtstp_handler)
-	if raw_mode_active {
+	if intrinsics.volatile_load(&raw_mode_active) {
 		posix.tcsetattr(posix.FD(STDIN_FILENO), .TCSANOW, &no_echo_termios)
 	}
 	posix.set_errno(saved_errno)
@@ -172,8 +173,8 @@ no_echo_mode_enable :: proc() -> bool {
 	}
 	no_echo_termios = saved_termios
 	no_echo_termios.c_lflag -= {.ECHO}
-	no_echo_active = true
-	raw_mode_active = true
+	intrinsics.volatile_store(&no_echo_active, true)
+	intrinsics.volatile_store(&raw_mode_active, true)
 	terminal_raw_enter(raw_input_fd, saved_termios)
 	for sig, i in RAW_RESTORE_SIGNALS {
 		prev_signal_handlers[i] = libc.signal(sig, terminal_restore_signal_handler)

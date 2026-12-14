@@ -262,7 +262,7 @@ handle_validate :: proc() -> bool {
 		return false
 	}
 
-	content, read_err := os.read_entire_file_from_path(config_path, context.allocator)
+	content, read_err := read_entire_file_capped(config_path, context.allocator)
 	if read_err != nil {
 		fmt.eprintfln("Error: Failed to read %s", config_path)
 		return false
@@ -746,7 +746,7 @@ handle_toml_show :: proc() {
 	toml_file := fmt.aprintf("%s/%s", wayu.config, WAYU_TOML)
 	defer delete(toml_file)
 
-	content, err := os.read_entire_file_from_path(toml_file, context.allocator)
+	content, err := read_entire_file_capped(toml_file, context.allocator)
 	if err != nil {
 		fmt.eprintfln("Failed to read TOML file: %s", toml_file)
 		wayu_exit(EXIT_IOERR)
@@ -763,7 +763,7 @@ handle_toml_keys :: proc() {
 	toml_file := fmt.aprintf("%s/%s", wayu.config, WAYU_TOML)
 	defer delete(toml_file)
 
-	content, err := os.read_entire_file_from_path(toml_file, context.allocator)
+	content, err := read_entire_file_capped(toml_file, context.allocator)
 	if err != nil {
 		print_error_simple("Failed to read TOML file: %s", toml_file)
 		wayu_exit(EXIT_IOERR)

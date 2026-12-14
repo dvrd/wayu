@@ -30,6 +30,8 @@ native_capture_budget :: proc(t: ^testing.T) {
 			testing.expect_value(t, rc, 65)
 			testing.expect_value(t, out, "")
 			testing.expect(t, strings.contains(err, "capture_bytes"))
+			testing.expect(t, strings.contains(err, "printed more than 8 KiB"))
+			testing.expect(t, strings.contains(err, "Stream the output through a pipe"))
 		}
 	}
 

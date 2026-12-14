@@ -186,7 +186,9 @@ complete -C (string join " " -- $input)`
 	tokens := make([dynamic]ShellToken, context.temp_allocator)
 	active := make(map[string]bool, context.temp_allocator)
 	head, target := true, false
-	native_alias_tokens(s, parts[0].tokens[:], &tokens, &active, &head, &target)
+	if !native_alias_tokens(s, parts[0].tokens[:], &tokens, &active, &head, &target) {
+		return
+	}
 	for token in tokens {
 		if token.kind != .Word {
 			return

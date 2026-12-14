@@ -2027,7 +2027,7 @@ list_completions :: proc() {
 		// The first line says what the file is (#compdef, a shebang).
 		file_path := fmt.tprintf("%s/%s", completions_dir, info.name)
 		first_line := ""
-		if content, first_err := os.read_entire_file(file_path, context.temp_allocator);
+		if content, first_err := read_entire_file_capped(file_path, context.temp_allocator);
 		   first_err == nil {
 			text := string(content)
 			first_line, _ = strings.split_lines_iterator(&text)

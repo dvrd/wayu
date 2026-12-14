@@ -70,7 +70,7 @@ Native_Dir_Visit :: struct {
 
 native_directory_visits :: proc(path: string) -> (map[string]Native_Dir_Visit, bool) {
 	visits := make(map[string]Native_Dir_Visit, context.temp_allocator)
-	data, err := os.read_entire_file_from_path(path, context.temp_allocator)
+	data, err := read_entire_file_capped(path, context.temp_allocator)
 	if err == os.General_Error.Not_Exist {
 		return visits, true
 	}

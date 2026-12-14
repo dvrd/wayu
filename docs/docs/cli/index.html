@@ -1384,7 +1384,8 @@ statuses. An unknown, dropped or already consumed job returns 127.</p>
 <p><code class="nw">read [-r] NAME</code> reads one line from standard input into a shell variable and
 preserves surrounding spaces. Use <code class="nw">read -r name &lt;file</code> to preserve backslashes.
 Plain <code class="nw">read</code> handles backslash escapes and backslash-newline continuation. At
-end of file it assigns any remaining text and returns status 1.</p>
+end of file it assigns any remaining text and returns status 1. A line longer
+than 16 MiB is an error (status 1, the variable unchanged).</p>
 <p><code class="nw">umask</code> prints the current file creation mask in octal. <code class="nw">umask 077</code> sets it
 for subsequent file creations and child processes.</p>
 <p><code class="nw">echo</code>, <code class="nw">printf</code>, <code class="nw">true</code>, <code class="nw">false</code>, <code class="nw">pwd</code>, <code class="nw">test</code> and <code class="nw">[</code> are builtins, so
@@ -1426,7 +1427,8 @@ Wayu captures its arguments and redirection paths immediately, then runs the
 registered commands in reverse order when the function, sourced file,
 command substitution, or script exits. At the interactive prompt, top-level
 cleanup runs on shell exit. For a sequence of cleanup commands, define a
-function and defer the function call.</p>
+function and defer the function call. At most 10,000 deferred commands can
+be pending at once; <code class="nw">defer</code> past that fails with status 1.</p>
 <div class="code"><pre><code class="language-sh">tmp=$(mktemp)
 defer rm -f &quot;$tmp&quot;
 build &gt; &quot;$tmp&quot;
@@ -1762,7 +1764,7 @@ wayu path list --plain | cut -f1             # PATH dirs, in order
 <tr>
 <td>71</td>
 <td><code class="nw">EXIT_OSERR</code></td>
-<td>Could not set up the terminal</td>
+<td>Could not set up the terminal; out of memory</td>
 </tr>
 <tr>
 <td>73</td>

@@ -18,7 +18,6 @@
 package wayu
 
 import "core:fmt"
-import "core:os"
 import "core:strings"
 
 // Turbo export configuration
@@ -287,7 +286,7 @@ print_export_usage :: proc() {
 // tools/extra — and a wayu upgrade that changes the generated code.
 check_turbo_status :: proc() -> (exists: bool, current: bool) {
 	turbo_path := fmt.tprintf("%s/%s", wayu.data, turbo_export_file_name())
-	data, err := os.read_entire_file(turbo_path, context.allocator)
+	data, err := read_entire_file_capped(turbo_path, context.allocator)
 	if err != nil {
 		return false, false
 	}

@@ -653,12 +653,12 @@ jsc_number :: proc(p: ^Json_Strict) -> bool {
 // full message, naming the file.
 entries_read :: proc() -> (store: EntryStore, err: string, ok: bool) {
 	file := entries_file_path()
-	data, rerr := os.read_entire_file(file, context.allocator)
+	data, rerr := read_entire_file_capped(file, context.allocator)
 	if rerr != nil {
 		if !os.exists(file) {
 			return EntryStore{version = ENTRIES_FORMAT_VERSION}, "", true
 		}
-		return {}, fmt.tprintf("cannot read %s: %v", file, rerr), false
+		return {}, fmt.tprintf("cannot read %s: %s", file, read_error_text(rerr)), false
 	}
 	defer delete(data)
 	s, perr, pok := entries_parse(string(data))

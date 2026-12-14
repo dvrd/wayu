@@ -405,9 +405,9 @@ secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string
 	if !os.exists(path) {
 		return {}, false, ""
 	}
-	data, rerr := os.read_entire_file_from_path(path, context.allocator)
+	data, rerr := read_entire_file_capped(path, context.allocator)
 	if rerr != nil {
-		return {}, true, fmt.tprintf("cannot read %s: %v", path, rerr)
+		return {}, true, fmt.tprintf("cannot read %s: %s", path, read_error_text(rerr))
 	}
 	defer delete(data)
 	s, perr := secrets_store_parse(string(data))
@@ -493,7 +493,7 @@ secrets_store_opens_with :: proc(s: ^Secrets_Store, key: [SECRETS_KEY_SIZE]byte)
 // Does the store in the file at `path` decrypt with `key`? False when the
 // file is missing, malformed or empty.
 secrets_store_file_opens_with :: proc(path: string, key: [SECRETS_KEY_SIZE]byte) -> bool {
-	data, err := os.read_entire_file_from_path(path, context.allocator)
+	data, err := read_entire_file_capped(path, context.allocator)
 	if err != nil {
 		return false
 	}
@@ -518,7 +518,7 @@ secrets_rekey_recover :: proc() {
 	}
 	defer config_lock_release()
 	pending := strings.clone(secrets_rekey_pending_path(), context.temp_allocator)
-	data, rerr := os.read_entire_file_from_path(pending, context.allocator)
+	data, rerr := read_entire_file_capped(pending, context.allocator)
 	if rerr != nil {
 		return
 	}
@@ -590,7 +590,7 @@ secrets_key_load_item :: proc(
 	if old_status != .OK {
 		return
 	}
-	data, rerr := os.read_entire_file_from_path(secrets_store_path(), context.allocator)
+	data, rerr := read_entire_file_capped(secrets_store_path(), context.allocator)
 	if rerr != nil {
 		return
 	}
@@ -962,10 +962,8 @@ secrets_cache_dirs_known :: proc() -> []string {
 	}
 	add(&dirs, uid_dir(secrets_private_run_dir()))
 	add(&dirs, uid_dir("/tmp"))
-	if data, err := os.read_entire_file_from_path(
-		secrets_cache_dirs_file(),
-		context.temp_allocator,
-	); err == nil {
+	if data, err := read_entire_file_capped(secrets_cache_dirs_file(), context.temp_allocator);
+	   err == nil {
 		text := string(data)
 		for line in strings.split_lines_iterator(&text) {
 			if strings.has_prefix(line, "/") {
@@ -986,7 +984,7 @@ secrets_cache_dir_record :: proc(dir: string) {
 	}
 	path := secrets_cache_dirs_file()
 	old: string
-	if data, err := os.read_entire_file_from_path(path, context.temp_allocator); err == nil {
+	if data, err := read_entire_file_capped(path, context.temp_allocator); err == nil {
 		old = string(data)
 		text := old
 		for line in strings.split_lines_iterator(&text) {
@@ -1381,7 +1379,7 @@ scrub_entries_backups :: proc(plain: string) {
 	backups := list_backups_for_file(entries_file_path())
 	defer free_backup_infos(backups)
 	for b in backups {
-		data, rerr := os.read_entire_file(b.backup_file, context.allocator)
+		data, rerr := read_entire_file_capped(b.backup_file, context.allocator)
 		if rerr != nil {
 			continue
 		}
@@ -1690,7 +1688,7 @@ secrets_store_snapshot :: proc() -> (snap: Secrets_Store_Snapshot) {
 	if !os.exists(path) {
 		return {ok = true}
 	}
-	data, err := os.read_entire_file_from_path(path, context.allocator)
+	data, err := read_entire_file_capped(path, context.allocator)
 	if err != nil {
 		return {}
 	}

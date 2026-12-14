@@ -351,7 +351,7 @@ read_alias_sources :: proc() -> []AliasSource {
 		return nil
 	}
 
-	data, read_err := os.read_entire_file(sources_file, context.allocator)
+	data, read_err := read_entire_file_capped(sources_file, context.allocator)
 	if read_err != nil {
 		return nil
 	}

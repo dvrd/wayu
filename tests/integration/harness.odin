@@ -145,6 +145,29 @@ history_commands :: proc(t: ^testing.T, path: string) -> string {
 	return strings.to_string(b)
 }
 
+// The records of a history file once it holds at least `count` whole ones.
+// The native shell writes a record after it draws the next prompt, and a file
+// that already holds records can look settled before that write: wait for the
+// count (at most 3 s), then return the lines, which the caller checks.
+history_records :: proc(t: ^testing.T, path: string, count: int) -> []string {
+	lines: []string
+	for _ in 0 ..< 60 {
+		data, err := os.read_entire_file_from_path(path, context.temp_allocator)
+		if err == nil && strings.has_suffix(string(data), "\n") {
+			lines = strings.split_lines(
+				strings.trim_right(string(data), "\n"),
+				context.temp_allocator,
+			)
+			if len(lines) >= count {
+				return lines
+			}
+		}
+		time.sleep(50 * time.Millisecond)
+	}
+
+	return lines
+}
+
 checked_cli :: proc(t: ^testing.T, cli: CLI, args: ..string) -> string {
 	out, code := run_cli(t, cli, ..args)
 	testing.expectf(t, code == 0, "%v: exit %d: %s", args, code, out)

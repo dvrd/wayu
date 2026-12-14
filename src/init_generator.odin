@@ -74,7 +74,7 @@ write_init_file :: proc(path, content: string) -> Publication_State {
 	}
 
 	zwc := fmt.tprintf("%s.zwc", path)
-	if old, err := os.read_entire_file(path, context.allocator); err == nil {
+	if old, err := read_entire_file_capped(path, context.allocator); err == nil {
 		same := string(old) == content
 		delete(old)
 		if same {
@@ -423,7 +423,7 @@ sync_init_orchestrator :: proc() -> Publication_State {
 warn_customized_init :: proc(path, current: string) {
 	marker := fmt.tprintf("%s/.%s.customized", wayu.data, filepath.base(path))
 	sig := fmt.tprintf("%x\n", hash.fnv64a(transmute([]byte)current))
-	if old, err := os.read_entire_file(marker, context.temp_allocator);
+	if old, err := read_entire_file_capped(marker, context.temp_allocator);
 	   err == nil && string(old) == sig {
 		return
 	}

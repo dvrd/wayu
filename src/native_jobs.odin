@@ -205,6 +205,9 @@ Native_Job_Result :: struct {
 
 NATIVE_COMPLETED_JOB_LIMIT :: 256
 
+// Background jobs that may run at once; starting one more fails with status 1.
+NATIVE_ACTIVE_JOB_LIMIT :: 1024
+
 // Results are recorded in the order the jobs started. When one pass finds
 // more completed jobs than the limit retains, the earliest of them are the
 // ones evicted and `$!` keeps its status. Across passes the result recorded

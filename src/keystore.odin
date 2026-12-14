@@ -745,9 +745,10 @@ keystore_read_private_file :: proc(
 	if st.st_mode & (posix.S_IRWXG | posix.S_IRWXO) != {} {
 		return nil, .INVALID, fmt.tprintf("%s is readable by group/other: chmod 600 it", path)
 	}
-	d, err := os.read_entire_file_from_path(path, context.allocator)
+	// A key file holds one key: anything larger is not one.
+	d, err := read_entire_file_capped(path, context.allocator, 4096)
 	if err != nil {
-		return nil, .UNAVAILABLE, fmt.tprintf("cannot read %s: %v", path, err)
+		return nil, .UNAVAILABLE, fmt.tprintf("cannot read %s: %s", path, read_error_text(err))
 	}
 	return d, .OK, ""
 }

@@ -470,7 +470,7 @@ profile_split :: proc(ctx: ^ProfileSplit, content, prefix, first_name: string, d
 			ctx.name = fmt.tprintf("plugin %s", trimmed[2:strings.index(trimmed, " (priority: ")])
 			continue
 		case depth == 0 && line == ctx.plugins_line:
-			data, ok := os.read_entire_file(ctx.plugins_file, context.temp_allocator)
+			data, ok := read_entire_file_capped(ctx.plugins_file, context.temp_allocator)
 			if ok != nil do continue // `[ -f ]` guard — nothing to load
 			profile_flush(ctx)
 			profile_split(ctx, string(data), "", "plugins (loader)", depth + 1)

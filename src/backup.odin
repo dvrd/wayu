@@ -177,7 +177,7 @@ backup_write_secrets_companion :: proc(backup_path: string) -> bool {
 	content: []byte
 	src := fmt.tprintf("%s/%s", wayu.data, SECRETS_STORE_FILE)
 	if os.exists(src) {
-		data, err := os.read_entire_file_from_path(src, context.temp_allocator)
+		data, err := read_entire_file_capped(src, context.temp_allocator)
 		if err != nil {
 			return false
 		}
@@ -559,9 +559,13 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 		// Only a regular file: a planted symlink would restore whatever it
 		// points to as secrets.json.
 		if is_regular_file_nofollow(companion) {
-			data, err := os.read_entire_file_from_path(companion, context.allocator)
+			data, err := read_entire_file_capped(companion, context.allocator)
 			if err != nil {
-				print_error_simple("Cannot read %s: %v — aborting restore", companion, err)
+				print_error_simple(
+					"Cannot read %s: %s — aborting restore",
+					companion,
+					read_error_text(err),
+				)
 				return false
 			}
 			if len(data) > 0 {
@@ -611,12 +615,16 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	prior_entries: []byte
 	prior_entries_existed := false
 	if has_secrets_copy {
-		data, rerr := os.read_entire_file_from_path(file_path, context.allocator)
+		data, rerr := read_entire_file_capped(file_path, context.allocator)
 		if rerr == nil {
 			prior_entries = data
 			prior_entries_existed = true
 		} else if rerr != os.General_Error.Not_Exist {
-			print_error_simple("Cannot read %s: %v — aborting restore", file_path, rerr)
+			print_error_simple(
+				"Cannot read %s: %s — aborting restore",
+				file_path,
+				read_error_text(rerr),
+			)
 			return false
 		}
 	}

@@ -61,7 +61,7 @@ native_prompt_branch :: proc(pwd: string) -> string {
 			git = path; break
 		}
 		if os.is_file(path) {
-			link, err := os.read_entire_file_from_path(path, context.temp_allocator)
+			link, err := read_entire_file_capped(path, context.temp_allocator)
 			if err != nil || !strings.has_prefix(string(link), "gitdir: ") {
 				return ""
 			}
@@ -79,7 +79,7 @@ native_prompt_branch :: proc(pwd: string) -> string {
 	if git == "" {
 		return ""
 	}
-	head, err := os.read_entire_file_from_path(fmt.tprintf("%s/HEAD", git), context.temp_allocator)
+	head, err := read_entire_file_capped(fmt.tprintf("%s/HEAD", git), context.temp_allocator)
 	if err != nil {
 		return ""
 	}
@@ -410,7 +410,7 @@ fi`,
 	pid := posix.fork()
 	if pid == 0 {
 		posix.close(fds[0])
-		if posix.setpgid(0, 0) != .OK {
+		if !native_lead_own_group() {
 			posix._exit(1)
 		}
 		null := posix.open("/dev/null", {.RDWR})

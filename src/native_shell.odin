@@ -26,6 +26,7 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	eval_depth:                                                int,
 	prompt_gap:                                                bool,
 	editor_draw:                                               virtual.Arena,
 	editor_draw_ready:                                         bool,
@@ -845,10 +846,45 @@ native_redirect :: proc(cmd: Native_Command, s: ^Native_Session) -> bool {
 	return true
 }
 
+// Put a standard descriptor back after a redirected builtin and close the
+// saved copy. If it can't be restored, the session's own input or output
+// stays on the redirect's file: stop the shell (status 71) instead of writing
+// its later output there.
+native_restore_fd :: proc(s: ^Native_Session, saved, target: posix.FD) {
+	for posix.dup2(saved, target) < 0 {
+		if posix.errno() == .EINTR {
+			continue
+		}
+		message := "wayu: cannot restore a standard descriptor after a redirect; exiting\n"
+		posix.write(
+			saved if target == posix.STDERR_FILENO else posix.STDERR_FILENO,
+			raw_data(message),
+			len(message),
+		)
+		s.exiting = true
+		s.status = EXIT_OSERR
+		break
+	}
+	posix.close(saved)
+}
+
 native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	s.failed_stage = 0
 	s.failure_sigpipe = false
 	s.expansion_failure = 0
+	if p.background {
+		// Finished jobs are collected only at the prompt and by jobs/wait:
+		// a script that started jobs in a loop kept each one as a zombie
+		// until fork failed. Collect them here, and cap the running ones.
+		native_jobs_reap(s)
+		if len(s.jobs) >= NATIVE_ACTIVE_JOB_LIMIT {
+			fmt.eprintfln(
+				"wayu: %d background jobs are running; wait for some before starting more",
+				len(s.jobs),
+			)
+			return 1
+		}
+	}
 	grouped := s.terminal || p.background
 	job: Native_Job
 	gate: [2]posix.FD
@@ -918,17 +954,14 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			in_fd := posix.dup(posix.STDIN_FILENO)
 			out_fd := posix.dup(posix.STDOUT_FILENO)
 			defer if in_fd >= 0 {
-				posix.dup2(in_fd, posix.STDIN_FILENO)
-				posix.close(in_fd)
+				native_restore_fd(s, in_fd, posix.STDIN_FILENO)
 			}
 			defer if out_fd >= 0 {
-				posix.dup2(out_fd, posix.STDOUT_FILENO)
-				posix.close(out_fd)
+				native_restore_fd(s, out_fd, posix.STDOUT_FILENO)
 			}
 			err_fd := posix.dup(posix.STDERR_FILENO)
 			defer if err_fd >= 0 {
-				posix.dup2(err_fd, posix.STDERR_FILENO)
-				posix.close(err_fd)
+				native_restore_fd(s, err_fd, posix.STDERR_FILENO)
 			}
 			if in_fd < 0 || out_fd < 0 || err_fd < 0 || !native_redirect(cmd, s) {
 				return max(s.expansion_failure, 1)
@@ -1203,7 +1236,12 @@ native_eval :: proc(s: ^Native_Session, source: string) {
 		s.unhandled = true
 		return
 	}
-	native_run_list(s, nodes)
+	// Only the outermost evaluation releases memory per command: a nested
+	// one (a function body, a sourced file) runs inside a command that does.
+	s.eval_depth += 1
+	defer s.eval_depth -= 1
+
+	native_run_list(s, nodes, scratch = s.eval_depth == 1)
 }
 
 run_native_shell :: proc(
@@ -1256,7 +1294,10 @@ run_native_shell :: proc(
 				// The editor resets the command arena after each submission.
 				// Keep all parsed prompt strings alive for the interactive session.
 				if virtual.arena_init_growing(&prompt_arena) == nil {
-					context.temp_allocator = virtual.arena_allocator(&prompt_arena)
+					// Static: the prompt tables parsed here keep this allocator for
+					// the session, after the block ends.
+					@(static) prompt_stop: Fail_Stop
+					context.temp_allocator = fail_stop_arena(&prompt_stop, &prompt_arena)
 					context.allocator = context.temp_allocator
 					native_suggest_configure(&s.suggest, content)
 					s.highlight = native_highlight_styles()
@@ -1388,6 +1429,10 @@ run_native_shell :: proc(
 	wayu_exit(s.status)
 }
 
+// The most input `read` consumes for one line (NUL bytes, which are dropped,
+// included): `read x </dev/zero` stops instead of spinning forever.
+NATIVE_READ_LINE_BYTES_MAX :: 16 * 1024 * 1024
+
 native_read :: proc(s: ^Native_Session, args: []string) -> int {
 	raw := len(args) == 3 && args[1] == "-r"
 	if (!raw && len(args) != 2) || !is_shell_var_name(args[len(args) - 1]) {
@@ -1404,7 +1449,20 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 	// is taken from the next reader.
 	seekable := posix.lseek(0, 0, .CUR) >= 0
 	buf: [4096]u8
+	consumed := 0
 	for {
+		if intrinsics.volatile_load(&native_interrupted) {
+			return 130
+		}
+
+		if consumed >= NATIVE_READ_LINE_BYTES_MAX {
+			fmt.eprintfln(
+				"read: line longer than %d MiB",
+				NATIVE_READ_LINE_BYTES_MAX / (1024 * 1024),
+			)
+			return 1
+		}
+
 		n := posix.read(0, &buf[0], len(buf) if seekable else 1)
 		if n < 0 {
 			if posix.errno() == .EINTR {
@@ -1424,6 +1482,7 @@ native_read :: proc(s: ^Native_Session, args: []string) -> int {
 			return 1
 		}
 
+		consumed += n
 		for ch, i in buf[:n] {
 			if ch == '\n' && !escaped {
 				if i + 1 < n {

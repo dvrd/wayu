@@ -445,8 +445,8 @@ top-level <code class="nw">shell = &quot;...&quot;</code> string is not read (<c
 <tr>
 <td><code class="nw">capture_bytes</code></td>
 <td>nonnegative integer</td>
-<td><code class="nw">0</code></td>
-<td>Maximum raw stdout bytes for one native command substitution. Counting includes trailing newlines. Overflow stops the enclosing command with status 65.</td>
+<td><code class="nw">1073741824</code> (1 GiB)</td>
+<td>Maximum raw stdout bytes for one native command substitution, <code class="nw">$(...)</code>, which holds all of its output in memory. Counting includes trailing newlines. Overflow stops the enclosing command with status 65 and prints how to stream the output instead (pipe it into another program, into a file, or into a function that reads it line by line).</td>
 </tr>
 <tr>
 <td><code class="nw">undo_bytes</code></td>
@@ -457,14 +457,14 @@ top-level <code class="nw">shell = &quot;...&quot;</code> string is not read (<c
 <tr>
 <td><code class="nw">history_bytes</code></td>
 <td>nonnegative integer</td>
-<td><code class="nw">0</code></td>
-<td>Maximum retained command-text bytes in each of the native and launching-shell suggestion histories. Native records stay on disk and remain available through Up/Down and Ctrl+R.</td>
+<td><code class="nw">4194304</code> (4 MiB)</td>
+<td>Maximum retained command-text bytes in each of the native and launching-shell suggestion histories. Native records stay on disk and remain available through Up/Down and Ctrl+R, which searches the newest 32 MiB of <code class="nw">history.jsonl</code>.</td>
 </tr>
 <tr>
 <td><code class="nw">history_entries</code></td>
 <td>nonnegative integer</td>
-<td><code class="nw">0</code></td>
-<td>Maximum retained records in each history source. When both history limits are set, both apply.</td>
+<td><code class="nw">10000</code></td>
+<td>Maximum retained records in each history source. Both history limits apply.</td>
 </tr>
 <tr>
 <td><code class="nw">compinit_guard</code></td>
