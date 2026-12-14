@@ -6,7 +6,7 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
-## Unreleased
+## 16.0.0
 
 - **The native shell refuses a line whose aliases expand past a limit.** An
   alias whose definition runs another alias twice doubles with each level;

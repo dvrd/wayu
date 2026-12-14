@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [16.0.0] - 2026-12-14
+
+### ⚠ Upgrade notes
+
+- **native**: In the native shell a line whose aliases nest more than 64
+levels or expand to more than 65,536 words fails with status 2 and runs
+nothing; a 1,025th concurrent background job fails with status 1. Plugin
+files that are symlinks leading outside the plugin or to a device are no
+longer sourced or scanned, and the conflict check skips files over 4 MiB.
+- Wayu refuses config and data files that are not regular
+files or are larger than 16 MiB (scripts 64 MiB, the secrets key file
+4 KiB), with "not a regular file" or "larger than the 16 MiB wayu reads"
+and the status each command uses for an unreadable file. Commands wayu runs
+to read a value are stopped after 30 s. The native shell skips a history
+write when another session holds the history lock for more than 1 s.
+- **native**: The native shell keeps at most 10,000 commands or 4 MiB of
+each history source in memory unless [settings] history_entries /
+history_bytes say otherwise (0 = no limit); Ctrl+R searches the newest
+32 MiB of history.jsonl; Up/Down skips a record over 16 MiB.
+- When memory runs out wayu prints "wayu: out of memory" and
+exits 71 instead of continuing with missing data.
+- **native**: `read` fails (status 1) on a line over 16 MiB, `defer`
+fails (status 1) past 10,000 pending commands, and the line editor refuses
+edits past 16 MiB.
+- **native**: A command substitution whose output passes 1 GiB stops the
+command with status 65 unless [settings] capture_bytes says otherwise
+(0 = no limit).
+
+### Fixed
+
+- **native**: Bound alias expansion, loop and script memory, background jobs and plugin files
+- Read only bounded regular files, and bound waits on git and the history lock
+- **native**: Keep 10,000 commands of history in memory by default and bound Ctrl+R's read
+- Stop with exit 71 when an allocation fails
+- **native**: Don't fail a command substitution when setpgid races
+- **native**: Bound read, defer, the edit line and suggestion memory; harden signal handlers
+- **native**: Stop a command substitution at 1 GiB by default and explain how to stream
 ## [15.0.0] - 2026-12-11
 
 ### ⚠ Upgrade notes
@@ -1682,6 +1719,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[16.0.0]: https://github.com/dvrd/wayu/releases/tag/v16.0.0
 [15.0.0]: https://github.com/dvrd/wayu/releases/tag/v15.0.0
 [14.0.0]: https://github.com/dvrd/wayu/releases/tag/v14.0.0
 [13.0.0]: https://github.com/dvrd/wayu/releases/tag/v13.0.0
