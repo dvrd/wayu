@@ -11,7 +11,7 @@ allocation didn't matter, exactly the normal result. A signal (crash), a
 hang, or exit 0 with different output (corruption) fails the sweep. Each
 writing command runs in a fresh copy of a prepared home.
 """
-import os, shutil, signal, subprocess, sys, tempfile
+import os, shutil, signal, subprocess, sys, tempfile, time
 
 SCENARIOS = {
     'native -c': (['-c', 'x=$(echo hi); for i in 1 2; do y="$x$i"; done; echo "$y"'], False),
@@ -24,6 +24,21 @@ SCENARIOS = {
 def env_for(home):
     return {'PATH': '/usr/bin:/bin', 'HOME': home, 'WAYU_CONFIG_DIR': home + '/c',
             'WAYU_DATA_DIR': home + '/d', 'SHELL': '/bin/zsh', 'NO_COLOR': '1', 'LANG': 'C'}
+
+
+def copy_home(template, home):
+    """Copy the prepared home. The zcompile that init and alias add start in
+    the background can still be renaming its .tmp files in the template: skip
+    those and retry a copy that raced a rename."""
+    for attempt in range(5):
+        try:
+            shutil.copytree(template, home, ignore=shutil.ignore_patterns('*.tmp', '*.tmp.*'))
+            return
+        except shutil.Error:
+            if attempt == 4:
+                raise
+            shutil.rmtree(home, ignore_errors=True)
+            time.sleep(0.2)
 
 
 def run(binary, args, home, n):
@@ -51,7 +66,7 @@ def main():
     failures = 0
     for name, (args, writes) in SCENARIOS.items():
         home = os.path.join(root, 'base-' + name.replace(' ', '_'))
-        shutil.copytree(template, home)
+        copy_home(template, home)
         code, base_out, base_err = run(binary, args, home, 0)
         counts = [l for l in base_err.decode().splitlines() if l.startswith('wayu-alloc-count ')]
         if code != 0 or not counts:
@@ -62,7 +77,7 @@ def main():
         for n in range(1, total + 1):
             if writes:
                 home = os.path.join(root, '%s-%d' % (name.replace(' ', '_'), n))
-                shutil.copytree(template, home)
+                copy_home(template, home)
             rc, out, err = run(binary, args, home, n)
             if rc is None:
                 bad.append((n, 'hung'))

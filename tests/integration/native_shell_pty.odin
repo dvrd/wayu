@@ -1151,10 +1151,7 @@ native_history_picker :: proc(t: ^testing.T) {
 	send(t, fd, "\x07\x12exit 3\r")
 	expect_text(t, fd, "\x1b[?2004lran\r\n")
 	expect_text(t, fd, "wayu> ")
-	lines := strings.split_lines(
-		strings.trim_right(read_fixture(t, history), "\n"),
-		context.temp_allocator,
-	)
+	lines := history_records(t, history, 6)
 	testing.expect_value(t, len(lines), 6)
 	if len(lines) == 6 {
 		testing.expectf(
