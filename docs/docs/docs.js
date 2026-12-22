@@ -21,7 +21,8 @@
     return { id: a.dataset.page, title: a.textContent.trim(), url: a.getAttribute('href') };
   });
   var current = pagesEl.querySelector('a[aria-current="page"]');
-  var currentId = current ? current.dataset.page : '';
+  // The overview link is current on /docs/ and names no page.
+  var currentId = (current && current.dataset.page) || '';
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
@@ -66,7 +67,7 @@
   }
 
   /* ── Code: highlight.js colors, copy buttons ─────────────────────── */
-  var LANG_ALIAS = { zsh: 'bash', sh: 'bash', shell: 'bash', toml: 'ini', conf: 'ini' };
+  var LANG_ALIAS = { zsh: 'bash', sh: 'bash', shell: 'bash', toml: 'ini', conf: 'ini', json5: 'json' };
   function highlightAll() {
     if (!window.hljs) return;
     article.querySelectorAll('pre code[class*="language-"]').forEach(function (code) {
@@ -141,11 +142,14 @@
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
     });
-    // Keep the active entry visible in the right rail.
+    // Keep the active entry visible in the right rail; back at the top of
+    // the page, the rail goes back to its top too.
     var cur = tocEl.querySelector('a.active');
     if (cur && !rail.hidden) {
       var rr = rail.getBoundingClientRect(), cr = cur.getBoundingClientRect();
       if (cr.top < rr.top + 40 || cr.bottom > rr.bottom - 40) rail.scrollTop += cr.top - rr.top - rr.height / 3;
+    } else if (!cur) {
+      rail.scrollTop = 0;
     }
   }
   window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(spy); } }, { passive: true });

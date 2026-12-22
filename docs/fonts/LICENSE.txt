@@ -1,7 +1,19 @@
-Latin subsets of two SIL Open Font License 1.1 fonts (https://openfontlicense.org),
-instanced with fontTools to the weights the site uses:
+recursive.woff2 is a subset of Recursive, licensed under the SIL Open Font
+License 1.1 (https://openfontlicense.org).
+Copyright 2020 The Recursive Project Authors (https://github.com/arrowtype/recursive)
 
-- geist.woff2: Geist, wght 400–600.
-  Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
-- geist-mono.woff2: Geist Mono, wght 400–600.
-  Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+One variable font for the whole site: the MONO axis is kept (0 = the
+proportional text face, 1 = the monospace used for code and terminals), wght
+is limited to 380–900, and CASL, CRSV and slnt are pinned. Built with
+fontTools from "Recursive[CASL,CRSV,MONO,slnt,wght].ttf"
+(https://github.com/google/fonts/tree/main/ofl/recursive):
+
+  fonttools varLib.instancer "Recursive[CASL,CRSV,MONO,slnt,wght].ttf" \
+    CASL=0 CRSV=0.5 slnt=0 wght=380:900 -o recursive-instance.ttf
+  pyftsubset recursive-instance.ttf --flavor=woff2 --no-hinting --desubroutinize \
+    --layout-features=kern,liga,calt,ccmp,locl,mark,mkmk,rvrn,rlig,zero,ss10,case,pnum \
+    --unicodes=U+0020-007E,U+00A0-00FF,U+0131,U+0152,U+0153,U+02C6,U+02DC,U+2013,U+2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032,U+2033,U+2039,U+203A,U+20AC,U+2122,U+2190-2193,U+2212,U+2215,U+2219,U+221E,U+2248,U+2260,U+2264,U+2265,U+25A0,U+25A1,U+25B2,U+25B6,U+25BC,U+25C0,U+25C6,U+2713 \
+    --output-file=recursive.woff2
+
+A character outside that list (❯, ➜, box drawing) falls back to the system
+monospace; add its code point to --unicodes when Recursive has the glyph.
