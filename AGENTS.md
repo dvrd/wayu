@@ -59,7 +59,7 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 WAYU_BIN=$PWD/bin/wayu ./build_it integration integration.exit_codes   # skip the rebuild
 ```
 
-**Website** (`docs/`, GitHub Pages at wayu.dvrd.io): `./build_it docs` renders each docs page from `docs/*.md` (`build/markdown`) into `build/docs_shell.html` as static `docs/docs/<id>/index.html`, plus the overview, `docs/sitemap.xml` and the landing page's test count (`build/site.odin`, page list in `DOC_PAGES`); `docs/docs/docs.css` / `docs.js` are hand-written. Run it after editing any of those: `./build_it docs --check` (CI) fails on a stale generated file.
+**Website** (`docs/`, GitHub Pages at wayu.dvrd.io): `./build_it docs` renders each docs page from `docs/*.md` (`build/markdown`) into `build/docs_shell.html` as static `docs/docs/<id>/index.html`, plus the overview, `docs/sitemap.xml` and the landing page's test count (`build/site.odin`, pages and their sidebar groups in `DOC_PAGES`). Run it after editing any of those: `./build_it docs --check` (CI) fails on a stale generated file. Hand-written: `docs/index.html` (the landing page, its styles and scripts inline), `docs/404.html`, `docs/ui.css` (tokens and components every page shares), `docs/docs/docs.css` / `docs.js`. The landing page's terminal replays recorded wayu output (the `demo-rec` JSON): record it again when that output changes.
 
 ## Branching & releases
 

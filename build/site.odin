@@ -27,63 +27,74 @@ Doc_Page :: struct {
 	file:  string, // under docs/
 	title: string,
 	desc:  string,
+	group: string, // sidebar and overview heading; a group's pages are adjacent
 }
 
-// Sidebar, pager and sitemap order.
+// Sidebar, overview, pager and sitemap order. The first page is the one the
+// overview sends new readers to.
 DOC_PAGES :: [?]Doc_Page {
 	{
 		"quickstart",
 		"quickstart.md",
 		"Quickstart",
 		"Install, the one rc line, your first entries and secrets, and bringing over an existing rc file.",
+		"Start",
 	},
 	{
 		"cli",
 		"cli.md",
 		"CLI reference",
-		"Every command, action and flag, the --json shapes and the exit codes.",
+		"Every command, action and flag, the JSON output and the exit codes.",
+		"Reference",
 	},
 	{
 		"config",
 		"config-reference.md",
 		"Configuration",
 		"wayu.toml, entries.json, hooks, plugins and the files wayu generates.",
-	},
-	{
-		"stability",
-		"STABILITY.md",
-		"Stability",
-		"What a release promises from 7.0 on: stable surfaces, migrations, deprecation, platforms.",
-	},
-	{
-		"upgrading",
-		"UPGRADING.md",
-		"Upgrading",
-		"User-visible behavior changes per release, with the steps to follow.",
+		"Reference",
 	},
 	{
 		"compatibility",
 		"compatibility.md",
 		"Compatibility",
 		"Coexistence recipes and pinned tests for shell tools and dotfiles managers.",
+		"Reference",
+	},
+	{
+		"upgrading",
+		"UPGRADING.md",
+		"Upgrading",
+		"User-visible behavior changes per release, with the steps to follow.",
+		"Releases",
+	},
+	{
+		"stability",
+		"STABILITY.md",
+		"Stability",
+		"What a release promises from 7.0 on: stable surfaces, migrations, deprecation, platforms.",
+		"Releases",
 	},
 	{
 		"benchmarks",
 		"benchmarks.md",
 		"Benchmarks",
 		"Reproduce startup budgets and comparative measurements with raw evidence.",
+		"Evidence",
 	},
 	{
 		"validation",
 		"validation.md",
 		"Validation",
 		"Release gates, failure testing, candidate trials, evidence and their limits.",
+		"Evidence",
 	},
 	{
 		"security-review",
 		"security-review.md",
 		"Security review",
 		"Scope and evidence for the pending independent review of multi-machine secrets.",
+		"Evidence",
 	},
 }
 
@@ -207,13 +218,34 @@ redirects_js :: proc() -> string {
 	return strings.to_string(b)
 }
 
-// Sidebar links; the current page's entry carries its table of contents.
+// Sidebar: the overview link, then the pages under their group headings.
+// current is the index of the page being rendered (-1: the overview); its
+// entry carries its table of contents.
 sidebar :: proc(current: int, toc: string) -> string {
 	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(
+		&b,
+		"          <ul class=\"pages\"><li><a href=\"/docs/\"%s>Overview</a></li></ul>\n",
+		NAV_CURRENT if current == -1 else "",
+	)
+	group := ""
 	for p, i in DOC_PAGES {
-		fmt.sbprintf(&b, `          <li><a href="%s" data-page="%s"`, page_url(p.id), p.id)
+		if p.group != group {
+			if group != "" {
+				strings.write_string(&b, "          </ul>\n")
+			}
+			group = p.group
+			fmt.sbprintf(
+				&b,
+				"          <p class=\"side-label\" id=\"g-%d\">%s</p>\n          <ul class=\"pages\" aria-labelledby=\"g-%d\">\n",
+				i,
+				html_escape(group),
+				i,
+			)
+		}
+		fmt.sbprintf(&b, `            <li><a href="%s" data-page="%s"`, page_url(p.id), p.id)
 		if i == current {
-			strings.write_string(&b, ` aria-current="page"`)
+			strings.write_string(&b, NAV_CURRENT)
 		}
 		fmt.sbprintf(&b, ">%s</a>", html_escape(p.title))
 		if i == current && toc != "" {
@@ -221,35 +253,87 @@ sidebar :: proc(current: int, toc: string) -> string {
 		}
 		strings.write_string(&b, "</li>\n")
 	}
+	if group != "" {
+		strings.write_string(&b, "          </ul>\n")
+	}
 	return strings.to_string(b)
 }
 
-page_cards :: proc() -> string {
+NAV_CURRENT :: ` aria-current="page"`
+
+// The header's Docs, CLI and Config links: the one for the page being
+// rendered is the current page; on any other docs page, Docs is the current
+// section. id is "" for the overview.
+header_nav :: proc(values: ^map[string]string, id: string) {
+	values["nav_docs"] = ` aria-current="true"`
+	values["nav_cli"] = ""
+	values["nav_config"] = ""
+	switch id {
+	case "":
+		values["nav_docs"] = NAV_CURRENT
+	case "cli":
+		values["nav_docs"] = ""
+		values["nav_cli"] = NAV_CURRENT
+	case "config":
+		values["nav_docs"] = ""
+		values["nav_config"] = NAV_CURRENT
+	}
+}
+
+// The overview's index: every page after the first under its group heading
+// (the first page is the "Start here" link above the index).
+page_index :: proc() -> string {
 	b := strings.builder_make(context.temp_allocator)
-	for p in DOC_PAGES {
+	group := ""
+	for p, i in DOC_PAGES {
+		if i == 0 {
+			continue
+		}
+		if p.group != group {
+			if group != "" {
+				strings.write_string(&b, "</ul></section>\n")
+			}
+			group = p.group
+			fmt.sbprintf(
+				&b,
+				"            <section class=\"index-group\" aria-labelledby=\"ig-%d\"><h2 id=\"ig-%d\">%s</h2><ul>",
+				i,
+				i,
+				html_escape(group),
+			)
+		}
 		fmt.sbprintf(
 			&b,
-			`<a href="%s"><strong>%s</strong>%s</a>`,
+			`<li><a href="%s"><strong>%s</strong><span>%s</span></a></li>`,
 			page_url(p.id),
 			html_escape(p.title),
 			html_escape(p.desc),
 		)
 	}
+	if group != "" {
+		strings.write_string(&b, "</ul></section>\n")
+	}
 	return strings.to_string(b)
 }
 
 render_overview :: proc(shell: string) -> string {
+	pages := DOC_PAGES
+	first := pages[0]
 	article := fmt.tprintf(
 		`        <div class="state">
           <p class="doc-meta"><span class="crumb">Docs</span></p>
-          <h1>wayu documentation</h1>
-          <p>The reference for every command and config file, rendered from the Markdown in the repository, so it always matches the release on <code>main</code>. New here? Start with the <a href="%s">Quickstart</a>, then keep the CLI reference open.</p>
-          <div class="cards">%s</div>
+          <h1>Documentation</h1>
+          <p class="lead">Every command, flag and config file of wayu. These pages are rendered from the Markdown in the repository, so they describe the latest release.</p>
+          <a class="start" href="%s"><span class="start-label">Start here</span><strong>%s</strong><span class="start-text">%s</span></a>
+          <div class="index">
+%s          </div>
           <p class="foot">Press <kbd>/</kbd> to search every page.</p>
         </div>
 `,
-		page_url("quickstart"),
-		page_cards(),
+		page_url(first.id),
+		html_escape(first.title),
+		html_escape(first.desc),
+		page_index(),
 	)
 	values := make(map[string]string, context.temp_allocator)
 	values["source"] = "*.md"
@@ -258,10 +342,12 @@ render_overview :: proc(shell: string) -> string {
 	values["url"] = SITE_URL + "/docs/"
 	values["og_type"] = "website"
 	values["redirects"] = redirects_js()
+	values["body_class"] = "docs-overview"
 	values["pages"] = sidebar(-1, "")
 	values["article"] = article
 	values["toc"] = ""
 	values["rail_hidden"] = " hidden"
+	header_nav(&values, "")
 	return fill(shell, values)
 }
 
@@ -339,12 +425,12 @@ render_doc_page :: proc(shell: string, index: int) -> string {
 	}
 
 	article := fmt.tprintf(
-		`        <p class="doc-meta"><span class="crumb">Docs / %s</span><a href="%sdocs/%s">Source: docs/%s</a></p>
+		`        <p class="doc-meta"><span class="crumb">%s</span><a href="%sdocs/%s">Source: docs/%s</a></p>
         <div class="md">
 %s        </div>
         <nav class="pager" aria-label="Previous and next page">%s</nav>
 `,
-		html_escape(page.title),
+		html_escape(page.group),
 		REPO_BLOB,
 		page.file,
 		page.file,
@@ -359,10 +445,12 @@ render_doc_page :: proc(shell: string, index: int) -> string {
 	values["url"] = fmt.tprintf("%s%s", SITE_URL, page_url(page.id))
 	values["og_type"] = "article"
 	values["redirects"] = redirects_js()
+	values["body_class"] = "docs-page"
 	values["pages"] = sidebar(index, toc_html)
 	values["article"] = article
 	values["toc"] = toc_html if toc_html == "" else fmt.tprintf("        %s\n", toc_html)
 	values["rail_hidden"] = " hidden" if toc_html == "" else ""
+	header_nav(&values, page.id)
 	return fill(shell, values)
 }
 
