@@ -256,6 +256,16 @@ main :: proc() {
 	}
 
 	// Internal callback from the generated interactive shell hooks.
+	if len(os.args) == 2 && os.args[1] == "__zcompile" {
+		wayu.shell = .ZSH
+		for name in ([]string{"core", "plugins", "turbo"}) {
+			zcompile_file(fmt.tprintf("%s/%s.zsh", wayu.data, name))
+		}
+
+		flush_zcompile_batch()
+		return
+	}
+
 	if len(os.args) == 3 && os.args[1] == "__warp_visit" {
 		if !native_jump_record(os.args[2]) {
 			wayu_exit(EXIT_IOERR)

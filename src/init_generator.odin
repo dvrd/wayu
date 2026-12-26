@@ -1012,9 +1012,10 @@ HELPER_EVALCACHE_FISH :: `function _wayu_evalcache
     test -s $cache_file; and read -l line <$cache_file
     if test "$line" != "$sig"
         command mkdir -p -- $base/wayu/evalcache
-        set -l out (command $argv 2>/dev/null; echo "wayu-status:$status")
+        set -l out (command $argv 2>/dev/null)
+        set -l rc $status
         set -l tmp $cache_file.tmp.$fish_pid
-        if test "$out[-1]" = wayu-status:0; and set -q out[2]; and printf '%s\n' $sig $out[1..-2] >$tmp
+        if test $rc = 0; and set -q out[1]; and printf '%s\n' $sig $out >$tmp
             command mv -f -- $tmp $cache_file
         else
             command rm -f -- $tmp
@@ -1759,7 +1760,8 @@ autosuggest_style_valid :: proc(style: string) -> bool {
 }
 
 // `[settings] autosuggest` (OKAMI-376): fish-like suggestions from history,
-// built into core.zsh. Interactive zsh >= 5.3 with zle only; nothing forks.
+// built into core.zsh. Interactive zsh >= 5.3 with zle only. One startup
+// subshell to inspect key bindings, no forks while editing.
 //
 // The zsh-autosuggestions plugin wraps every zle widget at the first prompt
 // (and by default re-wraps them before every prompt). Here the suggestion
@@ -1978,9 +1980,18 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
       zle -N $w _wayu_suggest_$w
     done
     local map key direction binding
+    # Capture the four builtin queries together in one subshell.
+    local -a bindings=( "${(@f)$(
+      for key in '^N' '^P'; do
+        for map in emacs viins; do
+          bindkey -M $map "$key" || print -r -- custom
+        done
+      done
+    )}" )
+    local -i slot=0
     for direction key in next '^N' previous '^P'; do
       for map in emacs viins; do
-        binding=$(bindkey -M $map "$key")
+        binding=$bindings[++slot]
         # Leave macros and custom key bindings in place.
         case ${binding##* } in
           up-line-or-history|down-line-or-history|vi-up-line-or-history|vi-down-line-or-history|self-insert|undefined-key|_wayu_toggle_prompt) ;;
@@ -2317,59 +2328,57 @@ _wayu_evalcache() {
 
 // zsh-only helpers: built-in zsh-defer (interactive shells; a no-op
 // elsewhere, where nothing ever drained the queue). The queue drains one
-// command per idle moment of the line editor once the prompt is drawn: a
-// `zle -F` handler on a /dev/null fd (always readable) runs as soon as zle
-// waits for input — no fork, no signal (it used a precmd hook, which runs
-// before the prompt is drawn, plus `sleep 0.1 && kill -USR1` subshells, and
-// owned TRAPUSR1; OKAMI-375).
+// command per idle moment of the line editor. The fd is immediately
+// readable unless a delay was requested. Only the timer runs in a child.
 HELPER_ZSH_DEFER :: `
-# ============================================================================
-# ZSH-DEFER BUILT-IN - Implementation without external plugin
-# Defers execution until the prompt is drawn and the line editor is idle
-# ============================================================================
 if [[ -o interactive ]]; then
-  # Deferred command queue
-  (( ${+_wayu_defer_queue} )) || typeset -ga _wayu_defer_queue
+  # Each queue item stores an argument count and a delay. Keep the actual
+  # arguments in a parallel array so empty words and whitespace survive.
+  typeset -ga _wayu_defer_queue _wayu_defer_argv _wayu_defer_delays
   typeset -g _wayu_defer_fd="${_wayu_defer_fd-}"
 
   function zsh-defer {
     local delay=0
-    while [[ "$1" == -* ]]; do
+    while [[ "${1-}" == -* ]]; do
       case "$1" in
-        -t|--time) delay="$2"; shift 2 ;;
+        --) shift; break ;;
+        -t|--time)
+          [[ ${2-} == (<->|<->.<->|.<->) ]] || return 2
+          delay="$2"
+          shift 2 ;;
         *) shift ;;
       esac
     done
-    local cmd="$*"
-    [[ -n "$cmd" ]] || return 0
-    _wayu_defer_queue+=("$cmd:$delay")
+    (( $# )) || return 0
+    _wayu_defer_queue+=("$#")
+    _wayu_defer_delays+=("$delay")
+    _wayu_defer_argv+=("$@")
     _wayu_defer_arm
-    return 0
   }
 
-  # Process one deferred command
   function _wayu_defer_process_one {
-    (( ${#_wayu_defer_queue} )) || return 0
-    local item="${_wayu_defer_queue[@]:0:1}"  # first item, with or without KSH_ARRAYS
-    local cmd="${item%:*}"
-    local delay="${item##*:}"
-    shift _wayu_defer_queue
-    if [[ "$delay" != "0" && -n "$delay" ]]; then
-      (command sleep "$delay" && eval "$cmd") &!
-    else
-      eval "$cmd"
-    fi
+    (( ${#_wayu_defer_queue[@]} )) || return 0
+    local n="${_wayu_defer_queue[@]:0:1}"
+    local -a _wayu_args=( "${_wayu_defer_argv[@]:0:$n}" )
+    shift "$n" _wayu_defer_argv
+    shift _wayu_defer_queue _wayu_defer_delays
+    "${_wayu_args[@]}"
     return 0
   }
 
   function _wayu_defer_arm {
     [[ -z $_wayu_defer_fd ]] || return 0
-    {
-      exec {_wayu_defer_fd}</dev/null &&
-        zle -N _wayu_defer_resume &&
-        zle -F -w $_wayu_defer_fd _wayu_defer_resume
-    } 2>/dev/null || _wayu_defer_fd=""
-    return 0
+    local delay="${_wayu_defer_delays[@]:0:1}"
+    if [[ $delay == 0 ]]; then
+      exec {_wayu_defer_fd}</dev/null || return 1
+    else
+      exec {_wayu_defer_fd}< <(command sleep "$delay") || return 1
+    fi
+    if ! zle -N _wayu_defer_resume || ! zle -F -w $_wayu_defer_fd _wayu_defer_resume; then
+      exec {_wayu_defer_fd}<&-
+      _wayu_defer_fd=""
+      return 1
+    fi
   }
 
   # zle -F widget: run one queued command, then wait for the next idle moment.
@@ -2378,12 +2387,12 @@ if [[ -o interactive ]]; then
     exec {_wayu_defer_fd}<&-
     _wayu_defer_fd=""
     _wayu_defer_process_one
-    (( ${#_wayu_defer_queue} )) && _wayu_defer_arm
+    (( ${#_wayu_defer_queue[@]} )) && _wayu_defer_arm
     zle reset-prompt 2>/dev/null
     zle -R 2>/dev/null
     return 0
   }
-  (( ${#_wayu_defer_queue} )) && _wayu_defer_arm
+  (( ${#_wayu_defer_queue[@]} )) && _wayu_defer_arm
 else
   function zsh-defer { return 0; }
 fi
@@ -2392,13 +2401,8 @@ fi
 # WAYU COMPILE - Compile init files to bytecode (manual command)
 # ============================================================================
 wayu_compile() {
-  local f d=@WAYU_DATA_DIR@
-  echo "Compiling init files to bytecode..."
-  for f in core plugins turbo; do
-    [[ -f "$d/$f.zsh" ]] || continue
-    zcompile "$d/$f.zsh" 2>/dev/null && echo "✓ $f.zsh"
-  done
-  echo "Done. Loading 2-3x faster."
+  _wayu_refresh_bin
+  WAYU_DATA_DIR=@WAYU_DATA_DIR@ command "${_WAYU_BIN:-wayu}" __zcompile
 }
 `
 

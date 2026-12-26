@@ -8,6 +8,11 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`zsh-defer` preserves arguments.** Pass the command and its arguments
+  separately. For example, use `zsh-defer source "$file"`. A delay
+  (`-t`) now keeps shell changes. `wayu_compile` queues bytecode generation
+  in the background. Fish caches successful tool output even when it
+  has no final newline.
 - **`wayu watch` survives a malformed store** and retries on the next
   change. It also watches newly created inputs and `config.<ext>`.
   `status` leaves stale PID files alone. `stop` cleans them up. A dry run

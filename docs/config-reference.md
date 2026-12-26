@@ -323,6 +323,18 @@ if neither history has a match. Cycling reuses Atuin results for the same prefix
   suggested (ties: alphabetical), e.g. `no` → `node` if no `no…` command is
   shorter. No completion strategy beyond that.
 
+#### Generated zsh helpers
+
+In interactive zsh, `zsh-defer [-t seconds] [--] command [argument…]`
+queues a command for the line editor's next idle moment. It preserves
+the arguments, including empty strings. The timer runs in a child and
+the command runs in the current shell. For several commands or a pipeline,
+put the code in a function and defer the function by name.
+
+`wayu_compile` queues background bytecode compilation of `core.zsh`,
+`plugins.zsh` and `turbo.zsh` in the current setup's data directory.
+It uses the same snapshot checks and lock as `wayu build`.
+
 #### Syntax highlighting
 
 In the native shell, `[settings] highlight = true` colors the editable command
