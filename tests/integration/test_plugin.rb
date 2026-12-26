@@ -2158,6 +2158,11 @@ class PluginIntegrationTest
       deadline = Time.now + 20
       sleep 0.05 until File.exist?(pid_file) && File.size?(pid_file) || Time.now > deadline
       ssh_pid = File.read(pid_file).to_i rescue 0
+      # A blocked network checkout may serialize plugin writers, but cannot
+      # hold up an unrelated configuration update.
+      _, update = run_wayu_in(@tmp_home, "alias", "add", "git_wait_probe", "true",
+                               env: { "WAYU_LOCK_WAIT" => "1" })
+      failures << "config blocked by git" unless update.success?
       Process.kill(sig, wayu)
       st = begin
         Timeout.timeout(10) { Process.wait2(wayu)[1] }

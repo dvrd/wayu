@@ -20,8 +20,9 @@ handle_plugin_restore :: proc(args: []string) {
 // saved, remove only directories this invocation created; existing working
 // trees and the imported plugins.json remain untouched.
 plugin_restore :: proc() -> (int, string) {
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	lock := plugin_lock()
+	defer if lock != nil do os.close(lock)
+
 	config, ok := read_plugin_config_json(relocate = true)
 	defer cleanup_plugin_config_json(&config)
 	if !ok do return EXIT_CONFIG, "Cannot restore invalid plugins.json"
@@ -155,6 +156,11 @@ plugin_restore :: proc() -> (int, string) {
 		p.git.commit = commit
 		print_success("Restored plugin '%s'", p.name)
 	}
+	if !config_lock_acquire() {
+		return EXIT_IOERR, "Cannot lock the configuration to restore plugins"
+	}
+	defer config_lock_release()
+
 	if err := plugin_config_save(&config); err != "" do return EXIT_IOERR, err
 	saved = true
 	verified, valid := read_plugin_config_json()

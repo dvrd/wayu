@@ -313,7 +313,9 @@ matching `origin` and be a real directory owned by you. Adoption keeps your
 local edits and loads those files in new shells. A name registered to
 another URL is an error (`65`). To unpin a detached checkout, set
 `git.ref_type` to `"Branch"`, `git.pinned_ref` to `""` and `git.branch`
-to the desired branch name in `plugins.json`. Plugin backup, save and
+to the desired branch name in `plugins.json`. Plugin writers serialize on `.wayu.plugins.lock` in the
+data directory. They take the shared configuration lock only after Git
+has finished its network operations. Plugin backup, save and
 loader publication failures exit `74`.
 
 `plugin add` exits `66` when the named plugin is registered but its checkout

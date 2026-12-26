@@ -3,11 +3,43 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:sys/posix"
+
+// All plugin writers take this lock first. It protects checkouts and the
+// registry during network operations without excluding unrelated changes
+// to entries.json. Acquire the config lock only for backup and publication.
+// Never acquire the plugin lock while holding the config lock.
+plugin_lock :: proc() -> ^os.File {
+	if wayu.dry_run {
+		return nil
+	}
+
+	if !os.is_dir(wayu.data) && make_wayu_dir(wayu.data) != nil {
+		print_error_simple("Cannot create the data directory for the plugin lock")
+		wayu_exit(EXIT_CANTCREAT)
+	}
+
+	path := fmt.tprintf("%s/.wayu.plugins.lock", wayu.data)
+	f, err := os.open(path, {.Read, .Write, .Create}, os.perm_number(0o600))
+	if err != nil {
+		print_error_simple("Cannot open plugin lock %s", path)
+		wayu_exit(EXIT_IOERR)
+	}
+
+	if !wayu_lock_wait(posix.FD(os.fd(f)), path) {
+		os.close(f)
+		wayu_exit(EXIT_IOERR)
+	}
+
+	return f
+}
+
 handle_plugin_check :: proc(args: []string) {
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 
 	// Read plugin configuration
 	config, ok := read_plugin_config_json()
@@ -128,6 +160,9 @@ handle_plugin_check :: proc(args: []string) {
 
 	// Save updated metadata (last_checked timestamps)
 	if !wayu.dry_run {
+		config_lock_acquire_or_exit()
+		defer config_lock_release()
+
 		if err := plugin_config_save(&config); err != "" {
 			print_error_simple("%s", err)
 			wayu_exit(EXIT_IOERR)
@@ -345,10 +380,11 @@ handle_plugin_update :: proc(args: []string) {
 
 	update_all := args[0] == "--all" || args[0] == "-a"
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 
 	// Read plugin configuration
 	config, ok := read_plugin_config_json()
@@ -485,15 +521,13 @@ handle_plugin_update :: proc(args: []string) {
 
 	fmt.println()
 
-	// Save updated metadata
-	if !wayu.dry_run {
-		// Back up (pruned), then write updated config
-		if err := plugin_config_save(&config); err != "" {
-			print_error_simple("%s", err)
-			wayu_exit(EXIT_IOERR)
-		}
-	} else {
-		print_info("[DRY RUN] Would save updated metadata")
+	// Serialize registry publication and the loader refresh together.
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
+
+	if err := plugin_config_save(&config); err != "" {
+		print_error_simple("%s", err)
+		wayu_exit(EXIT_IOERR)
 	}
 
 	// Summary
@@ -601,9 +635,8 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 
 	plugin_name := args[0]
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes. Every path out
-	// of this proc is os.exit, which drops the lock with the process.
+	// Every branch exits the process, releasing both locks.
+	_ = plugin_lock()
 	config_lock_acquire_or_exit()
 
 	// 2. Read plugin configuration
@@ -720,10 +753,14 @@ handle_plugin_priority :: proc(args: []string) {
 		wayu_exit(EXIT_USAGE)
 	}
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
+
 
 	// 3. Read config
 	config, read_ok := read_plugin_config_json()
@@ -881,13 +918,11 @@ handle_plugin_add :: proc(args: []string) {
 		hook_pre_plugin_install(info.name)
 	}
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
-	config_lock_acquire_or_exit()
-	locked := true
-	defer if locked {
-		config_lock_release()
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
 	}
+
 
 	// Read current config
 	config, ok := read_plugin_config_json()
@@ -1113,6 +1148,14 @@ handle_plugin_add :: proc(args: []string) {
 		return
 	}
 
+	if !config_lock_acquire() {
+		if !existed_before {
+			remove_cloned_plugin_dir(plugin_path, plugins_dir)
+		}
+
+		wayu_exit(EXIT_IOERR)
+	}
+
 	// Back up (pruned), then write config
 	if err := plugin_config_save(&config); err != "" {
 		if !existed_before {
@@ -1153,7 +1196,8 @@ handle_plugin_add :: proc(args: []string) {
 	warn_plugin_conflicts(info.name)
 
 	config_lock_release()
-	locked = false
+	os.close(lock)
+	lock = nil
 	hook_post_plugin_install(info.name)
 }
 
@@ -1342,10 +1386,14 @@ handle_plugin_list :: proc(args: []string) {
 
 // Handle plugin remove command
 handle_plugin_remove :: proc(args: []string) {
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
+
 
 	// Read plugin configuration
 	config, ok := read_plugin_config_json()
