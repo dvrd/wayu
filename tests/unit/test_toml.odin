@@ -200,6 +200,7 @@ test_toml_schema_types :: proc(t: ^testing.T) {
 		},
 		{"tools.zoxide.kind = 1\n", "tools.zoxide.kind must be a string"},
 	}
+
 	for row in rows {
 		issues := wayu.toml_content_schema_issues(row[0])
 		line := strings.count(row[0], "\n")

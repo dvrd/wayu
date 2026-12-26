@@ -1708,9 +1708,9 @@ is <code>eval &#39;command&#39; (string escape -- $argv)</code> (what fish&#39;s
 the command is never parsed as code when the function is defined; arguments
 pass through literally).
 The command is single-quoted and stored verbatim, so <code class="nw">$VAR</code> in it expands when
-the alias runs. Aliases are emitted sorted by name, last in <code class="nw">core.&lt;ext&gt;</code>
-(after plugins and tools), so an alias never breaks a function wayu or a
-plugin defines.</p>
+the alias runs. Wayu emits aliases in name order at the end of <code class="nw">core.&lt;ext&gt;</code>.
+With <code class="nw">defer_plugins = true</code> in Zsh, plugin loading happens after the first
+prompt, so a plugin can still replace one of those aliases.</p>
 <h3 id="constants">Constants<a class="anchor" href="#constants" aria-label="Link to this section">#</a></h3>
 <p><code>wayu const add GOPATH &#39;$HOME/go&#39;</code>: each entry is a <code class="nw">name</code> and a <code class="nw">value</code>,
 exported as <code class="nw">export NAME=&quot;...&quot;</code> (zsh/bash) or <code class="nw">set -gx NAME &quot;...&quot;</code> (fish), in

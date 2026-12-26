@@ -624,7 +624,9 @@ class HighlightTest
   # vi mode: text objects and operators (ciw, cw, dd, x, p, u).
   def test_vi_text_objects
     print "Test: vi mode: ciw, cw, dd, u, p keep highlighting right... "
-    home, _, env = setup_home('pty_vi_obj', prompt: "vi_mode = true\n")
+    # Both redraw hooks must pass the active yank to the highlighter.
+    home, _, env = setup_home('pty_vi_obj', prompt: "vi_mode = true\n",
+                              settings: "highlight = true\nautosuggest = true\n#{STYLES}\n")
     steps = ['echo foo bar', "\e", 'b', 'ciw', 'ls', PROBE, "\e", '0', 'cw', 'nosuch', PROBE,
              "\e", 'dd', PROBE, 'u', PROBE, '0', 'x', 'p', PROBE]
     _, log = pty_session(home, env, steps)

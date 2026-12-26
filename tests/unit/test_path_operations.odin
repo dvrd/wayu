@@ -323,6 +323,7 @@ test_ops_clean_mask_keeps_what_it_cannot_check :: proc(t: ^testing.T) {
 		{key = "locked", dir = locked_bin},
 		{key = "loop", dir = under_loop},
 	}
+
 	drop := wayu.path_clean_drop_mask(entries, nil)
 	defer delete(drop)
 
@@ -338,7 +339,9 @@ test_ops_clean_mask_keeps_what_it_cannot_check :: proc(t: ^testing.T) {
 	testing.expect_value(t, drop[4], false)
 
 	dirs := []string{here, gone, under_file, locked_bin, under_loop}
+
 	expected := []wayu.Dir_Presence{.Present, .Missing, .Missing, .Unknown, .Unknown}
+
 	for dir, i in dirs {
 		if is_root && dir == locked_bin {
 			continue

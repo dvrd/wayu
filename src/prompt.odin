@@ -572,6 +572,7 @@ PROMPT_GIT_INFO_ZSH :: `_wayu_git_line() {
   (( bytes > 0 && bytes <= 4096 )) || return 1
   REPLY=${data%%$'\n'*}
 }
+
 _wayu_update_git_info() {
   emulate -L zsh
   local d=$PWD g="" top="" l="" REPLY
@@ -1001,9 +1002,13 @@ _wayu_zle_chain zle-line-init _wayu_zle_line_init
 
 # Selecting, toggling and cancelling a region can leave the keymap alone.
 _wayu_visual_redraw() {
+  # ZLE clears the yank flag after a widget unless it passes it on.
+  # Preserve the paste overlay for subsequent redraw hooks.
+  local -i was_yank=${YANK_ACTIVE:-0}
   if [[ $KEYMAP == vicmd || $_WAYU_VI_MODE == VISUAL ]]; then
     _wayu_vi_mode_from_keymap
   fi
+  (( was_yank )) && zle -f yank
   return 0
 }
 zle -N _wayu_visual_redraw
@@ -1328,6 +1333,7 @@ _wayu_async_close() {
   exec {_WAYU_ASYNC_FD}<&-
   _WAYU_ASYNC_FD=""
 }
+
 _wayu_async_ready() {
   emulate -L zsh
   local a="" v=""

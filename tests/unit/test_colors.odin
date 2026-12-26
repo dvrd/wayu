@@ -51,6 +51,7 @@ test_status_title_width :: proc(t: ^testing.T) {
 		)
 		testing.expect(t, !strings.contains(line, "\x1b"))
 	}
+
 	if len(lines) == 2 {
 		testing.expect_value(t, wayu.visual_width(lines[0]), wayu.visual_width(lines[1]))
 	}

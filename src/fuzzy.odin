@@ -185,7 +185,9 @@ no_echo_mode_enable :: proc() -> bool {
 	}
 	no_echo_termios = saved_termios
 	no_echo_termios.c_lflag -= {.ECHO, .ECHONL, .ICANON, .IEXTEN}
+
 	no_echo_termios.c_iflag -= {.IXON, .IXOFF}
+
 	no_echo_termios.c_cc[.VMIN] = 1
 	no_echo_termios.c_cc[.VTIME] = 0
 	intrinsics.volatile_store(&no_echo_active, true)

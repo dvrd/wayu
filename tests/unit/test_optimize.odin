@@ -291,6 +291,7 @@ opt_scan :: proc(shell: wayu.ShellType, lines: ..string) -> string {
 	if shell == .FISH {
 		loader = "source ~/.local/share/wayu/init.fish"
 	}
+
 	body := strings.join(lines, "\n", context.temp_allocator)
 	content := fmt.tprintf("%s\n%s\n", loader, body)
 	ctx := opt_ctx(shell)
@@ -373,6 +374,7 @@ test_optimize_scan_keeps_partial_statements :: proc(t: ^testing.T) {
 
 	// 5: zsh `foreach ... end`; ordinary words in bash.
 	loop := []string{"foreach d (a b)", "  export IN_LOOP=1", "end", "export AFTER=1"}
+
 	expect(t, "5-5:ENV:AFTER=1", .ZSH, ..loop)
 	expect(t, "3-3:ENV:IN_LOOP=1 5-5:ENV:AFTER=1", .BASH, ..loop)
 	// `end` closes nothing but a `foreach`.
@@ -384,6 +386,7 @@ test_optimize_scan_keeps_partial_statements :: proc(t: ^testing.T) {
 	// 7: bash reads `}` as a closing brace only where a command starts; zsh
 	// reads a lone one as a closing brace anywhere.
 	brace := []string{"f() {", "  echo }", "  export INSIDE=1", "}", "alias after=ls"}
+
 	expect(t, "6-6:ALIAS:after=ls", .BASH, ..brace)
 	expect(t, "4-4:ENV:INSIDE=1 6-6:ALIAS:after=ls", .ZSH, ..brace)
 	expect(t, "3-3:ALIAS:after=ls", .BASH, "f() { echo hi; }", "alias after=ls")
@@ -402,6 +405,7 @@ test_optimize_scan_keeps_partial_statements :: proc(t: ^testing.T) {
 		"f() { [[ -n x ]] }",
 		"f() { (( 1 )) }",
 	}
+
 	for line in closed {
 		expect(t, "3-3:ALIAS:after=ls", .BASH, line, "alias after=ls")
 	}
@@ -419,6 +423,7 @@ test_optimize_scan_keeps_partial_statements :: proc(t: ^testing.T) {
 		"echo fi }",
 		"[[ a == } || } == } ]]",
 	}
+
 	for line in word {
 		first := strings.concatenate({"f() { ", line}, context.temp_allocator)
 		expect(t, "5-5:ALIAS:after=ls", .BASH, first, "export INSIDE=1", "}", "alias after=ls")
@@ -468,6 +473,7 @@ test_optimize_loader_must_be_plain :: proc(t: ^testing.T) {
 		shell:  wayu.ShellType,
 		plain:  bool,
 	}
+
 	cases := []Case {
 		{"source " + I, .ZSH, true},
 		{". ~/.local/share/wayu/init.zsh", .ZSH, true},
@@ -503,6 +509,7 @@ test_optimize_loader_must_be_plain :: proc(t: ^testing.T) {
 		{"source " + I + "; alias same=1", .ZSH, false},
 		{"if status is-interactive; source ~/.local/share/wayu/init.fish; end", .FISH, false},
 	}
+
 	for c in cases {
 		ctx := opt_ctx(c.shell)
 		content := fmt.tprintf("%s\nalias a=1\n", c.loader)
@@ -514,6 +521,7 @@ test_optimize_loader_must_be_plain :: proc(t: ^testing.T) {
 		got := opt_findings(scan)
 		testing.expectf(t, got == want, "%q: %q, want %q", c.loader, got, want)
 	}
+
 	free_all(context.temp_allocator)
 }
 
@@ -536,6 +544,7 @@ test_optimize_appended_dirs_stay :: proc(t: ^testing.T) {
 		{"set -gx PATH $PATH /a", .FISH, .KEEP, ""},
 		{"set -gx PATH /a $PATH", .FISH, .PATH, ""},
 	}
+
 	for c in cases {
 		got := wayu.rc_classify_line(c.line, opt_ctx(c.shell))
 		testing.expectf(t, got.kind == c.kind, "%q: kind %v, want %v", c.line, got.kind, c.kind)
@@ -549,6 +558,7 @@ test_optimize_appended_dirs_stay :: proc(t: ^testing.T) {
 			)
 		}
 	}
+
 	free_all(context.temp_allocator)
 }
 
@@ -560,6 +570,7 @@ test_optimize_file_covered :: proc(t: ^testing.T) {
 		loader, file: string,
 		covered:      bool,
 	}
+
 	cases := []Case {
 		// The loader's own file.
 		{.ZSH, "/h/.zshrc", "/h/.zshrc", true},
@@ -586,6 +597,7 @@ test_optimize_file_covered :: proc(t: ^testing.T) {
 		{.FISH, "/h/conf.d/a.fish", "/h/conf.d/b.fish", true},
 		{.FISH, "/h/conf.d/a.fish", "/h/config.fish", true},
 	}
+
 	for c in cases {
 		testing.expectf(
 			t,

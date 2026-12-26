@@ -113,6 +113,7 @@ fish_config_dir :: proc(home: string) -> string {
 	if strings.has_prefix(xdg, "/") {
 		return fmt.tprintf("%s/fish", xdg)
 	}
+
 	return fmt.tprintf("%s/.config/fish", home)
 }
 

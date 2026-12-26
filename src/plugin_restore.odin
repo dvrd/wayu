@@ -157,6 +157,7 @@ plugin_restore :: proc() -> (int, string) {
 	if !config_lock_acquire() {
 		return EXIT_IOERR, "Cannot lock the configuration to restore plugins"
 	}
+
 	defer config_lock_release()
 
 	if err := plugin_config_save(&config); err != "" do return EXIT_IOERR, err

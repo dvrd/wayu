@@ -811,6 +811,7 @@ script_new :: proc(name: string, lang_flag: string) {
 
 	script_lock_or_exit()
 	defer script_unlock()
+
 	s, found := script_find(name)
 	if !found {
 		print_error_simple("Script '%s' was removed while it was being edited", name)
@@ -839,6 +840,7 @@ script_edit :: proc(name: string) {
 	}
 	script_lock_or_exit()
 	defer script_unlock()
+
 	// The language may have changed with the shebang.
 	current, found := script_find(name)
 	if !found {
@@ -944,6 +946,7 @@ script_remove :: proc(name: string) {
 	}
 	script_lock_or_exit()
 	defer script_unlock()
+
 	// The source is the only copy of the user's code: no backup, no delete.
 	if !create_backup_cli(s.source) {
 		wayu_exit(EXIT_IOERR)
@@ -981,6 +984,7 @@ script_remove_dangling_bin :: proc(name: string) {
 	}
 	script_lock_or_exit()
 	defer script_unlock()
+
 	had_bin := len(script_path_value()) > 0
 	script_remove_bin(name)
 	if script_bin_entry_exists(name) {
@@ -1029,6 +1033,7 @@ doctor_fix_script_bins :: proc() -> (ok: bool, message: string) {
 		return false, "Could not lock the script directory"
 	}
 	defer script_unlock()
+
 	had_bin := len(script_path_value()) > 0
 	removed, failed := 0, 0
 	for name in script_dangling_bins() {
@@ -1091,6 +1096,7 @@ script_build_command :: proc(names: []string) {
 	}
 	script_lock_or_exit()
 	defer script_unlock()
+
 	had_bin := len(script_path_value()) > 0
 	built, failed := scripts_build_stale(locked = true)
 	script_sync_path_or_exit(had_bin)
@@ -1472,6 +1478,7 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 
 	script_lock_or_exit()
 	defer script_unlock()
+
 	if !script_ensure_dirs() {
 		wayu_exit(EXIT_CANTCREAT)
 	}

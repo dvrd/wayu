@@ -282,6 +282,10 @@ handle_watch_command :: proc(action: string, args: []string) {
 			wayu_exit(EXIT_FAILURE)
 		}
 		stop_existing_watcher(pid)
+		if watcher_lock_holder() == pid {
+			print_error_simple("Could not stop watcher (pid %d still holds the lock)", pid)
+			wayu_exit(EXIT_FAILURE)
+		}
 
 		print_success("Watcher stopped")
 
@@ -553,6 +557,7 @@ regenerate_static :: proc() -> bool {
 	if built, failed := scripts_build_stale(quiet = true); built > 0 || failed > 0 {
 		print_info("Scripts rebuilt: %d, failed: %d", built, failed)
 	}
+
 	if !config_lock_acquire() {
 		print_warning("Could not take the config lock; nothing regenerated")
 		return false

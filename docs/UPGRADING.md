@@ -31,7 +31,8 @@ releases, so they are listed here too.
   refuse newer stores without rewriting them. An omitted `plugins.json`
   version still means `"1.0"`.
 - **Editor commands back up existing files before opening them.** A
-  backup failure stops the edit. `doctor` recommends a restore only when
+  backup failure stops the edit. After `config edit`, a config that fails
+  validation exits `65` and leaves the previous generated shell intact. `doctor` recommends a restore only when
   it finds a corresponding backup. Script imports keep the original if
   another process edits it during the import. A relative compiler path
   starts in the scripts directory.
@@ -55,7 +56,8 @@ releases, so they are listed here too.
 - **`wayu watch` survives a malformed store** and retries on the next
   change. It also watches newly created inputs and `config.<ext>`.
   `status` leaves stale PID files alone. `stop` cleans them up. A dry run
-  leaves watcher state unchanged.
+  leaves watcher state unchanged. `watch stop` exits 1 if the watcher
+  still holds the lock after the stop request.
 - **Generated startup files record their wayu version.** `wayu doctor`
   warns about older files. Refresh them with `wayu build`. Wrappers and
   prompt hooks prefer the generating binary while it is executable, then

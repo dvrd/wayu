@@ -28,6 +28,7 @@ errors :: proc(t: ^testing.T) {
 		if err := os.chmod(locked, {}); err != nil {
 			testing.fail_now(t, fmt.tprintf("chmod: %v", err))
 		}
+
 		out, status = run_cli(t, cli, "completions", "add", "test", locked)
 		testing.expect_value(t, status, 74)
 		testing.expectf(t, has_any(out, "Permission denied", "Failed to read"), "%s", out)

@@ -191,6 +191,7 @@ rc_store_refusal :: proc(c: RcClass, shell: ShellType) -> string {
 	store := EntryStore {
 		version = ENTRIES_FORMAT_VERSION,
 	}
+
 	switch c.kind {
 	case .KEEP, .COMPINIT:
 		return ""
@@ -982,15 +983,18 @@ rc_leaves_open :: proc(toks: []ShellToken, shell: ShellType) -> bool {
 	if n == 0 {
 		return false
 	}
+
 	if last := toks[n - 1]; last.kind == .Op {
 		switch last.op {
 		case "&&", "||", "|", "|&":
 			return true
 		}
 	}
+
 	if shell == .FISH || toks[0].kind != .Word {
 		return false // fish function bodies are blocks (rc_depth_delta)
 	}
+
 	parens := n >= 3 && toks[n - 2].op == "(" && toks[n - 1].op == ")"
 	names := toks[:n - 2] if parens else toks
 	if len(names) == 2 && names[1].kind == .Word {
@@ -1072,9 +1076,11 @@ rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bo
 		if t.kind == .Word {
 			continue
 		}
+
 		if t.op != "&&" || split >= 0 {
 			return false
 		}
+
 		split = i
 	}
 
@@ -1084,9 +1090,11 @@ rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bo
 		   (words[0].word.text == "builtin" || words[0].word.text == "command") {
 			words = words[1:]
 		}
+
 		if len(words) != 2 {
 			return false
 		}
+
 		switch words[0].word.text {
 		case "source", ".":
 			return true
@@ -1101,6 +1109,7 @@ rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bo
 	if len(test) < 3 || len(load) != 2 || !rc_word_plain(test[0].word) {
 		return false
 	}
+
 	if load[0].word.text != "source" && load[0].word.text != "." {
 		return false
 	}
@@ -1116,10 +1125,12 @@ rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bo
 	case:
 		return false
 	}
+
 	if len(closer) > 0 {
 		if operands[len(operands) - 1].word.text != closer {
 			return false
 		}
+
 		operands = operands[:len(operands) - 1]
 	}
 
@@ -1161,12 +1172,14 @@ rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 						closes = false
 					}
 				}
+
 				append(&groups, closes)
 			case ")":
 				array := d.array > 0 && d.paren == d.array
 				if array {
 					d.array = 0
 				}
+
 				if d.paren > 0 {
 					d.paren -= 1
 				}
@@ -1200,14 +1213,17 @@ rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 		if d.array > 0 {
 			continue // an array's elements are data
 		}
+
 		if d.cond {
 			if w == "]]" {
 				d.cond = false
 				closes = true
 				cmdpos = false
 			}
+
 			continue
 		}
+
 		// A case pattern like `})` is data, even at command position.
 		if i + 1 < len(toks) && toks[i + 1].op == ")" && d.paren == 0 {
 			cmdpos = false
@@ -1226,6 +1242,7 @@ rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 				if d.kw > 0 {
 					d.kw -= 1
 				}
+
 				cmdpos = true
 				continue
 			}
@@ -2089,6 +2106,7 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 			}
 		}
 		for note in notes {fmt.println(note)}
+
 		if n > 0 {
 			fmt.printfln("%d line%s can be optimized (wayu optimize)", n, "" if n == 1 else "s")
 			wayu_exit(EXIT_FAILURE)
@@ -2112,6 +2130,7 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 		if len(notes) > 0 {
 			print_info("Nothing to optimize")
 			for note in notes {print_info("%s", note)}
+
 			return
 		}
 

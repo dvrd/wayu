@@ -522,6 +522,7 @@ toml_type_issue :: proc(p: []string, v: ^TomlValue, want: TomlWant) -> string {
 				ok &&= el != nil && el.type == .STRING
 			}
 		}
+
 		expected = "an array of strings"
 	case .Table:
 		ok = v != nil && v.type == .TABLE
@@ -765,6 +766,7 @@ toml_schema_issues :: proc(doc: ^TomlDoc) -> [dynamic]TomlSchemaIssue {
 			append(&issues, TomlSchemaIssue{line, msg, true})
 			continue
 		}
+
 		// Inline tables of [tools] / [prompt.contexts]: check their keys.
 		inline :=
 			(len(p) == 2 && p[0] == "tools") ||

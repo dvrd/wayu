@@ -172,6 +172,7 @@ test_script_build_header_byte_window :: proc(t: ^testing.T) {
 	Case :: struct {
 		label, content, want: string,
 	}
+
 	cases := []Case {
 		{"after the limit", join("#!/bin/sh\n", pad(5003), HEADER, "\n"), ""},
 		{"cut by the limit", join(lines_4080, HEADER, "\n"), ""},
@@ -202,6 +203,7 @@ test_script_build_header_byte_window :: proc(t: ^testing.T) {
 			"",
 		},
 	}
+
 	for c in cases {
 		got := wayu.script_build_header(c.content)
 		testing.expectf(t, got == c.want, "%s: %q, want %q", c.label, got, c.want)

@@ -134,7 +134,7 @@ test_print_version :: proc(t: ^testing.T) {
 	testing.expect_value(
 		t,
 		captured_output(t, wayu.print_version),
-		fmt.tprintf("wayu v%s\nShell configuration management tool\n", wayu.VERSION),
+		fmt.tprintf("wayu v%s\n", wayu.VERSION),
 	)
 }
 

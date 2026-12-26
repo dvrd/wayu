@@ -56,8 +56,9 @@ detect_platform() {
 			arch=arm64
 		fi
 		macos_version=$(sw_vers -productVersion 2>/dev/null || echo 0)
-		if [ "${macos_version%%.*}" -lt 15 ] 2>/dev/null; then
-			die "the prebuilt wayu needs macOS 15 or later (this is macOS $macos_version)." \
+		macos_min_major=15
+		if [ "${macos_version%%.*}" -lt "$macos_min_major" ] 2>/dev/null; then
+			die "the prebuilt wayu needs macOS $macos_min_major or later (this is macOS $macos_version)." \
 				"Upgrade macOS, or $SOURCE_HINT"
 		fi
 	else
@@ -245,7 +246,7 @@ main() {
 	fi
 	say "  Run wayu to start the native shell."
 	say "  Optional shell integration: wayu init --shell bash, --shell zsh, or --shell fish."
-	say "  Docs: https://wayu.dvrd.io/docs/quickstart.html"
+	say "  Docs: https://wayu.dvrd.io/docs/quickstart/"
 }
 
 main "$@"

@@ -19,10 +19,15 @@ send :: proc(t: ^testing.T, fd: posix.FD, data: string) {
 	written := posix.write(fd, raw_data(data), c.size_t(len(data)))
 	testing.expect_value(t, int(written), len(data))
 }
-expect_text :: proc(t: ^testing.T, fd: posix.FD, want: string) -> string {
+expect_text :: proc(
+	t: ^testing.T,
+	fd: posix.FD,
+	want: string,
+	timeout := 5 * time.Second,
+) -> string {
 	start := time.tick_now()
 	response := strings.builder_make(context.temp_allocator)
-	for time.tick_since(start) < 5 * time.Second {
+	for time.tick_since(start) < timeout {
 		poll := posix.pollfd {
 			fd     = fd,
 			events = {.IN},
@@ -122,7 +127,8 @@ native_shell_terminal :: proc(t: ^testing.T) {
 		strings.repeat("printf . | cat\n", 64, context.temp_allocator),
 	)
 	send(t, master, "source ~/foreground.wayu\r")
-	expect_text(t, master, strings.repeat(".", 64, context.temp_allocator))
+	// This exercises 64 process handoffs. Allow for slower translated builds.
+	expect_text(t, master, strings.repeat(".", 64, context.temp_allocator), 20 * time.Second)
 	expect_text(t, master, "wayu> ")
 	send(t, master, "false; echo unreachable\r")
 	expect_text(t, master, "exited with status 1.")
@@ -1220,6 +1226,7 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 		expect_text(t, fd, "\x1b[?2004l")
 		expect_text(t, fd, "wayu> ")
 	}
+
 	send(t, fd, "echo after\r")
 	expect_text(t, fd, "after\r\n")
 	expect_text(t, fd, "wayu> ")
@@ -1381,6 +1388,7 @@ native_key_sequences_and_picker_paste :: proc(t: ^testing.T) {
 		expect_text(t, fd, "\x1b[?2004labcd!\r\n")
 		expect_text(t, fd, "wayu> ")
 	}
+
 	send(t, fd, "\x1bOA\x1bOBecho picked-text\r")
 	expect_text(t, fd, "\x1b[?2004lpicked-text\r\n")
 	expect_text(t, fd, "wayu> ")

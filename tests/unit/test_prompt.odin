@@ -710,13 +710,21 @@ format = "{language_context}{character} "
 
 [prompt.contexts]
 c1 = { format = "c1 ", detect = ["c1.txt"] }
+
 c2 = { format = "c2 ", detect = ["c2.txt"] }
+
 c3 = { format = "c3 ", detect = ["c3.txt"] }
+
 c4 = { format = "c4 ", detect = ["c4.txt"] }
+
 c5 = { format = "c5 ", detect = ["c5.txt"] }
+
 c6 = { format = "c6 ", detect = ["c6.txt"] }
+
 c7 = { format = "c7 ", detect = ["c7.txt"] }
+
 c8 = { format = "c8 ", detect = ["c8.txt"] }
+
 `,
 	)
 	defer wayu.destroy_full_prompt_config(&cfg)

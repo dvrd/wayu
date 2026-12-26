@@ -1213,6 +1213,7 @@ secrets_cache_publish :: proc(
 	fd: posix.FD = -1
 	tmp: cstring
 	mode := posix.mode_t{.IRUSR, .IWUSR}
+
 	for _ in 0 ..< 8 {
 		tmp = strings.clone_to_cstring(
 			fmt.tprintf(".%s.tmp.%d.%x", name, os.get_pid(), rand.uint64()),

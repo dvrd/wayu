@@ -989,9 +989,9 @@ is `eval 'command' (string escape -- $argv)` (what fish's `alias` defines, but
 the command is never parsed as code when the function is defined; arguments
 pass through literally).
 The command is single-quoted and stored verbatim, so `$VAR` in it expands when
-the alias runs. Aliases are emitted sorted by name, last in `core.<ext>`
-(after plugins and tools), so an alias never breaks a function wayu or a
-plugin defines.
+the alias runs. Wayu emits aliases in name order at the end of `core.<ext>`.
+With `defer_plugins = true` in Zsh, plugin loading happens after the first
+prompt, so a plugin can still replace one of those aliases.
 
 ### Constants
 

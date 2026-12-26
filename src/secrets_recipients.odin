@@ -1504,6 +1504,7 @@ secrets_pin_if_current :: proc(
 	if !config_lock_acquire() {
 		return false, "I/O error: could not lock the configuration to update the local key"
 	}
+
 	defer config_lock_release()
 
 	if os.exists(secrets_rekey_pending_path()) {

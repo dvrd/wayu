@@ -344,6 +344,7 @@ native_read_paste :: proc() -> (string, bool) {
 		fd     = 0,
 		events = {.IN},
 	}
+
 	matched := 0
 	for {
 		ready := posix.poll(&input, 1, 500)
@@ -484,6 +485,7 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 	// Redraw and picker output already use CRLF. Terminal translation
 	// would turn those into CRCRLF and leave cursor tracking ambiguous.
 	raw.c_oflag -= {.ONLCR}
+
 	raw.c_lflag -= {.ECHO, .ICANON, .ISIG, .IEXTEN}
 	raw.c_iflag -= {.IXON, .ICRNL}
 	raw.c_cc[.VMIN] = 1

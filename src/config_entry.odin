@@ -73,16 +73,19 @@ handle_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []str
 			print_cli_usage_error(spec, "add")
 			wayu_exit(EXIT_USAGE)
 		}
+
 		if spec.fields_count == 2 {
 			require_single_value(spec, args)
 		}
 
 		entry := parse_args_to_entry(spec, args)
 		defer cleanup_entry(&entry)
+
 		if !is_entry_complete(entry) {
 			print_cli_usage_error(spec, "add")
 			wayu_exit(EXIT_USAGE)
 		}
+
 		if spec.hook_pre_add != nil && entry_add_is_valid(spec, entry) do spec.hook_pre_add(entry.name, entry.value)
 		ok, err := spec.store_add(entry)
 		if entry_change_saved(ok, err) && spec.hook_post_add != nil {
@@ -99,6 +102,7 @@ handle_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []str
 			print_cli_usage_error(spec, "remove")
 			wayu_exit(EXIT_USAGE)
 		}
+
 		value, found := entry_store_value(spec, args[0])
 		if spec.hook_pre_remove != nil && found do spec.hook_pre_remove(args[0], value)
 		ok, err := spec.store_remove(args[0])
@@ -120,6 +124,7 @@ handle_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []str
 			print_cli_usage_error(spec, "get")
 			wayu_exit(EXIT_USAGE)
 		}
+
 		spec.store_get(args[0])
 		return
 	}

@@ -40,6 +40,11 @@ release_formula :: proc(t: ^testing.T) {
 		strings.trim_space(read_fixture(t, ".github/macos-minimum-version")),
 		".",
 	)
+	installer := read_fixture(t, "docs/install.sh")
+	testing.expect(t, strings.contains(installer, fmt.tprintf("macos_min_major=%s\n", major)))
+	testing.expect(t, strings.contains(installer, "https://wayu.dvrd.io/docs/quickstart/"))
+	testing.expect(t, os.is_file("docs/docs/quickstart/index.html"))
+
 	floor := ""
 	switch major {
 	case "11":

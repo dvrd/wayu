@@ -1153,6 +1153,7 @@ native_stdin_blocks :: proc(t: ^testing.T) {
 	for i in 0 ..< 8000 {
 		strings.write_string(&b, "true\n")
 	}
+
 	strings.write_string(
 		&b,
 		`echo passed

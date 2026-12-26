@@ -178,6 +178,7 @@ backup_newest_holds_current :: proc(file_path: string) -> bool {
 	if len(backups) == 0 {
 		return false
 	}
+
 	newest := backups[0].backup_file
 
 	current, cerr := read_entire_file_capped(
@@ -188,6 +189,7 @@ backup_newest_holds_current :: proc(file_path: string) -> bool {
 	if cerr != nil {
 		return false
 	}
+
 	saved, serr := read_entire_file_capped(
 		newest,
 		context.temp_allocator,
@@ -231,6 +233,7 @@ plugins_json_same_state :: proc(a, b: string) -> bool {
 				return l, true
 			}
 		}
+
 		return "", false
 	}
 
@@ -241,6 +244,7 @@ plugins_json_same_state :: proc(a, b: string) -> bool {
 		if ok_a != ok_b || line_a != line_b {
 			return false
 		}
+
 		if !ok_a {
 			return true
 		}
@@ -256,6 +260,7 @@ plugins_json_bookkeeping_line :: proc(line: string) -> bool {
 		if !strings.has_prefix(text, key) {
 			continue
 		}
+
 		value := strings.trim_space(text[len(key):])
 		value = strings.trim_suffix(value, ",")
 		return(
@@ -264,6 +269,7 @@ plugins_json_bookkeeping_line :: proc(line: string) -> bool {
 			strings.index_byte(value[1:], '"') == len(value) - 2 \
 		)
 	}
+
 	return false
 }
 
@@ -334,10 +340,12 @@ backup_secrets_companion_state :: proc(backup_path: string) -> Companion_State {
 	if !is_regular_file_nofollow(companion) {
 		return .Missing
 	}
+
 	saved, serr := read_entire_file_capped(companion, context.temp_allocator)
 	if serr != nil {
 		return .Different
 	}
+
 	current: []byte
 	src := fmt.tprintf("%s/%s", wayu.data, SECRETS_STORE_FILE)
 	if os.exists(src) {
@@ -345,8 +353,10 @@ backup_secrets_companion_state :: proc(backup_path: string) -> Companion_State {
 		if err != nil {
 			return .Different
 		}
+
 		current = data
 	}
+
 	return .Same if string(saved) == string(current) else .Different
 }
 
@@ -539,6 +549,7 @@ backup_mark_done_this_run :: proc(file_path: string) {
 	if _backed_up_this_run.allocator.procedure == nil {
 		_backed_up_this_run.allocator = runtime.heap_allocator()
 	}
+
 	append(&_backed_up_this_run, strings.clone(file_path, runtime.heap_allocator()))
 }
 
@@ -897,6 +908,7 @@ backup_matches_file :: proc(file_path, backup_file: string) -> bool {
 	if cerr != nil {
 		return false
 	}
+
 	saved, serr := read_entire_file_capped(
 		backup_file,
 		context.temp_allocator,

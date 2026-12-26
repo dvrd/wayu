@@ -295,6 +295,7 @@ config_lock_holder :: proc(fd: posix.FD) -> int {
 	lock := posix.flock {
 		l_type = .WRLCK,
 	}
+
 	if posix.fcntl(fd, .GETLK, &lock) == -1 || lock.l_type == .UNLCK do return 0
 	return int(lock.l_pid)
 }

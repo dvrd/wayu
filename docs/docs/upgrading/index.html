@@ -164,7 +164,8 @@ refuse newer stores without rewriting them. An omitted <code class="nw">plugins.
 version still means <code class="nw">&quot;1.0&quot;</code>.</p>
 </li>
 <li><p><strong>Editor commands back up existing files before opening them.</strong> A
-backup failure stops the edit. <code class="nw">doctor</code> recommends a restore only when
+backup failure stops the edit. After <code class="nw">config edit</code>, a config that fails
+validation exits <code class="nw">65</code> and leaves the previous generated shell intact. <code class="nw">doctor</code> recommends a restore only when
 it finds a corresponding backup. Script imports keep the original if
 another process edits it during the import. A relative compiler path
 starts in the scripts directory.</p>
@@ -193,7 +194,8 @@ has no final newline.</p>
 <li><p><strong><code class="nw">wayu watch</code> survives a malformed store</strong> and retries on the next
 change. It also watches newly created inputs and <code class="nw">config.&lt;ext&gt;</code>.
 <code class="nw">status</code> leaves stale PID files alone. <code class="nw">stop</code> cleans them up. A dry run
-leaves watcher state unchanged.</p>
+leaves watcher state unchanged. <code class="nw">watch stop</code> exits 1 if the watcher
+still holds the lock after the stop request.</p>
 </li>
 <li><p><strong>Generated startup files record their wayu version.</strong> <code class="nw">wayu doctor</code>
 warns about older files. Refresh them with <code class="nw">wayu build</code>. Wrappers and
@@ -240,7 +242,9 @@ passphrase, run <code>wayu secrets recovery rm --yes</code> to rotate the key, t
 fingerprint pinned locally, or an empty JSON <code class="nw">key_id</code> before adoption.
 Wayu accepts up to 64 recipients per store and checks all stanzas before
 adopting a key. Use <code>secrets recipient rm --yes -- -desk</code> for a name
-starting with a dash. List commands no longer finish interrupted rekeys.</p>
+starting with a dash. List commands no longer finish interrupted rekeys.
+If completing a rekey invalidates the selected secrets backup, restore
+stops before changing entries. Check <code class="nw">wayu backup list</code> and select again.</p>
 </li>
 <li><p><strong>Encrypted constants.</strong> Hidden terminal input now rejects multiline
 pastes. Pipe multiline values instead. New secret values and recovery
@@ -254,7 +258,8 @@ plugin name now exits 65. Use <code class="nw">plugin add URL --adopt</code> to 
 existing checkout after reviewing its files. Unpinned plugins keep
 following the configured branch. Wayu records full commit IDs, applies
 <code class="nw">WAYU_GIT_TIMEOUT</code> to local Git commands too and exits 74 if it cannot
-back up, save or regenerate plugin files.</p>
+back up, save or regenerate plugin files. A completed Git command
+keeps its exit status even when a helper still has its output open.</p>
 </li>
 <li><p><strong>Plugin file order and permissions.</strong> Glob matches now load in filename
 order within each directory. Rename files if they need a specific order.
@@ -423,6 +428,9 @@ Ctrl+R now uses the editor&#39;s paste size and inactivity limits.</p>
 <li><p><strong>Native history skips inline secret commands with aliases or prefixes.</strong>
 Only interactive sessions record directory visits. Native Atuin lookup
 now requires a <code class="nw">tools.atuin</code> table or an active <code class="nw">ATUIN_SESSION</code>.</p>
+</li>
+<li><p><strong>Native prompt redraws now emit a single carriage return per line.</strong>
+<code class="nw">wayu help codes</code> marks 77 as reserved. Existing I/O exit codes stay the same.</p>
 </li>
 </ul>
 <h2 id="1600">16.0.0<a class="anchor" href="#1600" aria-label="Link to this section">#</a></h2>

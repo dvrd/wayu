@@ -41,6 +41,7 @@ test_atuin_requires_a_tool_table :: proc(t: ^testing.T) {
 	cfg := wayu.Native_Suggest_Config {
 		enabled = true,
 	}
+
 	wayu.native_suggest_configure(&cfg, "[tools]\natuin = false\n")
 	testing.expect(t, !cfg.atuin)
 	wayu.native_suggest_configure(&cfg, "[tools]\natuin = {}\n")

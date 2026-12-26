@@ -82,6 +82,7 @@ go_rebuild_urself :: proc(source_path: string, extra_sources: ..string) {
 	if rebuild < 0 {
 		runtime.exit(1)
 	}
+
 	if rebuild == 0 {
 		return // Up to date, continue with the current binary.
 	}
@@ -127,6 +128,7 @@ go_rebuild_urself :: proc(source_path: string, extra_sources: ..string) {
 		stdout  = os.stdout,
 		stderr  = os.stderr,
 	}
+
 	process, start_err := os.process_start(desc)
 	if start_err != nil {
 		log_error("Could not re-execute '%s': %v", binary_path, start_err)
@@ -188,8 +190,10 @@ _expand_source_path :: proc(out: ^[dynamic]string, path: string) {
 _get_self_exe_path :: proc() -> (string, bool) {
 	self_info, self_err := os.current_process_info({.Executable_Path}, context.temp_allocator)
 	defer os.free_process_info(self_info, context.temp_allocator)
+
 	if self_err != nil {
 		return "", false
 	}
+
 	return strings.clone(self_info.executable_path, context.temp_allocator), true
 }

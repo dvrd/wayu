@@ -99,6 +99,7 @@ test_plugins_json_format_is_pinned :: proc(t: ^testing.T) {
 		version      = wayu.PLUGINS_FORMAT_VERSION,
 		last_updated = "now",
 	}
+
 	append(
 		&cfg.plugins,
 		wayu.PluginMetadata {

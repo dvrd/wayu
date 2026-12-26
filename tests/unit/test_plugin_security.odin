@@ -95,6 +95,7 @@ test_git_repo_argv_names_the_repository :: proc(t: ^testing.T) {
 		"/d/p",
 		"status",
 	}
+
 	testing.expect(t, slice.equal(argv, want[:]), fmt.tprintf("argv: %v", argv))
 }
 

@@ -858,6 +858,7 @@ test_new_backup_survives_later_stamps :: proc(t: ^testing.T) {
 		p = fmt.tprintf("%s2031-01-0%d_00-00-00.000000", prefix, i + 1)
 		put_text(p, fmt.tprintf("p%d\n", i + 1))
 	}
+
 	latest, _, stamp_ok := wayu.parse_backup_suffix("2031-01-05_00-00-00.000000")
 	testing.expect(t, stamp_ok)
 
@@ -876,6 +877,7 @@ test_new_backup_survives_later_stamps :: proc(t: ^testing.T) {
 			"stamped after every existing backup",
 		)
 	}
+
 	testing.expect(t, !os.exists(planted[0]), "the oldest backup is pruned")
 	for p in planted[1:] {
 		testing.expectf(t, os.exists(p), "%s must be kept", p)
@@ -1042,6 +1044,7 @@ test_backup_of_entries_counts_the_secrets_copy :: proc(t: ^testing.T) {
 		if len(b) != len(want) {
 			return
 		}
+
 		for info, i in b {
 			companion := wayu.backup_secrets_companion(info.backup_file)
 			testing.expect(t, os.exists(companion), "companion exists")

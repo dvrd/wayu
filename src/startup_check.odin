@@ -18,6 +18,7 @@ check_generated_startup :: proc(results: ^[dynamic]CheckResult) {
 		name   = clone_arena("startup syntax"),
 		status = .OK,
 	}
+
 	if !check_command_exists(ext) {
 		result.status = .WARNING
 		result.message = clone_arena(

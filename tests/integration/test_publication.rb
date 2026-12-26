@@ -7,6 +7,7 @@
 require_relative 'command'
 require_relative 'test_helper'
 require 'optparse'
+require 'timeout'
 require 'digest'
 
 class PublicationTest
@@ -283,7 +284,11 @@ class PublicationTest
     ensure
       begin
         Process.kill('TERM', pid)
-        Process.waitpid(pid)
+        Timeout.timeout(5) { Process.waitpid(pid) }
+      rescue Timeout::Error
+        Process.kill('KILL', pid)
+        Timeout.timeout(5) { Process.waitpid(pid) }
+        raise 'watcher did not stop after SIGTERM'
       rescue Errno::ESRCH, Errno::ECHILD
       end
       unblock('core.bash')

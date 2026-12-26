@@ -1839,6 +1839,7 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
   }
   function _wayu_suggest_redraw {
     emulate -L zsh
+    local -i was_yank=${YANK_ACTIVE:-0}
     local -i end=$#BUFFER
     [[ $KEYMAP == vicmd ]] && (( end-- ))
     if (( CURSOR != end || PENDING )) || [[ -z $BUFFER && -n $_wayu_suggest_buf ]] || [[ $LASTWIDGET == (*history*|*search*) ]]; then
@@ -1866,6 +1867,8 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
       POSTDISPLAY=${_wayu_suggest_full[$#BUFFER+1,-1]}
     fi
     _wayu_suggest_paint
+    # Keep the active yank for a following highlighter.
+    (( was_yank )) && zle -f yank
     return 0
   }
   function _wayu_suggest_paint {

@@ -311,6 +311,7 @@ entries_from_json :: proc(
 	if !is_int || n != ENTRIES_FORMAT_VERSION {
 		return fmt.tprintf("\"version\" must be the number %d", ENTRIES_FORMAT_VERSION)
 	}
+
 	for k in root {
 		switch k {
 		case "version", "paths", "aliases", "env", "fpath", "generators":
@@ -879,6 +880,7 @@ entries_save :: proc(s: ^EntryStore, invalid: ^bool = nil) -> bool {
 		print_error("%s was not saved: %s; nothing was written", ENTRIES_FILE, reason)
 		return false
 	}
+
 	entries_store_destroy(&parsed)
 	if invalid != nil do invalid^ = false
 

@@ -208,6 +208,7 @@ Child_Result :: struct {
 run_in_child :: proc(body: proc(), may_return := false) -> Child_Result {
 	fds: [2]posix.FD
 	if posix.pipe(&fds) != .OK do return {status = -1}
+
 	pid := posix.fork()
 	if pid < 0 {
 		posix.close(fds[0])
