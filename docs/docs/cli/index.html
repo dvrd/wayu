@@ -1628,8 +1628,12 @@ alias, PATH entry or constant added from any terminal applies to open native
 sessions from their next command line. Aliases added with <code class="nw">--host-only</code> are
 not loaded. A removed PATH entry leaves
 <code class="nw">PATH</code> unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value.
-Dependent constants see the removal on the same reload. The
-<code class="nw">reload</code> builtin reloads immediately; aliases it loads apply from the next
+Dependent constants see the removal on the same reload. Constants expand
+in store order. A reference to the same name or a later constant uses its
+value from before Wayu first applied that name. An explicit session change
+to a later constant takes precedence. For example, a constant
+defined as <code class="nw">ROOT=$ROOT/bin</code> adds the suffix once across repeated reloads.
+The <code class="nw">reload</code> builtin reloads immediately; aliases it loads apply from the next
 command line. A managed function named <code class="nw">reload</code> takes precedence over it. In the native shell, <code class="nw">alias</code> runs <code class="nw">wayu alias</code>: bare <code class="nw">alias</code> lists the
 managed aliases and <code class="nw">alias add</code>/<code class="nw">alias remove</code> change them for this session
 and every other one. A function or alias named <code class="nw">alias</code> takes precedence. If <code class="nw">entries.json</code> is malformed, the session reports it once and

@@ -331,8 +331,10 @@ look for it with <code class="nw">wayu const list</code> and <code class="nw">wa
 the startup file&#39;s backup (<code class="nw">wayu backup list</code>).</p>
 </li>
 <li><p><strong>Native reload applies removals before expansion.</strong> A constant that
-references a removed name sees the change on the first reload. Session
-overrides are preserved.</p>
+references a removed name sees the change on the first reload.
+Reloading a self-reference such as <code class="nw">ROOT=$ROOT/bin</code> no longer appends
+the suffix repeatedly. References to later constants use their initial
+values. Define a constant before entries that depend on it.</p>
 </li>
 <li><p><strong><code class="nw">wayu optimize</code> preserves startup order.</strong> With an <code class="nw">export --eval</code>
 loader, generators and completion setup stay in the startup file.

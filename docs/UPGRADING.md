@@ -180,8 +180,10 @@ releases, so they are listed here too.
   look for it with `wayu const list` and `wayu alias list`, and compare with
   the startup file's backup (`wayu backup list`).
 - **Native reload applies removals before expansion.** A constant that
-  references a removed name sees the change on the first reload. Session
-  overrides are preserved.
+  references a removed name sees the change on the first reload.
+  Reloading a self-reference such as `ROOT=$ROOT/bin` no longer appends
+  the suffix repeatedly. References to later constants use their initial
+  values. Define a constant before entries that depend on it.
 - **`wayu optimize` preserves startup order.** With an `export --eval`
   loader, generators and completion setup stay in the startup file.
   Reassignments of plain constants and statements that would move across

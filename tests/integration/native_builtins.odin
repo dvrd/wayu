@@ -238,3 +238,47 @@ echo "$RELOAD_PARENT:$RELOAD_LEAF"
 	out := checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, script)
 	testing.expect_value(t, out, "seed/bin\nfallback/bin\nlocal:local/bin\n")
 }
+
+// A reload replays the same ordered inputs. Only earlier assignments and
+// genuine session overrides can change what the next entry sees.
+@(test)
+native_reload_replays_inputs :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	set_cli_env(&cli, "REPLAY_ROOT", "/seed")
+	set_cli_env(&cli, "REPLAY_EMPTY", "")
+	checked_cli(t, cli, "const", "add", "REPLAY_ROOT", "$REPLAY_ROOT/bin")
+	checked_cli(t, cli, "const", "add", "REPLAY_SELF", "${REPLAY_SELF:-base}/lib")
+	checked_cli(t, cli, "const", "add", "REPLAY_FIRST", "${REPLAY_LAST:-${REPLAY_ROOT}}")
+	checked_cli(t, cli, "const", "add", "REPLAY_SET", "${REPLAY_EMPTY+set}")
+	checked_cli(t, cli, "const", "add", "REPLAY_EMPTY", "${REPLAY_EMPTY-absent}x")
+	checked_cli(t, cli, "const", "add", "REPLAY_LAST", "later")
+
+	probe := `echo "$REPLAY_ROOT:$REPLAY_SELF:$REPLAY_FIRST:$REPLAY_SET:$REPLAY_EMPTY:$REPLAY_LAST"`
+	script := fmt.tprintf(
+		"%s\nreload\n%s\n\"$W\" alias add unrelated true >/dev/null\n%s\n",
+		probe,
+		probe,
+		probe,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out := checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, script)
+	line :: "/seed/bin:base/lib:/seed/bin:set:x:later\n"
+	testing.expect_value(t, out, line + line + line)
+
+	// A real change to a later binding must still be visible. Only the
+	// previous managed value is excluded from the next expansion.
+	override := `REPLAY_LAST=local
+reload
+echo "$REPLAY_FIRST:$REPLAY_LAST"
+"$W" alias add next_change true > /dev/null
+echo "$REPLAY_FIRST:$REPLAY_LAST"
+unset REPLAY_LAST
+reload
+echo "$REPLAY_FIRST:$REPLAY_LAST"
+`
+	out = checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, override)
+	testing.expect_value(t, out, "local:local\nlocal:local\n/seed/bin:\n")
+}

@@ -990,8 +990,12 @@ alias, PATH entry or constant added from any terminal applies to open native
 sessions from their next command line. Aliases added with `--host-only` are
 not loaded. A removed PATH entry leaves
 `PATH` unless the directory was already on it when the session started. A removed constant is unset unless the session changed its value.
-Dependent constants see the removal on the same reload. The
-`reload` builtin reloads immediately; aliases it loads apply from the next
+Dependent constants see the removal on the same reload. Constants expand
+in store order. A reference to the same name or a later constant uses its
+value from before Wayu first applied that name. An explicit session change
+to a later constant takes precedence. For example, a constant
+defined as `ROOT=$ROOT/bin` adds the suffix once across repeated reloads.
+The `reload` builtin reloads immediately; aliases it loads apply from the next
 command line. A managed function named `reload` takes precedence over it. In the native shell, `alias` runs `wayu alias`: bare `alias` lists the
 managed aliases and `alias add`/`alias remove` change them for this session
 and every other one. A function or alias named `alias` takes precedence. If `entries.json` is malformed, the session reports it once and
