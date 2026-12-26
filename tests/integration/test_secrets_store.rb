@@ -48,14 +48,18 @@ class SecretsStoreIntegrationTest
       test_fish_sources_cache
       test_stdin_value
       test_hidden_input_signals
+      test_hidden_input_size_and_paste
+      test_secret_size_limit
       test_convert_plain_constant
       test_convert_scrubs_unicode_cr_del
+      test_short_secret_restores
       test_plain_add_over_secret_refused
       test_add_rolls_back_store_when_entries_fail
       test_dry_run_writes_nothing
       test_secret_flag_rejected_elsewhere
       test_export_eval_has_no_plaintext
       test_rekey
+      test_rekey_symlink
       test_rekey_crash_recovery
       test_rekey_recovery_waits_for_lock
       test_lock
@@ -344,6 +348,70 @@ class SecretsStoreIntegrationTest
     io.write(text)
   rescue Errno::EIO, IOError
     nil
+  end
+
+  def test_hidden_input_size_and_paste
+    print 'Hidden input keeps a long line, refuses a multiline paste and never echoes either... '
+    require 'pty'
+    require 'timeout'
+    read_value = lambda do |name, text|
+      r, wr, pid = PTY.spawn(env, @wayu_bin, 'const', 'add', name, '--secret')
+      prompt = read_until(r, /input hidden/)
+      raise 'no hidden prompt' unless prompt.include?('input hidden')
+      wr.write(text)
+      output = read_until(r, /Secret added|one line only/)
+      st = Timeout.timeout(10) { Process.wait2(pid).last }
+      [st.exitstatus, output]
+    ensure
+      r&.close
+      wr&.close
+    end
+    long = 'fixture-test-' * 350
+    code, output = read_value.call('FAKE_LONG', "discard\x15#{long}x\x7f\n")
+    got, = w('const get FAKE_LONG')
+    bad, rejected = read_value.call('FAKE_PASTE', "fixture-first\nfixture-next\n")
+    _, _, missing = w('const get FAKE_PASTE')
+    w('const rm FAKE_LONG')
+    ok = code == 0 && got.chomp == long && bad == 65 && !missing.success? &&
+         !output.include?('fixture-') && !rejected.include?('fixture-')
+    check('long input or multiline paste', ok, "exit codes #{code} #{bad}, length #{got.chomp.bytesize}")
+  end
+
+  def test_secret_size_limit
+    print 'Oversized stdin leaves the encrypted store unchanged... '
+    before = File.binread(store)
+    _, err, st = w('const add FAKE_LIMIT --secret', stdin: 'x' * (1024 * 1024 + 1))
+    check('oversized value', st.exitstatus == 65 && err.include?('1 MiB') && File.binread(store) == before)
+  end
+
+  def test_short_secret_restores
+    print 'Converting a short value keeps unrelated restore points... '
+    w(['alias', 'add', 'short_value', 'npm run dev'])
+    w('const add FIXTURE_ENV dev')
+    w('alias add after_edit true')
+    _, _, st = w('const add FIXTURE_ENV --secret', stdin: "dev\n")
+    copies = Dir.glob("#{@data_dir}/backup/entries.json.backup.*").map { |file| JSON.parse(File.read(file)) }
+    kept = copies.any? { |copy| copy['aliases'].any? { |a| a['name'] == 'short_value' } }
+    absent = copies.none? { |copy| copy['env'].any? { |e| e['name'] == 'FIXTURE_ENV' && e['value'] == 'dev' } }
+    check('unrelated restore point lost', st.success? && kept && absent)
+  end
+
+  def test_rekey_symlink
+    print 'Rekey and recovery update a symlink target... '
+    target = "#{store}.target"
+    File.rename(store, target)
+    File.symlink(File.basename(target), store)
+    before = File.binread(target)
+    _, _, st = w('secrets rekey')
+    after = File.binread(target)
+    File.binwrite("#{store}.rekey", after)
+    File.binwrite(target, before)
+    out, _, got = w('const get FAKE_TOKEN')
+    ok = st.success? && before != after && got.success? && out.chomp == TOKEN &&
+         File.symlink?(store) && File.binread(target) == after && !File.exist?("#{store}.rekey")
+    check('symlinked store changed path', ok)
+  ensure
+    File.rename(target, store) if File.symlink?(store)
   end
 
   # Ctrl-Z / Ctrl-C at the hidden value prompt, on a real terminal. The

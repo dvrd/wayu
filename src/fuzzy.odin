@@ -67,7 +67,11 @@ prev_tstp_handler: proc "c" (_: posix.Signal)
 // Async-signal-safe: only tcsetattr, write, signal, raise.
 terminal_restore_signal_handler :: proc "c" (sig: libc.int) {
 	if intrinsics.volatile_load(&raw_mode_active) {
-		posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
+		posix.tcsetattr(
+			raw_input_fd,
+			.TCSAFLUSH if intrinsics.volatile_load(&no_echo_active) else .TCSANOW,
+			&saved_termios,
+		)
 		intrinsics.volatile_store(&raw_mode_active, false)
 	}
 	// The outermost registered modes, when this raw mode is nested.
@@ -126,7 +130,11 @@ disable_raw_mode :: proc() {
 	if !intrinsics.volatile_load(&raw_mode_active) {
 		return
 	}
-	posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
+	posix.tcsetattr(
+		raw_input_fd,
+		.TCSAFLUSH if intrinsics.volatile_load(&no_echo_active) else .TCSANOW,
+		&saved_termios,
+	)
 	intrinsics.volatile_store(&raw_mode_active, false)
 	terminal_raw_leave()
 
@@ -147,7 +155,11 @@ disable_raw_mode :: proc() {
 @(private = "file")
 no_echo_sigtstp_handler :: proc "c" (sig: posix.Signal) {
 	saved_errno := posix.get_errno()
-	posix.tcsetattr(raw_input_fd, .TCSANOW, &saved_termios)
+	posix.tcsetattr(
+		raw_input_fd,
+		.TCSAFLUSH if intrinsics.volatile_load(&no_echo_active) else .TCSANOW,
+		&saved_termios,
+	)
 	posix.signal(.SIGTSTP, auto_cast posix.SIG_DFL)
 	set: posix.sigset_t
 	posix.sigemptyset(&set)
@@ -162,7 +174,7 @@ no_echo_sigtstp_handler :: proc "c" (sig: posix.Signal) {
 }
 
 // Turn terminal echo off for hidden line input (a secret value), keeping
-// canonical mode and signals. Until disable_raw_mode, any terminating signal
+// signals but disabling canonical input limits. Until disable_raw_mode, any terminating signal
 // (Ctrl+C, SIGTERM, SIGHUP, SIGQUIT) restores the terminal before the
 // default action, and Ctrl+Z restores it while stopped (OKAMI-324).
 // False when stdin is not a terminal.
@@ -172,7 +184,10 @@ no_echo_mode_enable :: proc() -> bool {
 		return false
 	}
 	no_echo_termios = saved_termios
-	no_echo_termios.c_lflag -= {.ECHO}
+	no_echo_termios.c_lflag -= {.ECHO, .ECHONL, .ICANON, .IEXTEN}
+	no_echo_termios.c_iflag -= {.IXON, .IXOFF}
+	no_echo_termios.c_cc[.VMIN] = 1
+	no_echo_termios.c_cc[.VTIME] = 0
 	intrinsics.volatile_store(&no_echo_active, true)
 	intrinsics.volatile_store(&raw_mode_active, true)
 	terminal_raw_enter(raw_input_fd, saved_termios)

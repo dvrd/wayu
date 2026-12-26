@@ -588,6 +588,12 @@ Service, or `secret.key` in the config dir). `const get` decrypts,
 | `recovery` | `add [--name NAME]` · `rm --yes` · `unlock` | (experimental) Recovery passphrase (read from stdin, never argv) |
 | `help` | | |
 
+The hidden input prompt reads one line. Use a pipe for multiline values.
+New values and passphrases are limited to 1 MiB (exit 65). The entire
+encrypted file must fit within the 16 MiB read limit. Rekey and recovery
+preserve a symlink to the store. When you convert a plain constant, wayu
+deletes backups containing that constant and its exact old value.
+
 **Run-only secrets.** `wayu const add NAME [VALUE] --run-only` stores a
 secret that shells never export: it is not in the session cache,
 `core.<ext>`, `turbo.<ext>` or `export --eval`. `wayu secrets run NAME... --

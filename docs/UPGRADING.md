@@ -8,6 +8,13 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Encrypted constants.** Hidden terminal input now rejects multiline
+  pastes. Pipe multiline values instead. New secret values and recovery
+  passphrases are limited to 1 MiB, and writes that would make
+  `secrets.json` exceed 16 MiB fail. Rekey preserves a symlinked store.
+  Converting a constant now removes only backups containing that name
+  and its old value, keeping unrelated restore points.
+
 - **Plugin registration and updates.** Adding a different URL with the same
   plugin name now exits 65. Use `plugin add URL --adopt` to register an
   existing checkout after reviewing its files. Unpinned plugins keep

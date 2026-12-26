@@ -2806,5 +2806,10 @@ secrets_restore_merge :: proc(copy: []byte) -> (text: []byte, rewrapped: bool, e
 		)
 	}
 	out := secrets_store_format(&live)
+	if len(out) > CONFIG_FILE_BYTES_MAX {
+		delete(out)
+		return nil, false, "restored secrets.json would exceed the 16 MiB read limit"
+	}
+
 	return transmute([]byte)out, true, ""
 }
