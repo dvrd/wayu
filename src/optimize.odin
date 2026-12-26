@@ -67,15 +67,16 @@ RcKind :: enum {
 // values) are in wayu's stored form: `$NAME` expands, a leading `~` is
 // written as `$HOME`.
 RcClass :: struct {
-	kind:    RcKind,
-	cmd:     string, // GENERATOR: the command (a bare name on PATH)
-	args:    string, // GENERATOR: its args, [tools] args syntax
-	prepend: []string, // PATH / FPATH: dirs put in front (left to right)
-	appends: []string, // PATH / FPATH: dirs put at the end (the statement stays)
-	name:    string, // ALIAS / ENV
-	value:   string, // ALIAS / ENV
-	secret:  bool, // ENV: looks secret -> stored encrypted
-	reason:  string, // KEEP: why it stays (static or temp)
+	kind:     RcKind,
+	cmd:      string, // GENERATOR: the command (a bare name on PATH)
+	args:     string, // GENERATOR: its args, [tools] args syntax
+	prepend:  []string, // PATH / FPATH: dirs put in front (left to right)
+	appends:  []string, // PATH / FPATH: dirs put at the end (the statement stays)
+	name:     string, // ALIAS / ENV
+	value:    string, // ALIAS / ENV
+	secret:   bool, // ENV: looks secret -> stored encrypted
+	run_only: bool, // ENV: retain the narrower scope when updating a secret
+	reason:   string, // KEEP: why it stays (static or temp)
 }
 
 // What the classifier may assume about where a statement is.
@@ -1517,6 +1518,7 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 			if fd.class.kind == .ENV {
 				if i := entries_find(store, .ENV, fd.class.name); i >= 0 && store.env[i].secret {
 					fd.class.secret = true
+					fd.class.run_only = store.env[i].run_only
 				}
 			}
 		}
@@ -1578,123 +1580,81 @@ optimize_backup_name :: proc(path: string) -> string {
 	return backup_key(path, context.temp_allocator)
 }
 
-// Unified diff (removals only) of `f` against its optimized content, with
-// 3 lines of context.
+// Report ranges and kinds without quoting any rc text. Context, aliases,
+// generator arguments and ordinary-looking exports can all contain secrets.
 optimize_file_diff :: proc(f: OptimizeFile) -> string {
-	lines := strings.split(f.content, "\n", context.temp_allocator)
-	if len(lines) > 0 && lines[len(lines) - 1] == "" {
-		lines = lines[:len(lines) - 1]
-	}
-	n := len(lines)
-	drop := make([]bool, n, context.temp_allocator)
-	// Lines of a secret constant: shown as a placeholder, never the value.
-	secret := make([]string, n, context.temp_allocator)
-	for fd in f.findings {
-		if fd.class.kind == .KEEP {
-			continue
-		}
-		for l in fd.first_line ..= fd.last_line {
-			if l - 1 < n {
-				drop[l - 1] = true
-				if fd.class.kind == .ENV && fd.class.secret {
-					secret[l - 1] = fd.class.name
-				}
-			}
-		}
-	}
 	b := strings.builder_make(context.temp_allocator)
 	shown := optimize_tilde(f.path)
 	fmt.sbprintfln(&b, "%s--- %s%s", get_bold(), shown, RESET)
 	fmt.sbprintfln(&b, "%s+++ %s (optimized)%s", get_bold(), shown, RESET)
-	CONTEXT :: 3
-	dropped_before := 0
-	i := 0
-	for i < n {
-		if !drop[i] {
-			i += 1; continue
+	dropped := 0
+	for fd in f.findings {
+		if fd.class.kind == .KEEP {
+			continue
 		}
-		start := max(0, i - CONTEXT)
-		last := i
-		for j := i; j < n && j - last <= 2 * CONTEXT; j += 1 {
-			if drop[j] {
-				last = j
-			}
-		}
-		end := min(n, last + CONTEXT + 1)
-		removed := 0
-		for k in start ..< end {
-			if drop[k] {
-				removed += 1
-			}
-		}
-		// Lines dropped before this hunk shift its position in the new file.
-		pre := 0
-		for k in 0 ..< start {
-			if drop[k] {
-				pre += 1
-			}
-		}
-		dropped_before = pre
-		old_len := end - start
+
+		n := fd.last_line - fd.first_line + 1
 		fmt.sbprintfln(
 			&b,
-			"%s@@ -%d,%d +%d,%d @@%s",
+			"%s@@ -%d,%d +%d,0 @@%s",
 			get_help_accent(),
-			start + 1,
-			old_len,
-			start + 1 - dropped_before,
-			old_len - removed,
+			fd.first_line,
+			n,
+			fd.first_line - 1 - dropped,
 			RESET,
 		)
-		for k in start ..< end {
-			if drop[k] && len(secret[k]) > 0 {
+		for _ in 0 ..< n {
+			if fd.class.secret {
 				fmt.sbprintfln(
 					&b,
 					"%s-%s  (line of secret %s, value hidden)%s",
 					get_error(),
 					SECRET_MASK,
-					secret[k],
+					fd.class.name,
 					RESET,
 				)
-			} else if drop[k] {
-				fmt.sbprintfln(&b, "%s-%s%s", get_error(), lines[k], RESET)
 			} else {
-				fmt.sbprintfln(&b, " %s", lines[k])
+				fmt.sbprintfln(&b, "%s-%s  (%v)%s", get_error(), SECRET_MASK, fd.class.kind, RESET)
 			}
 		}
-		i = end
+
+		dropped += n
 	}
+
 	return strings.to_string(b)
 }
 
-// One line describing what a finding becomes in wayu.
+// Shared by the preview, --check, auto_optimize and both doctor formats.
 optimize_describe :: proc(c: RcClass, shell: ShellType) -> string {
 	switch c.kind {
 	case .GENERATOR:
 		return fmt.tprintf(
-			"generator  %s %s  (%s, cached by the evalcache)",
+			"generator  %s (arguments hidden, cached for %s)",
 			c.cmd,
-			c.args,
 			shell_config_name(shell),
 		)
 	case .FPATH:
-		return fmt.tprintf("fpath      %s", strings.join(c.prepend, " ", context.temp_allocator))
+		return "fpath      directories hidden"
 	case .COMPINIT:
 		return "compinit   removed (wayu already runs compinit)"
 	case .PATH:
-		parts := make([dynamic]string, context.temp_allocator)
-		for d in c.prepend {append(&parts, fmt.tprintf("%s (front)", d))}
-		return fmt.tprintf("path       %s", strings.join(parts[:], ", ", context.temp_allocator))
+		return "path       directories hidden"
 	case .ALIAS:
-		return fmt.tprintf("alias      %s = %s", c.name, c.value)
+		return fmt.tprintf("alias      %s (value hidden)", c.name)
 	case .ENV:
 		if c.secret {
-			return fmt.tprintf("const      %s  (secret: stored encrypted)", c.name)
+			return fmt.tprintf(
+				"const      %s (%s)",
+				c.name,
+				"run-only secret" if c.run_only else "secret: stored encrypted",
+			)
 		}
-		return fmt.tprintf("const      %s = %s", c.name, c.value)
+
+		return fmt.tprintf("const      %s (value hidden)", c.name)
 	case .KEEP:
-		return fmt.tprintf("kept       %s", c.reason)
+		return "kept"
 	}
+
 	return ""
 }
 
@@ -1824,12 +1784,13 @@ optimize_merge_store :: proc(store: ^EntryStore, plan: ^OptimizePlan) -> (change
 				if i >= 0 {
 					e := &store.env[i]
 					if secret {
-						if !e.secret || len(e.value) > 0 {
+						if !e.secret || len(e.value) > 0 || e.run_only != c.run_only {
 							changed = true
 						}
 						delete(e.value)
 						e.value = ""
 						e.secret = true
+						e.run_only = c.run_only
 					} else if e.value != c.value {
 						delete(e.value)
 						e.value = strings.clone(c.value)
@@ -1842,6 +1803,7 @@ optimize_merge_store :: proc(store: ^EntryStore, plan: ^OptimizePlan) -> (change
 							name = strings.clone(c.name),
 							value = "" if secret else strings.clone(c.value),
 							secret = secret,
+							run_only = c.run_only,
 						},
 					)
 					changed = true
@@ -1946,6 +1908,12 @@ optimize_apply :: proc(
 	// Secrets this run created (not secret before, not in secrets.json): the
 	// ones to remove again when entries.json cannot be saved.
 	added_secrets := make([dynamic]string, context.temp_allocator)
+	// Consult both markers under the lock. A copied or interrupted store
+	// may have a run-only record in just one file. Never broaden its scope.
+	secrets: Secrets_Store
+	defer secrets_store_destroy(&secrets)
+
+	checked_secrets := false
 	stopped := false
 	for &f in plan.files {
 		for &fd in f.findings {
@@ -1958,16 +1926,33 @@ optimize_apply :: proc(
 			if c.kind != .ENV {
 				continue
 			}
-			secret := c.secret
+			if !checked_secrets {
+				load_err: string
+				secrets, _, load_err = secrets_store_load()
+				if len(load_err) > 0 {
+					return 0, false, load_err
+				}
+
+				checked_secrets = true
+			}
+
 			was_secret := false
 			if i := entries_find(&store, .ENV, c.name); i >= 0 && store.env[i].secret {
-				secret = true
+				c.secret = true
+				c.run_only ||= store.env[i].run_only
 				was_secret = true
 			}
-			if !secret {
+
+			if i := secrets_store_find(&secrets, c.name); i >= 0 {
+				c.secret = true
+				c.run_only ||= secrets.entries[i].run_only
+			}
+
+			if !c.secret {
 				continue
 			}
-			existed, ok2, e := secrets_set(c.name, c.value)
+
+			existed, ok2, e := secrets_set(c.name, c.value, run_only = c.run_only)
 			if ok2 && !existed && !was_secret {
 				append(&added_secrets, c.name)
 			}
@@ -2048,7 +2033,7 @@ optimize_plan_moves_secret :: proc(plan: ^OptimizePlan) -> bool {
 }
 
 // After moving a secret: the rc file's backup (the undo) still holds it in
-// plaintext. wayu never deletes it on its own.
+// plaintext until it is deleted or rotates out.
 OPTIMIZE_SECRET_BACKUP_NOTE :: "the rc file backup still holds the secret value in plaintext (it is the undo); delete it from <data>/backup/ once you no longer need it"
 
 // ============================================================================
@@ -2759,9 +2744,6 @@ check_rc_optimize :: proc(results: ^[dynamic]CheckResult) {
 				cost = " (runs a command every start)"
 			}
 			label := optimize_describe(c, plan.shell)
-			if c.kind == .GENERATOR {
-				label = fmt.tprintf("%s %s", c.cmd, c.args)
-			}
 			append(
 				&parts,
 				fmt.tprintf(

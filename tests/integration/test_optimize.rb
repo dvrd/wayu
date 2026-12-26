@@ -50,6 +50,7 @@ class OptimizeIntegrationTest
     begin
       build_project
       test_preview_requires_yes
+      test_scope_and_masking
       test_apply_equivalent_and_idempotent
       test_order_after_refused_entry
       test_partial_statements_stay
@@ -128,11 +129,11 @@ class OptimizeIntegrationTest
     home, env = make_home('preview')
     out, st = wayu(env, 'optimize')
     check('Test 1: optimize without --yes shows the diff and exits 64',
-          st.exitstatus == 64 && out.include?('-source <(fakegen completion zsh)') && out.include?('--yes') &&
+          st.exitstatus == 64 && out.include?('@@ -5,1 +1,0 @@') && out.include?('--yes') &&
             File.read("#{home}/.zshrc") == ZSHRC, "exit=#{st.exitstatus} out=#{out[0, 600]}")
     out, st = wayu(env, 'optimize', '--dry-run')
     check('Test 2: --dry-run prints the plan, exits 0, writes nothing',
-          st.success? && out.match?(/generator\s*│\s*fakegen init zsh/) && out.match?(/compinit\s*│\s*removed/) &&
+          st.success? && out.match?(/generator\s*│\s*fakegen/) && out.match?(/compinit\s*│\s*removed/) &&
             File.read("#{home}/.zshrc") == ZSHRC && !File.exist?("#{home}/.local/share/wayu/entries.json") ||
             (st.success? && File.read("#{home}/.zshrc") == ZSHRC && !File.read("#{home}/.local/share/wayu/entries.json").include?('fakegen')),
           "exit=#{st.exitstatus} out=#{out[0, 600]}")
@@ -142,6 +143,32 @@ class OptimizeIntegrationTest
     out, st = wayu(env, 'optimize', '--check')
     check('Test 3: --check lists the lines and exits 1', st.exitstatus == 1 && out.include?('9 lines can be optimized'),
           "exit=#{st.exitstatus} out=#{out}")
+  end
+
+  def test_scope_and_masking
+    home, env = make_home('scope')
+    _, added = wayu(env, 'const', 'add', 'ONLY_RUN', 'test-before', '--run-only')
+    File.write("#{home}/.zshrc", <<~'RC')
+      export ONLY_RUN=marker_after
+      alias deploy='echo marker_alias'
+      export PLAIN=marker_plain
+      eval "$(fakegen init marker_arg)"
+      # marker_context
+      echo marker_kept
+    RC
+    previews = [%w[optimize --dry-run], %w[optimize --check], %w[doctor], %w[doctor --json]]
+               .map { |args| wayu(env, *args).first }
+    out, applied = wayu(env, 'optimize', '--yes')
+    check('Test: startup line values and diff context are private',
+          previews.all? { |s| s.include?('ONLY_RUN') && !s.include?('marker_') } && !out.include?('marker_'))
+    data = "#{home}/.local/share/wayu"
+    secret = JSON.parse(File.read("#{data}/secrets.json"))
+    entry = JSON.parse(File.read("#{data}/entries.json"))['env'].find { |e| e['name'] == 'ONLY_RUN' }
+    run, st = wayu(env, 'secrets', 'run', 'ONLY_RUN', '--', 'printenv', 'ONLY_RUN')
+    shell, = zsh_probe(env, 'echo "scope=${ONLY_RUN-unset}"')
+    check('Test: optimize retains run-only in both stores and only injects it for secrets run',
+          added.success? && applied.success? && secret['run_only'] == ['ONLY_RUN'] && entry['run_only'] &&
+            st.success? && run.strip == 'marker_after' && shell.include?('scope=unset'), "status=#{applied.exitstatus} run=#{st.exitstatus}")
   end
 
   def test_apply_equivalent_and_idempotent
@@ -464,7 +491,7 @@ class OptimizeIntegrationTest
     c = checks.find { |x| x['name'] == 'startup files' }
     check('Test 13: doctor reports the optimizable lines without running rc commands',
           c && c['status'] == 'warning' && c['fixable'] == true && c['message'].include?('~250 ms') &&
-            c['message'].include?('fakegen completion zsh (runs a command every start)') && !ran,
+            c['message'].include?('fakegen') && c['message'].include?('(runs a command every start)') && !ran,
           "ran=#{ran} #{c.inspect}")
     out, = wayu(env, 'doctor', '--fix', '--yes')
     check('Test 14: doctor --fix --yes runs optimize',

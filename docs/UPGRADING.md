@@ -8,6 +8,10 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`wayu optimize` keeps run-only secrets run-only.** Check `wayu secrets
+  list` if you previously moved an export of one. Use `wayu const add
+  NAME --run-only` to restore that scope. Startup file previews and doctor
+  now show line numbers and entry names without the values or context.
 - **`wayu optimize` preserves startup order.** The first statement it
   keeps after the loader also keeps later lines in place. Earlier versions
   could move a generator ahead of the code that put it on PATH. Use

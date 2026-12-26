@@ -737,9 +737,10 @@ test_optimize_new_content_and_diff :: proc(t: ^testing.T) {
 	d := wayu.optimize_file_diff(f)
 	testing.expectf(
 		t,
-		strings.contains(d, "@@ -1,4 +1,3 @@") &&
-		strings.contains(d, "-alias x=y") &&
-		strings.contains(d, " c"),
+		strings.contains(d, "@@ -3,1 +2,0 @@") &&
+		!strings.contains(d, "-alias x=y") &&
+		!strings.contains(d, "\n c") &&
+		strings.contains(d, wayu.SECRET_MASK),
 		"diff:\n%s",
 		d,
 	)

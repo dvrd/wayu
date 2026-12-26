@@ -745,12 +745,14 @@ every mode but `--notify`) says so, for example:
 | `alias name=value` (fish also `alias name value`) | An alias; the value must not expand when defined (`alias x="cd $HOME"` stays) |
 | `export NAME=value`; fish `set -gx NAME value` | A constant; a secret-looking name or value is stored encrypted (`const add --secret`). Values may use `$HOME`, `$USER`, `~/` and constants wayu already has |
 
-Without `--yes` it prints a unified diff per file (a secret constant's lines
-show as a placeholder, never the value) and the list of what moves,
+An existing run-only secret stays run-only when a moved export updates it.
+Without `--yes`, wayu shows the line ranges and the list of what moves.
+It hides startup text, values, directories and generator arguments in
+the preview, `--check`, the prompt notice and `doctor`. It
 then exits `64`; `--dry-run` prints the same and exits `0`. With `--yes` each
 changed file is backed up (`wayu backup restore .zshrc --yes` undoes it;
 entries.json is backed up too; a moved secret stays in plaintext in that rc
-backup, which wayu says and never deletes on its own), rewritten atomically, entries.json updated
+backup until it is deleted or rotates out), rewritten atomically, entries.json updated
 under the config lock and the init files regenerated. A second run finds
 nothing and exits `0`.
 
