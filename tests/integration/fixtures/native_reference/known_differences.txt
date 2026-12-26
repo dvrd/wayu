@@ -1,0 +1,140 @@
+# Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
+# Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
+# 69 loud, 64 silent, 4 varies
+q-unquoted-split	silent	unquoted parameter expansions keep spaces
+q-unquoted-args	silent	unquoted parameter expansions keep spaces
+q-tilde-assign	silent	tilde after assignment is literal
+q-default-unquoted-split	silent	unquoted parameter expansions keep spaces
+q-length	loud	no parameter length expansion
+q-dollar-dollar	loud	$$ is literal
+q-glob-in-var	silent	glob characters from a variable stay literal
+q-unicode	loud	no parameter length expansion
+cs-backtick	loud	use $(...) instead of backquotes
+ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
+pl-status-first-fails	loud	a failed pipeline stage stops the script
+pl-not	silent	! does not negate a command
+pl-not-status	loud	! does not negate a command
+pl-pipe-into-while	loud	-c, line 1: unsupported shell construct while
+pl-bg-status	loud	-c, line 1: unsupported operator (
+pl-not-exec	varies	Bash version determines launch failure status
+rd-loop	loud	no redirects on compound commands
+rd-while-in	loud	no redirects on compound commands
+rd-if	loud	no redirects on compound commands
+cf-if-not	silent	! does not negate a command
+fn-recursion	loud	arithmetic positional parameter not supported
+fn-fail-stops	silent	an untested failure stops even a tested function
+fn-keyword-form	loud	no function keyword
+fn-shift	loud	unsupported shell builtin
+fn-local	loud	unsupported shell builtin
+bi-cd-home	varies	macOS temporary HOME may include a symlink
+bi-read	loud	-c, line 1: unsupported shell construct {
+bi-read-file	silent	read retains leading and trailing spaces
+bi-source-args	loud	usage: . FILE
+bi-source-return	loud	return can only end a function. Use exit to end a script.
+bi-args-star	silent	$* is literal
+as-tilde	silent	tilde after assignment is literal
+mf-redirect-only	loud	-c, line 1: expected a command
+mf-for-bad-name	loud	-c, line 1: expected a loop variable
+mf-backslash-end	loud	-c, line 1: trailing backslash
+mf-arith-empty	loud	wayu: arithmetic expansion: expected an operand
+mf-deep-paren-arith	loud	wayu: arithmetic expansion: expression nested too deeply
+mf-heredoc	loud	-c, line 1: unsupported operator <<
+mf-heredoc-quoted	loud	-c, line 1: unsupported operator <<
+mf-herestring	loud	-c, line 1: unsupported operator <<
+mf-case	loud	-c, line 1: unsupported shell construct case
+mf-subshell	loud	-c, line 1: unsupported operator (
+mf-group	loud	-c, line 1: unsupported shell construct {
+mf-dbl-bracket	silent	no [[ conditional syntax
+mf-arith-cmd	loud	-c, line 1: unsupported operator (
+mf-process-sub	loud	-c, line 1: expected a redirection target
+mf-array	loud	-c, line 1: unsupported operator (
+mf-fd-redirect	loud	-c, line 1: unsupported operator 3>
+mf-amp-redirect	loud	-c, line 1: unsupported operator &>
+mf-clobber	loud	-c, line 1: expected a redirection target
+mf-rw	loud	-c, line 1: expected a redirection target
+mf-param-ops	loud	unsupported parameter operator
+mf-param-default-noncolon	loud	unsupported parameter operator
+mf-dollar-star	silent	$* is literal
+mf-dollar-at-unquoted	silent	unquoted $@ does not split arguments
+mf-dollar-at-embedded	silent	quoted $@ inside a word joins arguments
+mf-pid	loud	$$ is literal
+mf-eval	loud	unsupported shell builtin
+mf-exec	loud	unsupported shell builtin
+mf-trap	loud	unsupported shell builtin
+mf-set-e	loud	unsupported shell builtin
+mf-set-x	loud	unsupported shell builtin
+mf-set-positional	loud	unsupported shell builtin
+mf-getopts	silent	getopts runs in a child
+mf-let	loud	unsupported shell builtin
+mf-readonly	loud	unsupported shell builtin
+mf-declare	loud	unsupported shell builtin
+mf-alias-builtin	loud	Unknown Alias action
+mf-times	loud	unsupported shell builtin
+mf-jobs	loud	jobs does not print a command in a pipeline child
+mf-pushd	loud	unsupported shell builtin
+mf-dirs	silent	cd - does not print the new path
+mf-printf-v	silent	printf does not assign variables
+mf-echo-escapes-e	silent	different echo -e escape repertoire
+ax-div-zero	silent	arithmetic errors can be tested with ||
+ax-mod-zero	silent	arithmetic errors can be tested with ||
+ax-overflow-add	silent	checked signed 64-bit arithmetic refuses overflow
+ax-overflow-mul	silent	checked signed 64-bit arithmetic refuses overflow
+ax-overflow-neg	silent	checked signed 64-bit arithmetic refuses overflow
+ax-min-div	silent	checked signed 64-bit arithmetic refuses overflow
+ax-literal-too-big	silent	checked signed 64-bit arithmetic refuses overflow
+ax-hex	silent	decimal arithmetic only
+ax-octal	silent	leading zero does not select octal
+ax-var-nonnum	silent	arithmetic variables must hold decimal integers
+ax-var-space	silent	arithmetic variables must hold decimal integers
+ax-var-expr	silent	arithmetic variables must hold decimal integers
+ax-var-recursive	silent	arithmetic errors can be tested with ||
+ax-compare	silent	arithmetic operator outside the supported subset
+ax-assign	silent	arithmetic operator outside the supported subset
+ax-incr	silent	arithmetic operator outside the supported subset
+ax-ternary	silent	arithmetic operator outside the supported subset
+ax-power	silent	arithmetic operator outside the supported subset
+ax-bit	loud	-c, line 1: here-document inside $(...)
+ax-trailing-op	silent	arithmetic errors can be tested with ||
+ax-two-nums	silent	arithmetic errors can be tested with ||
+ax-positional	silent	only arithmetic variable names and literals
+ax-brace-var	silent	only arithmetic variable names and literals
+px-pct-end	silent	printf treats an incomplete conversion as literal
+px-pct-unknown	varies	%q support depends on external printf
+px-d-overflow	silent	decimal conversion overflows
+px-d-trailing	silent	prints the numeric prefix on conversion failure
+px-b-octal	silent	%b accepts octal only after backslash zero
+px-no-format	silent	missing printf format returns 1
+px-dashdash	silent	printf takes its first argument as a format
+px-dash-fmt	silent	printf takes its first argument as a format
+tx-t-bad	silent	test -t requires a numeric descriptor
+sx-source-missing	silent	source failures are recoverable with ||
+sx-source-binary	varies	shell recognition of platform binary format
+sx-func-unset	loud	unset: invalid variable name
+sx-export-n	loud	-c, line 1: export exited with status 64. Execution stopped here.
+sx-export-unset-name	silent	exporting an unset name sets an empty value
+sx-export-bad-name	silent	invalid name is a usage error
+sx-export-print	silent	export does not list variables
+sx-path-change	loud	wayu: cannot find the command mytool or its interpreter. Check the spelling and PATH.
+sx-path-empty	silent	command lookup with empty or missing PATH
+sx-path-unset	silent	command lookup with empty or missing PATH
+sx-cd-deleted	loud	pwd: Not_Exist
+sx-cd-symlink	silent	PWD is physical
+sx-cd-two-args	silent	cd accepts at most one operand
+sx-pwd-P	silent	PWD is physical
+sx-umask-bad	silent	invalid mode is a usage error
+sx-umask-symbolic	loud	-c, line 1: umask exited with status 64. Execution stopped here.
+sx-wait-nonnum	silent	invalid job is a usage error
+sx-exit-bad	loud	-c, line 1: exit exited with status 64. Execution stopped here.
+sx-exit-two	loud	exit accepts at most one numeric exit status
+sx-return-bad	silent	invalid number is a usage error
+sx-break-outside	loud	-c, line 1: break exited with status 64. Execution stopped here.
+sx-continue-outside	loud	-c, line 1: continue exited with status 64. Execution stopped here.
+sx-break-n	loud	break: requires an enclosing loop
+sx-read-no-name	loud	-c, line 1: read exited with status 64. Execution stopped here.
+sx-read-two-names	loud	usage: read [-r] NAME
+sx-read-bad-name	silent	invalid name is a usage error
+sx-read-nul	silent	read handles embedded NUL differently
+sx-type-kinds	loud	-c, line 1: type exited with status 1. Execution stopped here.
+sx-command-builtin	loud	usage: command -v NAME...
+sx-command-skip-func	loud	usage: command -v NAME...
+sx-builtin-kw	silent	no builtin dispatcher
