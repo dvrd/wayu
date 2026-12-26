@@ -1,5 +1,6 @@
 package integration
 
+import wayu "../../src"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
@@ -926,4 +927,75 @@ native_negation :: proc(t: ^testing.T) {
 	checked_cli(t, cli, "alias", "add", "recover", "false && echo recovered")
 	testing.expect_value(t, checked_cli(t, cli, "-c", `! nope; echo "s=$?"`), "s=0\n")
 	testing.expect_value(t, checked_cli(t, cli, "-c", "! recover"), "recovered\n")
+}
+
+@(test)
+native_refused_constructs :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	for c in ([?][2]string {
+			{"if [[ -n x ]]; then echo A; else echo B; fi", "[[ (use [ or test)"},
+			{"[[ -n x ]] && echo yes", "[[ (use [ or test)"},
+			{"true | [[ -n x ]]", "[[ (use [ or test)"},
+			{"function f { echo hi; }", "function (define a function as name() { ...; })"},
+			{"function f() { echo hi; }", "function (define a function as name() { ...; })"},
+			{"select x in a b; do echo $x; done", "select"},
+			{"coproc cat", "coproc"},
+		}) {
+		out, err, rc := cli_streams(t, cli, "-c", fmt.tprintf("echo before; %s", c[0]))
+		testing.expect_value(t, out, "")
+		testing.expect_value(t, rc, 2)
+		testing.expect(
+			t,
+			strings.contains(err, fmt.tprintf("unsupported shell construct %s", c[1])),
+			err,
+		)
+	}
+
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", "echo [[ function select coproc"),
+		"[[ function select coproc\n",
+	)
+	_, quoted_err, quoted_rc := cli_streams(t, cli, "-c", `"[[" x`)
+	testing.expect_value(t, quoted_rc, 127)
+	testing.expect(t, strings.contains(quoted_err, "cannot find the command [["))
+
+	for name in wayu.NATIVE_REFUSED_BUILTINS {
+		msg := fmt.tprintf(
+			"wayu: %s is a builtin of other shells that the native shell does not have",
+			name,
+		)
+		for c in ([?][2]string {
+				{"%s; echo unreachable", ""},
+				{"if %s; then echo A; else echo B; fi", "B\n"},
+				{"%s || echo recovered", "recovered\n"},
+			}) {
+			out, err, rc := cli_streams(t, cli, "-c", fmt.tprintf(c[0], name))
+			testing.expect_value(t, out, c[1])
+			testing.expect_value(t, rc, 127 if c[1] == "" else 0)
+			testing.expect_value(t, strings.count(err, msg), 1)
+			if c[1] == "" {
+				testing.expect(
+					t,
+					strings.contains(err, fmt.tprintf("%s exited with status 127", name)),
+					err,
+				)
+			}
+		}
+	}
+
+	for script in ([?]string{"ulimit -n 64 && echo applied", `echo x | shift; echo "s=$?"`}) {
+		out, err, rc := cli_streams(t, cli, "-c", script)
+		testing.expect_value(t, out, "")
+		testing.expect_value(t, rc, 127)
+		testing.expect(t, strings.contains(err, "is a builtin of other shells"), err)
+	}
+
+	testing.expect_value(t, checked_cli(t, cli, "-c", "shift() { echo mine; }; shift"), "mine\n")
+	checked_cli(t, cli, "-c", "true ulimit")
+	if os.exists("/usr/bin/ulimit") {
+		testing.expect(t, len(checked_cli(t, cli, "-c", "/usr/bin/ulimit -n")) > 0)
+	}
 }

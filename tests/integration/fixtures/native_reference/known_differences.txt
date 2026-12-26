@@ -1,6 +1,6 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 68 loud, 62 silent, 4 varies
+# 72 loud, 60 silent, 4 varies
 q-unquoted-split	silent	unquoted parameter expansions keep spaces
 q-unquoted-args	silent	unquoted parameter expansions keep spaces
 q-tilde-assign	silent	tilde after assignment is literal
@@ -41,7 +41,7 @@ mf-herestring	loud	-c, line 1: unsupported operator <<
 mf-case	loud	-c, line 1: unsupported shell construct case
 mf-subshell	loud	-c, line 1: unsupported operator (
 mf-group	loud	-c, line 1: unsupported shell construct {
-mf-dbl-bracket	silent	no [[ conditional syntax
+mf-dbl-bracket	loud	no [[ conditional syntax
 mf-arith-cmd	loud	-c, line 1: unsupported operator (
 mf-process-sub	loud	-c, line 1: expected a redirection target
 mf-array	loud	-c, line 1: unsupported operator (
@@ -61,11 +61,13 @@ mf-trap	loud	unsupported shell builtin
 mf-set-e	loud	unsupported shell builtin
 mf-set-x	loud	unsupported shell builtin
 mf-set-positional	loud	unsupported shell builtin
-mf-getopts	silent	getopts runs in a child
+mf-getopts	loud	unsupported shell builtin
 mf-let	loud	unsupported shell builtin
 mf-readonly	loud	unsupported shell builtin
 mf-declare	loud	unsupported shell builtin
 mf-alias-builtin	loud	Unknown Alias action
+mf-unalias	loud	unsupported shell builtin
+mf-hash	loud	unsupported shell builtin
 mf-times	loud	unsupported shell builtin
 mf-jobs	loud	jobs does not print a command in a pipeline child
 mf-pushd	loud	unsupported shell builtin

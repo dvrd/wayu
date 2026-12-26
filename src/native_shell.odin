@@ -106,6 +106,10 @@ Native_Pipeline :: struct {
 native_reserved_word :: proc(word: ShellWord) -> bool {
 	switch word.text {
 	case "!",
+	     "[[",
+	     "function",
+	     "select",
+	     "coproc",
 	     "if",
 	     "then",
 	     "elif",
@@ -149,8 +153,14 @@ native_parse :: proc(stmts: []ShellStatement) -> ([]Native_Pipeline, string) {
 
 			if t.kind == .Word {
 				if len(cmd.words) == 0 && native_reserved_word(t.word) {
-					if t.word.text == "!" {
+					switch t.word.text {
+					case "!":
 						return nil, "unexpected ! inside a pipeline"
+					case "[[":
+						return nil, "unsupported shell construct [[ (use [ or test)"
+					case "function":
+						return nil,
+							"unsupported shell construct function (define a function as name() { ...; })"
 					}
 
 					return nil, fmt.tprintf("unsupported shell construct %s", t.word.text)
@@ -566,6 +576,50 @@ NATIVE_BUILTINS :: [?]string {
 	"continue",
 }
 
+// A child process cannot apply these shell operations to the session.
+// Keep actual functions and programs invoked by path available.
+NATIVE_REFUSED_BUILTINS :: [?]string {
+	"ulimit",
+	"getopts",
+	"hash",
+	"unalias",
+	"fc",
+	"local",
+	"declare",
+	"typeset",
+	"readonly",
+	"shift",
+	"set",
+	"eval",
+	"exec",
+	"trap",
+	"let",
+	"shopt",
+	"setopt",
+	"unsetopt",
+	"pushd",
+	"popd",
+	"dirs",
+	"history",
+	"disown",
+	"builtin",
+	"times",
+	"suspend",
+	"logout",
+	"mapfile",
+	"readarray",
+}
+
+native_refused_builtin :: proc(s: ^Native_Session, name: string) -> bool {
+	for builtin in NATIVE_REFUSED_BUILTINS {
+		if name == builtin {
+			return name not_in s.definitions && name not_in s.functions
+		}
+	}
+
+	return false
+}
+
 // `alias` runs `wayu alias`: it lists, adds and removes the managed aliases
 // the session loads (a change applies from the next line). It runs as a
 // child, like any program, so pipes, redirections and Ctrl-C work. A managed
@@ -651,6 +705,14 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		s.returning = false
 		return s.status
 	}
+	if native_refused_builtin(s, args[0]) {
+		fmt.eprintfln(
+			"wayu: %s is a builtin of other shells that the native shell does not have",
+			args[0],
+		)
+		return EXIT_EXEC_NOT_FOUND
+	}
+
 	if native_is_utility_builtin(args[0]) {
 		return native_utility_builtin(args)
 	}
@@ -944,7 +1006,11 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			break
 		}
 
-		builtin := only || native_is_builtin(s, name) || native_warp_query(args[:])
+		builtin :=
+			only ||
+			native_is_builtin(s, name) ||
+			native_warp_query(args[:]) ||
+			native_refused_builtin(s, name)
 		if builtin && len(p.commands) == 1 && !p.background {
 			if grouped {
 				posix.close(gate[0])

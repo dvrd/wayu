@@ -903,6 +903,16 @@ belong to their respective interpreters. Use native functions to change the curr
 `:` does nothing and succeeds, and `.` is the same as `source`. Use `if/elif/else/fi`, `for name in ...; do ...; done`,
 `while`, and `until` at the prompt, in a sourced file, or with `-c`. Use `break` to leave the nearest loop and `continue` to skip to its next iteration.
 
+**What the native shell does not have.** Wayu rejects `[[ … ]]` (use `[ … ]`
+or `test`), `case`, `{ …; }` groups, `( … )` subshells, `function name`,
+`select`, `coproc` and here-documents (`<<`). It reports unsupported shell
+builtins by name, including `ulimit`, `getopts`, `hash`, `unalias`, `fc`, `local`,
+`declare`, `typeset`, `readonly`, `shift`, `set`, `eval`, `exec`, `trap`, `let`,
+`shopt`, `setopt`, `unsetopt`, `pushd`, `popd`, `dirs`, `history`, `disown`,
+`builtin`, `times`, `suspend`, `logout`, `mapfile` and `readarray`.
+Run scripts written for other shells with their interpreter (`bash script.sh`,
+`zsh script.zsh`) or through their shebang.
+
 A standalone assignment such as `editor=vim` sets a shell variable. Use
 `export editor` to pass it to children or `EDITOR=vim git commit` for one command.
 `${editor:-vi}` supplies a default when the variable is unset or empty.

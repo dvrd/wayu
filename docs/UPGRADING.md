@@ -105,6 +105,12 @@ releases, so they are listed here too.
 - **The native shell now negates a command with `!`.** Older versions tried
   to run a program named `!`, so `if ! cmd` always took the else branch and
   a standalone `! cmd` stopped scripts with status 127.
+- **Native scripts refuse unsupported shell syntax before running anything.**
+  `[[`, `function`, `select` and `coproc` now give status 2. Builtins specific
+  to other shells, listed in the CLI reference, give status 127 with a
+  diagnostic even in `if` or before `||`. On macOS the files `ulimit`,
+  `getopts`, `hash`, `unalias` and `fc` in `/usr/bin` could succeed without
+  changing the session. Use a path such as `/usr/bin/ulimit` to run the file.
 
 ## 16.0.0
 
