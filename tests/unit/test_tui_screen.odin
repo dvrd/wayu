@@ -326,106 +326,120 @@ test_memory_lifecycle :: proc(t: ^testing.T) {
 	testing.expect(t, true, "Multiple create/destroy cycles should not crash")
 }
 
-@(private="file")
+@(private = "file")
 Sgr_Cell :: struct {
-	ch:rune,
-	bold, dim:bool,
+	ch:        rune,
+	bold, dim: bool,
 }
 
-@(private="file")
-flush_to_string :: proc(t:^testing.T,screen:^wayu.Screen,full:bool,name:string) -> string {
-	path:=test_tmp(name)
-	f,err:=os.open(path,{.Write,.Create,.Trunc},os.perm_number(0o600))
-	if err!=nil do testing.fail_now(t,"open screen capture")
-	wayu.screen_flush(screen,full,f)
+@(private = "file")
+flush_to_string :: proc(t: ^testing.T, screen: ^wayu.Screen, full: bool, name: string) -> string {
+	path := test_tmp(name)
+	f, err := os.open(path, {.Write, .Create, .Trunc}, os.perm_number(0o600))
+	if err != nil do testing.fail_now(t, "open screen capture")
+	wayu.screen_flush(screen, full, f)
 	os.close(f)
-	data,rerr:=os.read_entire_file(path,context.temp_allocator)
-	if rerr!=nil do testing.fail_now(t,"read screen capture")
+	data, rerr := os.read_entire_file(path, context.temp_allocator)
+	if rerr != nil do testing.fail_now(t, "read screen capture")
 	return string(data)
 }
 
 // Trace the state a terminal actually applies, independent of cursor moves.
-@(private="file")
-sgr_trace :: proc(output:string) -> (cells:[dynamic]Sgr_Cell,bold,dim:bool) {
-	cells=make([dynamic]Sgr_Cell,context.temp_allocator)
-	start:=-1
-	for ch,i in output {
-		if ch==0x1b {
-			start=i+2
+@(private = "file")
+sgr_trace :: proc(output: string) -> (cells: [dynamic]Sgr_Cell, bold, dim: bool) {
+	cells = make([dynamic]Sgr_Cell, context.temp_allocator)
+	start := -1
+	for ch, i in output {
+		if ch == 0x1b {
+			start = i + 2
 			continue
 		}
 
-		if start<0 {
-			append(&cells,Sgr_Cell{ch,bold,dim})
+		if start < 0 {
+			append(&cells, Sgr_Cell{ch, bold, dim})
 			continue
 		}
 
-		if i<start || ch<0x40 || ch>0x7e do continue
-		if ch=='m' {
-			for param in strings.split(output[start:i],";",context.temp_allocator) {
+		if i < start || ch < 0x40 || ch > 0x7e do continue
+		if ch == 'm' {
+			for param in strings.split(output[start:i], ";", context.temp_allocator) {
 				switch param {
-				case "0","": bold,dim=false,false
-				case "1": bold=true
-				case "2": dim=true
+				case "0", "":
+					bold, dim = false, false
+				case "1":
+					bold = true
+				case "2":
+					dim = true
 				}
 			}
 		}
 
-		start=-1
+		start = -1
 	}
 
 	return
 }
 
 @(test)
-test_screen_flush_attribute_ends_before_the_next_row :: proc(t:^testing.T) {
-	screen:=wayu.screen_create(12,3)
+test_screen_flush_attribute_ends_before_the_next_row :: proc(t: ^testing.T) {
+	screen := wayu.screen_create(12, 3)
 	defer wayu.screen_destroy(&screen)
 
-	for &c in screen.buffer[0] { c={char='─',dim=true} }
+	for &c in screen.buffer[0] {
+		c = {
+			char = '─',
+			dim  = true,
+		}
+	}
 
-	wayu.render_text(&screen,2,1,"ab")
-	trace,bold,dim:=sgr_trace(flush_to_string(t,&screen,true,"dim-row"))
-	testing.expect(t,!bold && !dim && len(trace)==36)
+	wayu.render_text(&screen, 2, 1, "ab")
+	trace, bold, dim := sgr_trace(flush_to_string(t, &screen, true, "dim-row"))
+	testing.expect(t, !bold && !dim && len(trace) == 36)
 	for c in trace {
-		testing.expect_value(t,c.dim,c.ch=='─')
-		testing.expect(t,!c.bold)
+		testing.expect_value(t, c.dim, c.ch == '─')
+		testing.expect(t, !c.bold)
 	}
 }
 
 @(test)
-test_screen_flush_attribute_ends_between_changed_rows :: proc(t:^testing.T) {
-	screen:=wayu.screen_create(12,3)
+test_screen_flush_attribute_ends_between_changed_rows :: proc(t: ^testing.T) {
+	screen := wayu.screen_create(12, 3)
 	defer wayu.screen_destroy(&screen)
 
-	wayu.render_text(&screen,0,0,"new")
-	wayu.render_text(&screen,0,1,"old")
-	for x in 0..<3 { screen.buffer[1][x].bold=true }
+	wayu.render_text(&screen, 0, 0, "new")
+	wayu.render_text(&screen, 0, 1, "old")
+	for x in 0 ..< 3 {screen.buffer[1][x].bold = true}
 
-	_ = flush_to_string(t,&screen,true,"old-row")
-	for x in 0..<3 {
-		screen.buffer[0][x].bold=true
-		screen.buffer[1][x].bold=false
+	_ = flush_to_string(t, &screen, true, "old-row")
+	for x in 0 ..< 3 {
+		screen.buffer[0][x].bold = true
+		screen.buffer[1][x].bold = false
 	}
 
-	trace,bold,dim:=sgr_trace(flush_to_string(t,&screen,false,"new-row"))
-	testing.expect(t,!bold && !dim && len(trace)==6)
-	for c,i in trace {
-		testing.expect_value(t,c.bold,i<3)
+	trace, bold, dim := sgr_trace(flush_to_string(t, &screen, false, "new-row"))
+	testing.expect(t, !bold && !dim && len(trace) == 6)
+	for c, i in trace {
+		testing.expect_value(t, c.bold, i < 3)
 	}
 }
 
 @(test)
-test_screen_flush_keeps_attribute_across_a_gap :: proc(t:^testing.T) {
-	screen:=wayu.screen_create(12,1)
+test_screen_flush_keeps_attribute_across_a_gap :: proc(t: ^testing.T) {
+	screen := wayu.screen_create(12, 1)
 	defer wayu.screen_destroy(&screen)
 
-	_ = flush_to_string(t,&screen,true,"gap-first")
-	screen.buffer[0][0]={char='a',bold=true}
+	_ = flush_to_string(t, &screen, true, "gap-first")
+	screen.buffer[0][0] = {
+		char = 'a',
+		bold = true,
+	}
 
-	screen.buffer[0][6]={char='b',bold=true}
+	screen.buffer[0][6] = {
+		char = 'b',
+		bold = true,
+	}
 
-	trace,bold,dim:=sgr_trace(flush_to_string(t,&screen,false,"gap"))
-	testing.expect(t,!bold && !dim && len(trace)==2)
-	for c in trace { testing.expect(t,c.bold) }
+	trace, bold, dim := sgr_trace(flush_to_string(t, &screen, false, "gap"))
+	testing.expect(t, !bold && !dim && len(trace) == 2)
+	for c in trace {testing.expect(t, c.bold)}
 }

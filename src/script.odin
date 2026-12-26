@@ -93,37 +93,37 @@ script_path_value :: proc() -> string {
 
 // Serialize source/bin changes independently. A compiler can take minutes,
 // so acquire the config lock only for publication and always second.
-@(private="file")
+@(private = "file")
 _script_lock_file: ^os.File
 
-@(private="file")
+@(private = "file")
 script_lock :: proc() -> bool {
-	if !os.is_dir(wayu.data) && make_wayu_dir(wayu.data)!=nil && !os.is_dir(wayu.data) do return false
-	path:=fmt.tprintf("%s/.wayu.scripts.lock",wayu.data)
-	f,err:=os.open(path,{.Read,.Write,.Create},os.perm_number(0o600))
-	if err!=nil {
-		print_error("Cannot open %s: %v",path,err)
+	if !os.is_dir(wayu.data) && make_wayu_dir(wayu.data) != nil && !os.is_dir(wayu.data) do return false
+	path := fmt.tprintf("%s/.wayu.scripts.lock", wayu.data)
+	f, err := os.open(path, {.Read, .Write, .Create}, os.perm_number(0o600))
+	if err != nil {
+		print_error("Cannot open %s: %v", path, err)
 		return false
 	}
 
-	if !wayu_lock_wait(posix.FD(os.fd(f)),path) {
+	if !wayu_lock_wait(posix.FD(os.fd(f)), path) {
 		os.close(f)
 		return false
 	}
 
-	_script_lock_file=f
+	_script_lock_file = f
 	return true
 }
 
-@(private="file")
+@(private = "file")
 script_lock_or_exit :: proc() {
 	if !script_lock() do wayu_exit(EXIT_IOERR)
 }
 
-@(private="file")
+@(private = "file")
 script_unlock :: proc() {
 	os.close(_script_lock_file)
-	_script_lock_file=nil
+	_script_lock_file = nil
 }
 
 // Regenerate the init files when <data>/bin went on or off PATH since
@@ -401,8 +401,8 @@ script_build :: proc(s: ScriptInfo, quiet := false) -> bool {
 			return false
 		}
 		program := args[0]
-		if strings.contains(program,"/") && !strings.has_prefix(program,"/") {
-			program=fmt.tprintf("%s/%s",scripts_dir(),program)
+		if strings.contains(program, "/") && !strings.has_prefix(program, "/") {
+			program = fmt.tprintf("%s/%s", scripts_dir(), program)
 		}
 
 		compiler := script_find_on_path(program)
@@ -488,12 +488,12 @@ script_build :: proc(s: ScriptInfo, quiet := false) -> bool {
 
 // Rebuild every stale script (wayu build, the watcher, script build).
 // Returns how many were built and how many failed.
-scripts_build_stale :: proc(quiet := false, locked:=false) -> (built: int, failed: int) {
+scripts_build_stale :: proc(quiet := false, locked := false) -> (built: int, failed: int) {
 	if wayu.dry_run {
 		return
 	}
 	if !locked {
-		if !script_lock() do return 0,1
+		if !script_lock() do return 0, 1
 	}
 
 	defer if !locked do script_unlock()
@@ -661,7 +661,9 @@ script_parse_opts :: proc(args: []string) -> ScriptOpts {
 handle_script_command :: proc(action: Action, args: []string) {
 	opts := script_parse_opts(args)
 	words := opts.words[:]
-	if (action == .ADD && len(words)>1) || (action!=.ADD && opts.lang!="") || (action!=.IMPORT && (opts.copy || opts.allow_build)) {
+	if (action == .ADD && len(words) > 1) ||
+	   (action != .ADD && opts.lang != "") ||
+	   (action != .IMPORT && (opts.copy || opts.allow_build)) {
 		print_error_simple("Unexpected script argument or option")
 		wayu_exit(EXIT_USAGE)
 	}
@@ -831,7 +833,7 @@ script_edit :: proc(name: string) {
 		)
 		return
 	}
-	_, edit_ok := editor_maybe_open(s.source,backup=true)
+	_, edit_ok := editor_maybe_open(s.source, backup = true)
 	if !edit_ok {
 		wayu_exit(EXIT_FAILURE)
 	}
@@ -840,11 +842,11 @@ script_edit :: proc(name: string) {
 	// The language may have changed with the shebang.
 	current, found := script_find(name)
 	if !found {
-		print_error_simple("Script '%s' was removed while it was being edited",name)
+		print_error_simple("Script '%s' was removed while it was being edited", name)
 		wayu_exit(EXIT_NOINPUT)
 	}
 
-	s=current
+	s = current
 	if !script_is_stale(s) {
 		print_info("%s is up to date", s.bin)
 		return
@@ -1090,7 +1092,7 @@ script_build_command :: proc(names: []string) {
 	script_lock_or_exit()
 	defer script_unlock()
 	had_bin := len(script_path_value()) > 0
-	built, failed := scripts_build_stale(locked=true)
+	built, failed := scripts_build_stale(locked = true)
 	script_sync_path_or_exit(had_bin)
 	if built == 0 && failed == 0 {
 		print_info("All scripts are up to date")
@@ -1122,7 +1124,7 @@ ScriptImportPlan :: struct {
 	// running an arbitrary command now and on every later build).
 	build_header: string,
 	needs_allow:  bool,
-	original: string, // Exact bytes before conversion. Check again before unlinking.
+	original:     string, // Exact bytes before conversion. Check again before unlinking.
 	// The exact bytes `import` writes (converted, shebang added); every
 	// field above is decided from them. "" when skipped.
 	content:      string,
@@ -1575,10 +1577,20 @@ script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
 		return
 	}
 	if !keep_original {
-		current,err := read_entire_file_capped(plan.path,context.temp_allocator,SCRIPT_FILE_BYTES_MAX)
-		info,stat_err := os.lstat(plan.path,context.temp_allocator)
-		if err!=nil || stat_err!=nil || info.type!=.Regular || string(current)!=plan.original {
-			print_warning("Imported %s but the original changed during import. Kept both files.",plan.path)
+		current, err := read_entire_file_capped(
+			plan.path,
+			context.temp_allocator,
+			SCRIPT_FILE_BYTES_MAX,
+		)
+		info, stat_err := os.lstat(plan.path, context.temp_allocator)
+		if err != nil ||
+		   stat_err != nil ||
+		   info.type != .Regular ||
+		   string(current) != plan.original {
+			print_warning(
+				"Imported %s but the original changed during import. Kept both files.",
+				plan.path,
+			)
 			return
 		}
 

@@ -172,6 +172,12 @@ such change is listed under &quot;⚠ Upgrade notes&quot; in the release and in
 </tr>
 </tbody>
 </table></div>
+<p>For managed data files, raise the format version whenever a field, enum
+value or meaning changes in a way that an older reader could reject,
+misread or discard. Older versions of wayu must refuse a newer format
+before writing and tell you to upgrade. The release introducing the format
+backs up, migrates and verifies the previous file automatically, then
+reports the migration once.</p>
 <h2 id="not-stable-may-change-in-any-release">Not stable (may change in any release)<a class="anchor" href="#not-stable-may-change-in-any-release" aria-label="Link to this section">#</a></h2>
 <ul>
 <li>Human-readable output: wording, colors, icons, table layout. Scripts use
@@ -201,13 +207,16 @@ unless you opt in with <code class="nw">recipient add</code> / <code class="nw">
 </li>
 </ul>
 <h2 id="deprecation">Deprecation<a class="anchor" href="#deprecation" aria-label="Link to this section">#</a></h2>
-<p>A command, action, flag or config key that is going away:</p>
+<p>This is the policy for future removals. For historical exceptions, see the
+<a href="/docs/upgrading/#1200">12.0.0 upgrade notes</a>. That release removed <code class="nw">-c=&lt;component&gt;</code>,
+<code class="nw">--snapshot</code> and <code class="nw">--test</code> without a preceding minor release warning.</p>
+<p>A command, action, flag or config key scheduled for removal follows these steps.</p>
 <ol>
-<li>keeps working for at least one minor release, printing a warning on
+<li>It keeps working for at least one minor release, printing a warning on
 stderr that names its replacement, and is marked deprecated in
-<a href="/docs/cli/">cli.md</a> / <a href="/docs/config/">config-reference.md</a>;
+<a href="/docs/cli/">cli.md</a> / <a href="/docs/config/">config-reference.md</a>.
 </li>
-<li>is removed only in the next major release, listed in its upgrade notes.
+<li>It is removed only in the next major release, listed in its upgrade notes.
 </li>
 </ol>
 <h2 id="supported-platforms">Supported platforms<a class="anchor" href="#supported-platforms" aria-label="Link to this section">#</a></h2>

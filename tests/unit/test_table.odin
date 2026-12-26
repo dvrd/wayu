@@ -144,22 +144,28 @@ test_table_cells_term_safe :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_table_rows_keep_the_frame_aligned :: proc(t:^testing.T) {
-	table:=wayu.new_table({"Alias","Command"})
+test_table_rows_keep_the_frame_aligned :: proc(t: ^testing.T) {
+	table := wayu.new_table({"Alias", "Command"})
 	defer wayu.table_destroy(&table)
 
-	wayu.table_add_row(&table,{"wide","echo 日本語日本語日本語日本語日本語日本語日本語日本語"})
-	wayu.table_add_row(&table,{"plain","echo abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"})
-	for w in 30..=50 {
-		rendered:=wayu.table_render(table,w)
+	wayu.table_add_row(
+		&table,
+		{"wide", "echo 日本語日本語日本語日本語日本語日本語日本語日本語"},
+	)
+	wayu.table_add_row(
+		&table,
+		{"plain", "echo abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"},
+	)
+	for w in 30 ..= 50 {
+		rendered := wayu.table_render(table, w)
 		defer delete(rendered)
 
-		width:=-1
-		lines:=rendered
+		width := -1
+		lines := rendered
 		for line in strings.split_lines_iterator(&lines) {
-			if len(line)==0 do continue
-			if width<0 do width=wayu.visual_width(line)
-			testing.expect_value(t,wayu.visual_width(line),width)
+			if len(line) == 0 do continue
+			if width < 0 do width = wayu.visual_width(line)
+			testing.expect_value(t, wayu.visual_width(line), width)
 		}
 	}
 }

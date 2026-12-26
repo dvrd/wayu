@@ -409,12 +409,17 @@ strings may also hold line breaks: write the others as escapes such as
 <td><code class="nw">shell</code>, <code class="nw">settings</code>, <code class="nw">tools</code>, <code class="nw">prompt</code> are tables (<code class="nw">[tools]</code>, not <code class="nw">[[tools]]</code> or <code class="nw">tools = ...</code>)</td>
 <td><code>Validation failed: line 1: [[tools]]: tools must be a table ([tools]), not an array of tables</code></td>
 </tr>
+<tr>
+<td>Every key wayu reads has the type its table in this document gives (boolean, string, array of strings, table)</td>
+<td><code>Validation failed: line 5: settings.lazy_compinit must be true or false</code></td>
+</tr>
 </tbody>
 </table></div>
 <p>Keys and tables wayu does not read are warnings, not errors (see <a href="#keys-wayu-does-not-read">Keys wayu
 does not read</a>).</p>
-<p>It does not check <code class="nw">[tools]</code> args (<code class="nw">wayu build</code> does) or <code class="nw">[prompt]</code>. Exit
-status: <code class="nw">0</code> valid, <code class="nw">65</code> invalid, <code class="nw">78</code> before <code class="nw">wayu init</code>.</p>
+<p>The types of <code class="nw">[tools]</code> and <code class="nw">[prompt]</code> keys are checked too; <code class="nw">[tools]</code> args
+are checked by <code class="nw">wayu build</code>, and the content of prompt formats is not
+checked. Exit status: <code class="nw">0</code> valid, <code class="nw">65</code> invalid, <code class="nw">78</code> before <code class="nw">wayu init</code>.</p>
 <h3 id="shell"><code class="nw">[shell]</code><a class="anchor" href="#shell" aria-label="Link to this section">#</a></h3>
 <div class="table-wrap"><table>
 <thead>
@@ -584,6 +589,15 @@ suggested (ties: alphabetical), e.g. <code class="nw">no</code> → <code class=
 shorter. No completion strategy beyond that.
 </li>
 </ul>
+<h4 id="generated-zsh-helpers">Generated zsh helpers<a class="anchor" href="#generated-zsh-helpers" aria-label="Link to this section">#</a></h4>
+<p>In interactive zsh, <code>zsh-defer [-t seconds] [--] command [argument…]</code>
+queues a command for the line editor&#39;s next idle moment. It preserves
+the arguments, including empty strings. The timer runs in a child and
+the command runs in the current shell. For several commands or a pipeline,
+put the code in a function and defer the function by name.</p>
+<p><code class="nw">wayu_compile</code> queues background bytecode compilation of <code class="nw">core.zsh</code>,
+<code class="nw">plugins.zsh</code> and <code class="nw">turbo.zsh</code> in the current setup&#39;s data directory.
+It uses the same snapshot checks and lock as <code class="nw">wayu build</code>.</p>
 <h4 id="syntax-highlighting">Syntax highlighting<a class="anchor" href="#syntax-highlighting" aria-label="Link to this section">#</a></h4>
 <p>In the native shell, <code class="nw">[settings] highlight = true</code> colors the editable command
 line using the same <code class="nw">highlight_styles</code> table as zsh. The native editor
@@ -951,6 +965,9 @@ other regenerations skip the tool with a warning on stderr.
 <code class="nw">--bash</code> becomes <code class="nw">--&lt;shell&gt;</code>. <code class="nw">args = &quot;init zsh&quot;</code> runs <code class="nw">zoxide init zsh</code> in
 core.zsh, <code class="nw">zoxide init bash</code> in core.bash and <code class="nw">zoxide init fish</code> in fish
 (<code class="nw">[tools]</code> load in fish too).</p>
+<p>The native shell also reads <code class="nw">zoxide init</code> arguments in an <code class="nw">evalcache</code>
+entry unless it is login-only. See <a href="/docs/cli/#native-shell">native jumps</a>
+for <code class="nw">--cmd</code>, <code class="nw">--no-cmd</code>, <code class="nw">--hook</code> and <code class="nw">_ZO_ECHO</code>.</p>
 <p><strong>Where they load</strong> (see <a href="#load-order">Load order</a>): eager evalcache tools
 before the prompt and plugins; all other non-login tools (&quot;deferred&quot;) after
 the plugins; <code class="nw">login_only</code> tools after <code class="nw">tools.&lt;ext&gt;</code> and <code class="nw">extra.&lt;ext&gt;</code>.
@@ -1038,9 +1055,11 @@ styled (<code class="nw">[text](style)</code> is literal there); use module form
 words <code class="nw">bold</code>, <code class="nw">italic</code>, <code class="nw">underline</code>, <code class="nw">dim</code>, a color name (<code class="nw">black</code>, <code class="nw">red</code>,
 <code class="nw">green</code>, <code class="nw">yellow</code>, <code class="nw">blue</code>, <code class="nw">magenta</code>, <code class="nw">cyan</code>, <code class="nw">white</code>, <code class="nw">orange</code>, <code class="nw">pink</code>,
 <code class="nw">purple</code>, <code class="nw">gray</code>/<code class="nw">grey</code>, <code class="nw">lime</code>, <code class="nw">teal</code>) or a 256-color number (<code class="nw">242</code>).
-Unknown words are ignored.</p>
+Unknown words are ignored. A style applies to its own bracketed text only: it
+ends where the <code class="nw">]</code> text ends.</p>
 <p><strong>Module formats</strong> use the <code class="nw">[text](style)</code> syntax plus the module&#39;s
-variables. Config text is always literal: <code class="nw">$(...)</code> in it never runs.</p>
+variables. Config text such as <code class="nw">$(...)</code> never runs. Zsh still interprets <code class="nw">%</code> prompt
+escapes in configured text. Use <code class="nw">%%</code> for a literal percent sign in zsh.</p>
 <h4 id="promptusername"><code class="nw">[prompt.username]</code><a class="anchor" href="#promptusername" aria-label="Link to this section">#</a></h4>
 <div class="table-wrap"><table>
 <thead>
@@ -1100,7 +1119,7 @@ variables. Config text is always literal: <code class="nw">$(...)</code> in it n
 <td><code class="nw">format</code></td>
 <td>string</td>
 <td><code class="nw">&quot;$localip&quot;</code></td>
-<td><code class="nw">$localip</code> = IPv4 address (<code class="nw">ipconfig getifaddr en0</code>, else <code class="nw">ip -4 route get 1</code>), computed at every prompt.</td>
+<td><code class="nw">$localip</code> = IPv4 address (<code class="nw">ipconfig getifaddr en0</code>, else <code class="nw">ip -4 route get 1</code>), cached for up to 60 seconds in zsh and 20 prompts in fish. Changing directory refreshes it.</td>
 </tr>
 </tbody>
 </table></div>
@@ -1138,7 +1157,7 @@ variables. Config text is always literal: <code class="nw">$(...)</code> in it n
 <td><code class="nw">format</code></td>
 <td>string</td>
 <td><code>&quot;on [$branch](magenta bold) &quot;</code></td>
-<td><code class="nw">$branch</code> = branch name, or the first 7 characters of the commit when detached. Read from <code class="nw">.git/HEAD</code> without running git (worktrees, submodules and <code class="nw">$GIT_DIR</code> included).</td>
+<td><code class="nw">$branch</code> = branch name, or the first 7 characters of the commit when detached. Zsh and fish read regular <code class="nw">.git</code> pointer and <code class="nw">HEAD</code> files with a size limit (4096 bytes in zsh, 4096 characters per line in fish). Worktrees, submodules and <code class="nw">$GIT_DIR</code> are supported. Reftable repositories use <code class="nw">git symbolic-ref</code> at prompt time.</td>
 </tr>
 </tbody>
 </table></div>
@@ -1194,6 +1213,8 @@ rust   = { format = &quot;rs $version &quot;, detect = [&quot;Cargo.toml&quot;] 
 kotlin = { format = &quot;kt &quot;, detect = [&quot;*.kt&quot;, &quot;build.gradle.kts&quot;] }
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy toml code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <p>One line per project type: <code>name = { format = &quot;...&quot;, detect = [...] }</code>.</p>
+<p>A context may also be written as its own table,
+<code class="nw">[prompt.contexts.&lt;name&gt;]</code>, with <code class="nw">format</code> and <code class="nw">detect</code> keys.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1301,9 +1322,9 @@ keys are not bound (a comment in core.fish says so).
 <li><code class="nw">[prompt.contexts]</code> detection runs on <code class="nw">$PWD</code> changes; a glob matches with
 <code class="nw">*</code> only.
 </li>
-<li><code class="nw">async_rprompt</code> starts <code class="nw">fish --no-config</code> in the background per prompt
-(only in a git work tree or a versioned context) and repaints on
-<code class="nw">SIGUSR1</code>.
+<li><code class="nw">async_rprompt</code> starts <code class="nw">fish --no-config</code> in the background in a git
+work tree or a versioned context. It repaints when the worker exits.
+Both zsh and fish run at most one worker at a time and skip stale results.
 </li>
 </ul>
 <h3 id="scripts"><code class="nw">[scripts]</code><a class="anchor" href="#scripts" aria-label="Link to this section">#</a></h3>
@@ -1441,7 +1462,7 @@ a migrated store&#39;s data key is its 7.0 master key).
 <li><code class="nw">key_id</code>: the data key&#39;s fingerprint, the first 8 bytes of
 HKDF-SHA256(key, info <code class="nw">wayu/secrets/key-id</code>) in lower-case hex.
 </li>
-<li><code class="nw">recipients</code> (at least one, sorted by name): <code class="nw">name</code> is 1-64 of
+<li><code class="nw">recipients</code> (1–64, sorted by name): <code class="nw">name</code> is 1-64 of
 <code class="nw">A-Z a-z 0-9 . _ -</code>, unique; <code class="nw">recipient</code> an age X25519 recipient
 (bech32 <code class="nw">age1…</code>, unique; <code class="nw">age1pq1…</code> is reserved and refused); <code class="nw">stanza</code> the
 data key wrapped as in age&#39;s X25519 recipient type (HKDF-SHA256 with salt
@@ -1471,10 +1492,12 @@ only the parameters wayu writes (<code class="nw">m</code> 65536, <code class="n
 others (<code class="nw">78</code>); a changed salt fails like a wrong passphrase. The recovery
 passphrase is not machine-bound: <code class="nw">recipient rm</code> does not change it, so
 replace it (<code class="nw">recovery rm --yes</code>, <code class="nw">recovery add</code>) when the removed machine
-knew it.
+knew it. Recovery verifies the passphrase against the sealed identity.
+Installing a new key also requires its fingerprint from a trusted machine
+or your offline record and <code class="nw">--yes</code>.
 </li>
 <li>Strict like version 1: unknown fields (at any level), duplicate keys,
-names or recipients, a bad <code class="nw">key_id</code>, an empty recipient list or more than
+names or recipients, a bad <code class="nw">key_id</code>, a recipient count outside 1–64 or more than
 16 rotations make the file malformed (<code class="nw">78</code>).
 </li>
 </ul>
@@ -1482,7 +1505,8 @@ names or recipients, a bad <code class="nw">key_id</code>, an empty recipient li
 item (the backend&#39;s item, or <code class="nw">secret.key</code>), never in <code class="nw">secrets.json</code>:
 <code>;v=2;r=NAME:age1…,…;x=NAME:age1…,…;s=KEYID,…</code> — it has read version 2,
 the recipients it last verified, the ones it saw removed and the data keys
-it replaced (32 kept). From then on a version 1 <code class="nw">secrets.json</code> (a
+it replaced (32 kept). Wayu limits the encoded key and local state to
+16 KiB including the trailing newline. From then on a version 1 <code class="nw">secrets.json</code> (a
 downgrade) and a store under a replaced key (a rollback) are errors (<code class="nw">78</code>)
 naming the fix, and wayu 7.0 cannot read that item (it reads only the key
 of a one-machine item, which has no state). Not detected: an older copy of
@@ -1557,7 +1581,7 @@ into <code class="nw">core.&lt;ext&gt;</code>. They are not read from <code clas
 <tbody>
 <tr>
 <td><code class="nw">version</code></td>
-<td>The number <code class="nw">1</code> (required). Any other value, <code class="nw">&quot;1&quot;</code> or <code class="nw">1.0</code> is an error.</td>
+<td>The number <code class="nw">1</code> (required). A larger integer requires a newer wayu. Other values, including <code class="nw">&quot;1&quot;</code> and <code class="nw">1.0</code>, are invalid.</td>
 </tr>
 <tr>
 <td><code class="nw">paths[]</code></td>
@@ -1585,7 +1609,8 @@ into <code class="nw">core.&lt;ext&gt;</code>. They are not read from <code clas
 <li><strong>Writes</strong> are atomic (temp file + rename, symlinks kept), under the lock
 shared by concurrent wayu commands, owner-only (<code class="nw">0600</code>), pretty-printed with
 one entry per line, in stable order: a write changes only the entries it
-touches. Each write is backed up first (<code class="nw">wayu backup restore entries</code>).
+touches. The state before a write is backed up first, unless the newest
+backup already holds it (<code class="nw">wayu backup restore entries</code>).
 </li>
 <li><strong>Reading is strict.</strong> A missing file is an empty store. Anything else
 must be exactly one JSON document (nothing after it, no trailing commas, no
@@ -1748,6 +1773,16 @@ named variables expand; every other character, <code class="nw">$</code> include
 </tr>
 </tbody>
 </table></div>
+<p>In <code class="nw">${NAME#pattern}</code>, <code class="nw">${NAME%pattern}</code> and <code class="nw">${NAME/pattern/text}</code>, use
+<code class="nw">*</code>, <code class="nw">?</code> and <code class="nw">[…]</code> for wildcards. Both shells treat <code class="nw">( ) | &lt; &gt; ^ ~ #</code> as
+plain pattern characters. A single quote works in a default or pattern.
+An expression with a single quote in replacement text stays literal.
+An <code class="nw">&amp;</code> in replacement text can expand to the matched text on bash 5.2
+and later. Bash 3.2 and zsh keep the <code class="nw">&amp;</code>.</p>
+<p>The native shell expands the leading tilde, <code class="nw">$NAME</code>, <code class="nw">${NAME}</code>, <code class="nw">${#NAME}</code>
+and the default and alternate operators (<code class="nw">-</code>, <code class="nw">:-</code>, <code class="nw">+</code> and <code class="nw">:+</code>) in store
+order. Other braced forms remain literal. Native sessions skip encrypted
+entries. Use <code class="nw">wayu secrets run</code> to supply those to one command.</p>
 <p>The text inside an expanding <code class="nw">${NAME:-...}</code> follows the same rules, so
 <code class="nw">${X:-$(cmd)}</code> never runs <code class="nw">cmd</code>.</p>
 <p><strong>Secret masking.</strong> An entry looks secret when its name contains (any case)
@@ -1866,6 +1901,10 @@ and <code class="nw">WAYU_HOOK_VALUE</code> (empty when not meaningful).</p>
 <td>Left as <code class="nw">&quot;${WAYU_HOOK_PATH}&quot;</code> for the inner shell, which expands it quoted.</td>
 </tr>
 <tr>
+<td>Inside a command substitution</td>
+<td>Refused. Pass the value in the matching <code class="nw">WAYU_HOOK_*</code> environment variable.</td>
+</tr>
+<tr>
 <td>Inside <code class="nw">&quot;...&quot;</code>, also within <code class="nw">&#39;...&#39;</code>: <code class="nw">sh -c &quot;echo {value}&quot;</code>, <code class="nw">sh -c &#39;sh -c &quot;echo {value}&quot;&#39;</code></td>
 <td>Refused. Any wayu operation that would run hooks exits <code class="nw">78</code> before writing anything and names the line; <code class="nw">wayu hooks</code> marks it <code class="nw">INVALID</code>. Use <code class="nw">&quot;$WAYU_HOOK_VALUE&quot;</code> when you need double quotes.</td>
 </tr>
@@ -1925,7 +1964,7 @@ use <code class="nw">plugin update</code> explicitly to advance them. See <a hre
 <tr>
 <td><code class="nw">version</code></td>
 <td>string</td>
-<td><code class="nw">&quot;1.0&quot;</code>.</td>
+<td><code class="nw">&quot;1.0&quot;</code>. An omitted version defaults to <code class="nw">&quot;1.0&quot;</code>. For a newer version, upgrade wayu before reading or changing this file.</td>
 </tr>
 <tr>
 <td><code class="nw">last_updated</code></td>
@@ -2006,7 +2045,11 @@ Unknown keys are ignored (and dropped on the next write). Any invalid value make
 <code class="nw">&lt;name&gt;.plugin.&lt;ext&gt;</code>, <code class="nw">&lt;name&gt;.&lt;ext&gt;</code>, <code class="nw">&lt;name&gt;-init.&lt;ext&gt;</code>, <code class="nw">init.&lt;ext&gt;</code>,
 <code class="nw">plugin.&lt;ext&gt;</code>, then <code class="nw">&lt;name&gt;.zsh-theme</code> (zsh) and <code class="nw">&lt;name&gt;.plugin.sh</code>,
 <code class="nw">&lt;name&gt;.sh</code> (zsh, bash); otherwise every top-level <code class="nw">*.&lt;ext&gt;</code> (zsh: then
-<code class="nw">*.zsh-theme</code>). fish also loads <code class="nw">conf.d/*.fish</code> and <code class="nw">functions/*.fish</code>.</p>
+<code class="nw">*.zsh-theme</code>). fish also loads <code class="nw">conf.d/*.fish</code> and <code class="nw">functions/*.fish</code>
+from real directories. Matches within each directory load in filename order,
+including files selected with <code class="nw">--use</code>. The checkout and its <code class="nw">.git</code> must
+belong to the current user. Wayu creates the plugins directory and new
+checkouts with mode 0700.</p>
 <h3 id="extraext-and-toolsext">extra.&lt;ext&gt; and tools.&lt;ext&gt;<a class="anchor" href="#extraext-and-toolsext" aria-label="Link to this section">#</a></h3>
 <p><code class="nw">$WAYU_CONFIG_DIR/tools.&lt;ext&gt;</code> and <code class="nw">$WAYU_CONFIG_DIR/extra.&lt;ext&gt;</code> are plain
 shell scripts for anything <code class="nw">wayu.toml</code> does not cover (<code class="nw">wayu init</code> creates
@@ -2124,7 +2167,7 @@ every shell initialized in the data dir.</p>
 </tr>
 <tr>
 <td><code class="nw">turbo.&lt;ext&gt;</code></td>
-<td>zsh/bash. Same content as <code class="nw">core.&lt;ext&gt;</code>, refreshed with it, only if it exists (created by <code class="nw">wayu export</code>).</td>
+<td>zsh, bash and fish. Same content as <code class="nw">core.&lt;ext&gt;</code>, refreshed with it, only if it exists (created by <code class="nw">wayu export</code>).</td>
 </tr>
 <tr>
 <td><code class="nw">plugins.&lt;ext&gt;</code></td>

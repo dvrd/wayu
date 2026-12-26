@@ -693,10 +693,10 @@ path_list :: proc() {
 	consts := read_env_entries()
 	defer cleanup_entries(&consts)
 
-	expanded := make(map[string]string,context.temp_allocator)
+	expanded := make(map[string]string, context.temp_allocator)
 	for p in paths {
-		dir := doctor_expand_path(p,consts)
-		expanded[p] = strings.clone(dir,context.temp_allocator) if dir!="" else p
+		dir := doctor_expand_path(p, consts)
+		expanded[p] = strings.clone(dir, context.temp_allocator) if dir != "" else p
 		delete(dir)
 	}
 
@@ -711,7 +711,7 @@ path_list :: proc() {
 	}
 
 	if wayu.json_output {
-		print_paths_json(paths[:], path_entries[:], wayu_set,expanded)
+		print_paths_json(paths[:], path_entries[:], wayu_set, expanded)
 		return
 	}
 
@@ -848,7 +848,12 @@ path_list :: proc() {
 	print_list_footer(summary, hint)
 }
 
-print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[string]bool,expanded:map[string]string) {
+print_paths_json :: proc(
+	paths: []string,
+	path_entries: []string,
+	wayu_set: map[string]bool,
+	expanded: map[string]string,
+) {
 	fmt.println("{")
 	fmt.println("  \"paths\": [")
 
@@ -1110,7 +1115,7 @@ path_add_result :: proc(
 
 	append(&store.paths, StorePath{key = new_key, dir = strings.clone(stored_path)}) // the store owns both
 	invalid := false
-	if !entries_save(&store,&invalid) {
+	if !entries_save(&store, &invalid) {
 		if invalid do return .INVALID
 		return .IO_ERROR
 	}

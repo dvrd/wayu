@@ -245,7 +245,7 @@ init_config_file :: proc(file_path: string, template: string) -> bool {
 	debug("Creating config file: %s", file_path)
 
 	// Owner-only: wayu.toml holds [env] secrets.
-	write_err := create_file_exclusive(file_path,template,0o600)
+	write_err := create_file_exclusive(file_path, template, 0o600)
 	if write_err != .NONE && !(write_err == .EEXIST && os.is_file(file_path)) {
 		debug("Failed to create config file: %s", file_path)
 		return false

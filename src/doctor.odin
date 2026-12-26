@@ -1005,24 +1005,36 @@ check_shell_config :: proc(results: ^[dynamic]CheckResult) {
 	}
 
 	found_in, existing := doctor_find_wayu_source()
-	if wayu.shell == .BASH && found_in!="" {
-		targets:=startup_targets(.BASH)
-		rc,login:=targets[0],targets[1]
-		rc_ok,login_ok:=startup_has_loader(rc),startup_has_loader(login)
+	if wayu.shell == .BASH && found_in != "" {
+		targets := startup_targets(.BASH)
+		rc, login := targets[0], targets[1]
+		rc_ok, login_ok := startup_has_loader(rc), startup_has_loader(login)
 		if rc_ok && !login_ok {
 			// A common login file delegates to the interactive one.
-			data,_:=read_entire_file_capped(login,context.temp_allocator)
-			it:=make_line_iter(string(data))
+			data, _ := read_entire_file_capped(login, context.temp_allocator)
+			it := make_line_iter(string(data))
 			for line in line_iter_next(&it) {
-				code:=rc_active_code(line)
-				if rc_runs_loader(code) && strings.contains(code,".bashrc") do login_ok=true
+				code := rc_active_code(line)
+				if rc_runs_loader(code) && strings.contains(code, ".bashrc") do login_ok = true
 			}
 		}
 
 		if !rc_ok || !login_ok {
-			missing:=rc if !rc_ok else login
-			msg:=fmt.tprintf("wayu sourced in %s. Check %s for %s shells or run wayu init --shell bash",doctor_tilde(found_in),doctor_tilde(missing),"non-login" if !rc_ok else "login")
-			append(results,CheckResult{name=clone_arena("shell configuration"),status=.WARNING,message=clone_arena(msg)})
+			missing := rc if !rc_ok else login
+			msg := fmt.tprintf(
+				"wayu sourced in %s. Check %s for %s shells or run wayu init --shell bash",
+				doctor_tilde(found_in),
+				doctor_tilde(missing),
+				"non-login" if !rc_ok else "login",
+			)
+			append(
+				results,
+				CheckResult {
+					name = clone_arena("shell configuration"),
+					status = .WARNING,
+					message = clone_arena(msg),
+				},
+			)
 			return
 		}
 	}
@@ -1840,7 +1852,7 @@ check_entries_store :: proc(results: ^[dynamic]CheckResult) {
 	ensure_arena_initialized()
 	name :: "entries"
 	file := entries_file_path()
-	store, err, ok := entries_read(doctor=true)
+	store, err, ok := entries_read(doctor = true)
 	if !ok {
 		append(
 			results,

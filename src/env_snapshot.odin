@@ -90,7 +90,10 @@ snapshot_aliases :: proc() -> map[string]string {
 
 	shell := os.get_env("SHELL", context.allocator)
 	defer delete(shell)
-	shell_bin := shell if detect_shell()==wayu.shell && wayu.shell != .UNKNOWN else shell_config_name(wayu.shell)
+	shell_bin :=
+		shell if \
+			detect_shell() == wayu.shell && wayu.shell != .UNKNOWN else \
+			shell_config_name(wayu.shell)
 
 	args := []string{shell_bin, "-i", "-c", "alias"}
 	// Bound the wait for rc files that sleep, prompt, or attach tmux.

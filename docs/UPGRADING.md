@@ -8,6 +8,40 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Run `wayu init --shell bash` again** to check both `.bashrc` and the
+  active login file. The login line skips a second load. When the login
+  shell is wayu or unknown, manager commands use the configured shell,
+  an existing init file or Zsh. Use `--shell` to select another.
+- **Completion names must be single UTF-8 filenames.** `completions add`
+  and `rm` reject paths, dot entries and control bytes with exit `65`.
+  `fpath add` makes relative paths absolute. Remove an old relative entry
+  using the exact string in `fpath list` and add it from the desired directory.
+- **Extra arguments exit `64`.** Pass only the documented operands.
+  The first entry add works before `init`. Lists and lookups need either
+  configuration or an entry store. Read-only commands and `--dry-run`
+  leave missing files alone. `alias list --json` prints one document
+  even with `--full`. `path list` checks expanded paths. `--version` prints
+  a single line.
+- **A lock wait now has a deadline.** After one second wayu reports the
+  wait and, when available, the holder's PID. It exits `74` after 60
+  seconds by default. Set `WAYU_LOCK_WAIT` in seconds, or use `0` for
+  an unlimited wait. Script builds and plugin downloads use separate
+  locks so unrelated changes can proceed.
+- **Upgrade wayu when it reports a newer data version.** Older readers
+  refuse newer stores without rewriting them. An omitted `plugins.json`
+  version still means `"1.0"`.
+- **Editor commands back up existing files before opening them.** A
+  backup failure stops the edit. `doctor` recommends a restore only when
+  it finds a corresponding backup. Script imports keep the original if
+  another process edits it during the import. A relative compiler path
+  starts in the scripts directory.
+- **Hooks reject placeholders inside command substitutions.** Use the
+  corresponding quoted `WAYU_HOOK_*` environment variable there. Template
+  application now reports failures and counts only successful changes.
+- **Terminal pickers reset text attributes** when styles change or the
+  picker exits. Tables keep their right border aligned around wide text.
+  `warp` and native `z` can find a destination even if the current
+  directory was removed.
 - **The zsh and fish prompts leave `SIGUSR1` alone.** They refresh
   background results using the line editor or a child exit event.
   Unusually large Git metadata files and named pipes no longer supply a

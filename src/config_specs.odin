@@ -33,10 +33,10 @@ ALIAS_SPEC := ConfigEntrySpec {
 	field_placeholders = []string{"ll", "'ls -lah'"},
 
 	// Entry store operations wired for the generic handle_entry_command dispatcher.
-	store_add           = store_alias_add,
-	store_remove        = store_alias_remove,
-	store_list          = list_stored_aliases,
-	store_get           = get_store_alias_value,
+	store_add          = store_alias_add,
+	store_remove       = store_alias_remove,
+	store_list         = list_stored_aliases,
+	store_get          = get_store_alias_value,
 	hook_pre_add       = hook_pre_alias_add,
 	hook_post_add      = hook_post_alias_add,
 	hook_pre_remove    = hook_pre_alias_remove,
@@ -60,10 +60,10 @@ CONSTANTS_SPEC := ConfigEntrySpec {
 	field_placeholders = []string{"MY_VAR", "my_value"},
 
 	// Entry store operations wired for the generic handle_entry_command dispatcher.
-	store_add           = store_constant_add,
-	store_remove        = store_constant_remove,
-	store_list          = list_stored_constants,
-	store_get           = get_store_constant_value,
+	store_add          = store_constant_add,
+	store_remove       = store_constant_remove,
+	store_list         = list_stored_constants,
+	store_get          = get_store_constant_value,
 	hook_pre_add       = hook_pre_constant_add,
 	hook_post_add      = hook_post_constant_add,
 	hook_pre_remove    = hook_pre_constant_remove,

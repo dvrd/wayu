@@ -435,7 +435,7 @@ class StartupTest
   def test_async_editor_callback
     print "Test: the editor reads async git data without a signal... "
     home, _, env = setup_home('async_editor', prompt: '', zshrc: "cd ~/repo\nprecmd() { print -r -- \"$SU_MARK\" }\n")
-    Open3.capture3(env, 'git', 'init', '-q', "#{home}/repo")
+    TestCommand.capture3(env, 'git', 'init', '-q', "#{home}/repo")
     File.write("#{home}/repo/untracked", "ok\n")
     out = pty_session(env, ["print -r -- \"pending=[$_WAYU_ASYNC_DATA]\"\r"])
     check('async editor', out.match?(/pending=\[[^\]]*1[^\]]*\]/), out[-600, 600])

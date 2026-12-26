@@ -40,11 +40,11 @@ ConfigEntrySpec :: struct {
 	field_labels:       []string, // Argument names for usage errors
 	field_placeholders: []string, // Field placeholders
 
-    // Store operations for alias and const. PATH handles its own actions.
-	store_add:           proc(entry: ConfigEntry) -> (ok: bool, err: string),
-	store_remove:        proc(name: string) -> (ok: bool, err: string),
-	store_list:          proc(),
-	store_get:           proc(name: string),
+	// Store operations for alias and const. PATH handles its own actions.
+	store_add:          proc(entry: ConfigEntry) -> (ok: bool, err: string),
+	store_remove:       proc(name: string) -> (ok: bool, err: string),
+	store_list:         proc(),
+	store_get:          proc(name: string),
 
 	// Optional hooks executed around each mutation. Nil-safe.
 	// `value` is the alias command / constant value ("" on remove).
@@ -63,68 +63,68 @@ ConfigEntrySpec :: struct {
 // all four `store_*` fields set; falls back to `handle_config_command` for
 // actions outside ADD/REMOVE/LIST/GET (e.g. HELP, UNKNOWN).
 handle_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) {
-	if action == .REMOVE && len(args)>0 && !check_entries_initialized() {
+	if action == .REMOVE && len(args) > 0 && !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
 	#partial switch action {
-		case .ADD:
-			if len(args) == 0 {
-				print_cli_usage_error(spec, "add")
-				wayu_exit(EXIT_USAGE)
-			}
-			if spec.fields_count == 2 {
-				require_single_value(spec, args)
-			}
-
-			entry := parse_args_to_entry(spec, args)
-			defer cleanup_entry(&entry)
-			if !is_entry_complete(entry) {
-				print_cli_usage_error(spec, "add")
-				wayu_exit(EXIT_USAGE)
-			}
-			if spec.hook_pre_add != nil && entry_add_is_valid(spec, entry) do spec.hook_pre_add(entry.name, entry.value)
-			ok, err := spec.store_add(entry)
-			if entry_change_saved(ok, err) && spec.hook_post_add != nil {
-				spec.hook_post_add(entry.name, entry.value)
-			}
-
-			if !ok {
-				exit_with_entry_error(err)
-			}
-
-			return
-		case .REMOVE:
-			if len(args) == 0 {
-				print_cli_usage_error(spec, "remove")
-				wayu_exit(EXIT_USAGE)
-			}
-			value, found := entry_store_value(spec, args[0])
-			if spec.hook_pre_remove != nil && found do spec.hook_pre_remove(args[0], value)
-			ok, err := spec.store_remove(args[0])
-			if entry_change_saved(ok, err) && spec.hook_post_remove != nil {
-				spec.hook_post_remove(args[0], value)
-			}
-
-			if !ok {
-				exit_with_entry_error(err)
-			}
-
-			return
-		case .LIST:
-			spec.store_list()
-			if !wayu.json_output && spec.list_epilogue != nil do spec.list_epilogue()
-			return
-		case .GET:
-			if len(args) == 0 {
-				print_cli_usage_error(spec, "get")
-				wayu_exit(EXIT_USAGE)
-			}
-			spec.store_get(args[0])
-			return
+	case .ADD:
+		if len(args) == 0 {
+			print_cli_usage_error(spec, "add")
+			wayu_exit(EXIT_USAGE)
+		}
+		if spec.fields_count == 2 {
+			require_single_value(spec, args)
 		}
 
-	handle_config_command(spec,action)
+		entry := parse_args_to_entry(spec, args)
+		defer cleanup_entry(&entry)
+		if !is_entry_complete(entry) {
+			print_cli_usage_error(spec, "add")
+			wayu_exit(EXIT_USAGE)
+		}
+		if spec.hook_pre_add != nil && entry_add_is_valid(spec, entry) do spec.hook_pre_add(entry.name, entry.value)
+		ok, err := spec.store_add(entry)
+		if entry_change_saved(ok, err) && spec.hook_post_add != nil {
+			spec.hook_post_add(entry.name, entry.value)
+		}
+
+		if !ok {
+			exit_with_entry_error(err)
+		}
+
+		return
+	case .REMOVE:
+		if len(args) == 0 {
+			print_cli_usage_error(spec, "remove")
+			wayu_exit(EXIT_USAGE)
+		}
+		value, found := entry_store_value(spec, args[0])
+		if spec.hook_pre_remove != nil && found do spec.hook_pre_remove(args[0], value)
+		ok, err := spec.store_remove(args[0])
+		if entry_change_saved(ok, err) && spec.hook_post_remove != nil {
+			spec.hook_post_remove(args[0], value)
+		}
+
+		if !ok {
+			exit_with_entry_error(err)
+		}
+
+		return
+	case .LIST:
+		spec.store_list()
+		if !wayu.json_output && spec.list_epilogue != nil do spec.list_epilogue()
+		return
+	case .GET:
+		if len(args) == 0 {
+			print_cli_usage_error(spec, "get")
+			wayu_exit(EXIT_USAGE)
+		}
+		spec.store_get(args[0])
+		return
+	}
+
+	handle_config_command(spec, action)
 }
 
 // Silent preview of spec.store_add's validation, so pre_*_add hooks fire only
@@ -246,7 +246,7 @@ print_cli_usage_error :: proc(spec: ^ConfigEntrySpec, action: string) {
 
 // The path, alias and constant handlers share help and usage errors.
 handle_config_command :: proc(spec: ^ConfigEntrySpec, action: Action) {
-    #partial switch action {
+	#partial switch action {
 	case .HELP:
 		print_config_help(spec)
 	case .UNKNOWN:

@@ -50,12 +50,16 @@ and `wayu help`; the first use prints a one-time notice on stderr.
 
 ## Deprecation
 
-A command, action, flag or config key that is going away:
+This is the policy for future removals. For historical exceptions, see the
+[12.0.0 upgrade notes](UPGRADING.md#1200). That release removed `-c=<component>`,
+`--snapshot` and `--test` without a preceding minor release warning.
 
-1. keeps working for at least one minor release, printing a warning on
+A command, action, flag or config key scheduled for removal follows these steps.
+
+1. It keeps working for at least one minor release, printing a warning on
    stderr that names its replacement, and is marked deprecated in
-   [cli.md](cli.md) / [config-reference.md](config-reference.md);
-2. is removed only in the next major release, listed in its upgrade notes.
+   [cli.md](cli.md) / [config-reference.md](config-reference.md).
+2. It is removed only in the next major release, listed in its upgrade notes.
 
 ## Supported platforms
 

@@ -112,7 +112,7 @@ add_function :: proc(name: string) {
 
 	// No $EDITOR/$VISUAL and no terminal: print the file instead of running
 	// vi (like `script new`).
-	opened, edit_ok := editor_maybe_open(func_file,backup=existing)
+	opened, edit_ok := editor_maybe_open(func_file, backup = existing)
 	if !edit_ok {
 		wayu_exit(EXIT_FAILURE)
 	}
@@ -171,7 +171,7 @@ create_file_error_text :: proc(errno: posix.Errno) -> string {
 // Open the editor unless there is none to open: no $EDITOR/$VISUAL and no
 // terminal (scripts, CI), where the file's path is printed instead.
 // ok=false when the editor failed.
-editor_maybe_open :: proc(file: string,backup:=false) -> (opened: bool, ok: bool) {
+editor_maybe_open :: proc(file: string, backup := false) -> (opened: bool, ok: bool) {
 	has_editor :=
 		len(strings.trim_space(os.get_env("EDITOR", context.temp_allocator))) > 0 ||
 		len(strings.trim_space(os.get_env("VISUAL", context.temp_allocator))) > 0

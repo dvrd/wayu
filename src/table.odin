@@ -321,21 +321,21 @@ truncate_visual :: proc(str: string, max_width: int) -> string {
 pad_string :: proc(str: string, width: int) -> string {
 	current_width := visual_width(str)
 
-	text:=str
-	cut:=current_width>width
+	text := str
+	cut := current_width > width
 	if cut {
-		text=truncate_visual(str,width)
-		current_width=visual_width(text)
+		text = truncate_visual(str, width)
+		current_width = visual_width(text)
 	}
 
 	defer if cut do delete(text)
 
 	// Cutting immediately before a wide rune can leave a column to fill.
-	if current_width>=width do return strings.clone(text)
-	padding:=strings.repeat(" ",width-current_width)
+	if current_width >= width do return strings.clone(text)
+	padding := strings.repeat(" ", width - current_width)
 	defer delete(padding)
 
-	return strings.concatenate({text,padding})
+	return strings.concatenate({text, padding})
 }
 
 // Helper function to render border lines with proper column separators

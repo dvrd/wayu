@@ -668,11 +668,11 @@ match_simple_glob :: proc(name, pattern: string) -> bool {
 
 // Quote a plugin path using the same rules as the rest of the shell code.
 shell_quote :: proc(s: string, shell: ShellType) -> string {
-    if shell == .FISH {
-        return escape_fish_string(s,context.temp_allocator)
-    }
+	if shell == .FISH {
+		return escape_fish_string(s, context.temp_allocator)
+	}
 
-    return shell_single_quote(s,context.temp_allocator)
+	return shell_single_quote(s, context.temp_allocator)
 }
 
 // Apply load template to generate shell code. Paths/names are emitted as

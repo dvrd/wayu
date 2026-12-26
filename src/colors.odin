@@ -66,7 +66,6 @@ VIBRANT_INFO: string = "\x1b[38;2;14;116;144m" // Teal-cyan #0E7490
 VIBRANT_MUTED: string = "\x1b[38;2;208;208;208m" // Light gray (base text)
 
 
-
 // ANSI 256 fallback colors (closest matches to Zellij theme)
 ANSI256_PRIMARY :: "\x1b[38;5;197m" // Hot pink
 ANSI256_SECONDARY :: "\x1b[38;5;31m" // Teal

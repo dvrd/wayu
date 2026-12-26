@@ -44,17 +44,17 @@ detect_shell :: proc() -> ShellType {
 // The native shell and nonstandard login shells still need a supported
 // shell when managing generated files. An explicit --shell wins later.
 manager_shell :: proc() -> ShellType {
-	path := fmt.tprintf("%s/wayu.toml",wayu.config)
-	if data, err := read_entire_file_capped(path,context.temp_allocator); err==nil {
-		if config,ok := toml_parse(string(data));ok {
+	path := fmt.tprintf("%s/wayu.toml", wayu.config)
+	if data, err := read_entire_file_capped(path, context.temp_allocator); err == nil {
+		if config, ok := toml_parse(string(data)); ok {
 			defer cleanup_toml_config(&config)
 
-			if sh := parse_shell_type(config.shell);sh!=.UNKNOWN do return sh
+			if sh := parse_shell_type(config.shell); sh != .UNKNOWN do return sh
 		}
 	}
 
-	for sh in ([]ShellType{.ZSH,.BASH,.FISH}) {
-		if os.is_file(fmt.tprintf("%s/init.%s",wayu.data,get_shell_extension(sh))) do return sh
+	for sh in ([]ShellType{.ZSH, .BASH, .FISH}) {
+		if os.is_file(fmt.tprintf("%s/init.%s", wayu.data, get_shell_extension(sh))) do return sh
 	}
 
 	return .ZSH
@@ -110,7 +110,7 @@ zsh_dotdir :: proc(home: string) -> string {
 // Temp-allocated.
 fish_config_dir :: proc(home: string) -> string {
 	xdg := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
-	if strings.has_prefix(xdg,"/") {
+	if strings.has_prefix(xdg, "/") {
 		return fmt.tprintf("%s/fish", xdg)
 	}
 	return fmt.tprintf("%s/.config/fish", home)

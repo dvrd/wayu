@@ -101,6 +101,10 @@ test_hook_double_quoted_placeholder_detection :: proc(t: ^testing.T) {
 		cmd, want: string,
 	}
 	cases := []Case {
+		{`echo $(printf %s {value})`, "{value}"},
+		{`echo $(echo $(echo {path}))`, "{path}"},
+		{"echo `echo {name}`", "{name}"},
+		{`echo $(echo ready) {value}`, ""},
 		{`sh -c "echo {value}"`, "{value}"},
 		{`echo "Adding {path}" >> log`, "{path}"},
 		{`eval "x={name}"`, "{name}"},

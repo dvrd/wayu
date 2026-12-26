@@ -1475,7 +1475,12 @@ complete -c wayu -f -a '(__wayu_complete)'
 // Generate completions for wayu itself
 handle_completions_generate :: proc() {
 	if wayu.dry_run {
-		print_dry_run_lines(fmt.tprintf("Would generate zsh, bash and fish completions in %s/completions", wayu.data))
+		print_dry_run_lines(
+			fmt.tprintf(
+				"Would generate zsh, bash and fish completions in %s/completions",
+				wayu.data,
+			),
+		)
 		return
 	}
 

@@ -2753,8 +2753,8 @@
           <li>MIT licensed</li>
           <li>macOS and Linux</li>
           <li>zsh, bash and fish</li>
-          <li><a href="https://github.com/dvrd/wayu/tree/main/tests" data-gen="unit-tests">690+ unit tests</a></li>
-          <li><a href="docs/stability/">Stable CLI since 7.0</a></li>
+          <li><a href="https://github.com/dvrd/wayu/tree/main/tests" data-gen="unit-tests">720+ unit tests</a></li>
+          <li><a href="docs/stability/">CLI stability policy</a></li>
         </ul>
       </div>
     </section>
@@ -3472,7 +3472,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <pre tabindex="0"><code><span class="fl"><span class="s-com"># === Environment ===</span></span><span class="fl"><span class="s-kw">export</span> EDITOR=<span class="s-str">"nvim"</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl"><span class="s-com"># === Aliases ===</span></span><span class="fl"><span class="s-kw">alias</span> gs=<span class="s-str">'git status -sb'</span></span></code></pre>
 </figure>
 </div>
-<p class="trace-note">A constant can use <code class="nw">$HOME</code> or an earlier constant, and a value that looks like a credential is masked in lists, search results and dry-run previews. Open native sessions pick both up at their next command line.</p>
+<p class="trace-note">A plain constant can use <code class="nw">$HOME</code> or an earlier constant, and a value that looks like a credential is masked in lists, search results and dry-run previews. Open native sessions pick both up at their next command line.</p>
 </div>
 </div>
 <div class="trace-panel is-off" role="tabpanel" id="tp-plugin" aria-labelledby="tt-plugin">
@@ -3582,7 +3582,7 @@ core.zsh is compiled to bytecode (core.zsh.zwc) in the background</pre>
 <tr>
 <td class="ledger-old" data-label="Instead of">API keys in plaintext dotfiles</td>
 <th scope="row" class="ledger-new"><span class="ledger-name">Encrypted secrets</span><code class="ledger-cmd">wayu const add OPENAI_API_KEY --secret</code></th>
-<td class="ledger-text">Encrypted at rest, with the key in your OS keystore. Config, generated files and backups hold only the name.</td>
+<td class="ledger-text">Encrypted at rest, with the key in your OS keystore. Generated files hold the name. An original startup file or its backup can still contain plaintext.</td>
 </tr>
 <tr>
 <td class="ledger-old" data-label="Instead of">A hand-kept <code class="nw">~/bin</code></td>
@@ -3640,7 +3640,7 @@ core.zsh is compiled to bytecode (core.zsh.zwc) in the background</pre>
       <div class="wrap">
         <div class="sec-head">
           <h2 id="secrets-title">API keys out of your&nbsp;dotfiles.</h2>
-          <p>A secret is a constant whose value is encrypted at rest. Your config, the generated shell code and the backups hold only its name; the key sits in your OS keystore.</p>
+          <p>A secret is a constant whose value is encrypted at rest. Generated shell code holds the name. If you move a plaintext secret with <code>wayu optimize</code>, the backup of the original startup file still contains its old value.</p>
         </div>
 
         <ol class="steps">
@@ -3789,7 +3789,7 @@ not set
             <summary><span>What does it change in my rc file, and how do I undo it?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
               <p><code class="nw">wayu init</code> asks before it adds one <code class="nw">source</code> line to your rc file (it only prints the line when it isn't run in a terminal). Everything else lives in <code class="nw">~/.config/wayu</code> and <code>~/.local/share/wayu</code>.</p>
-              <p>Every write is backed up first, keeping the newest five per file: <code class="nw">wayu backup list</code>, then <code>wayu backup restore entries --yes</code>. To uninstall, restore your rc file if <code class="nw">optimize</code> changed it, remove the line, uninstall wayu (<code>brew uninstall wayu</code>, or delete it from <code class="nw">~/.local/bin</code>), and delete those two directories and <code class="nw">~/.cache/wayu</code>. If you stored secrets, also delete the key: the <code class="nw">wayu-master-key</code> keychain item on macOS, or the <code class="nw">wayu</code> Secret Service item on Linux.</p>
+              <p>Wayu keeps up to five distinct restore points per backed-up file. Use <code class="nw">wayu backup list</code>, then <code>wayu backup restore entries --yes</code>. To uninstall, restore your rc file if <code class="nw">optimize</code> changed it, remove the line, uninstall wayu (<code>brew uninstall wayu</code>, or delete it from <code class="nw">~/.local/bin</code>), and delete those two directories and <code class="nw">~/.cache/wayu</code>. If you stored secrets, also delete the key: the <code class="nw">wayu-master-key</code> keychain item on macOS, or the <code class="nw">wayu</code> Secret Service item on Linux.</p>
             </div>
           </details>
           <details class="qa">
@@ -3826,7 +3826,7 @@ not set
           <details class="qa">
             <summary><span>Will an upgrade break my setup?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>From 7.0 on, the commands, flags, exit codes, <code class="nw">--json</code> shapes, <code class="nw">wayu.toml</code> keys and data files are stable within a major version. A release that changes a data format or moves a file migrates yours automatically (backup first), and anything being removed is deprecated for at least one minor release first. <a href="docs/stability/">Stability guarantees</a></p>
+              <p>Under the stability policy, commands, flags, exit codes, <code class="nw">--json</code> shapes, <code class="nw">wayu.toml</code> keys and data files are stable within a major version. A release that changes a data format or moves a file migrates yours automatically (backup first), and the policy calls for a warning at least one minor release before removal. <a href="docs/stability/">Stability guarantees</a></p>
             </div>
           </details>
           <details class="qa">

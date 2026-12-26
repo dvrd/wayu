@@ -525,9 +525,10 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 			parsed.unknown_flag = "--host-only"
 		}
 	}
-	if limit := operand_limit(parsed.command,parsed.action,parsed.args); limit >= 0 && len(parsed.args) > limit {
+	if limit := operand_limit(parsed.command, parsed.action, parsed.args);
+	   limit >= 0 && len(parsed.args) > limit {
 		extra := parsed.args[limit]
-		parsed.extra_arg = extra if extra!="" else "\"\""
+		parsed.extra_arg = extra if extra != "" else "\"\""
 		for a in parsed.args {
 			if is_help_word(a) && limit == 0 {
 				parsed.extra_arg = ""
@@ -559,34 +560,37 @@ source_filter_applies :: proc(command: Command, action: Action) -> bool {
 
 // Maximum operands after global flags and the action word. A negative
 // limit leaves validation to a command with its own option or value grammar.
-@(private="file")
+@(private = "file")
 operand_limit :: proc(command: Command, action: Action, args: []string) -> int {
 	if action == .HELP do return -1
 	#partial switch command {
-	case .PATH,.ALIAS,.CONSTANTS:
+	case .PATH, .ALIAS, .CONSTANTS:
 		if action == .LIST || action == .CLEAN || action == .DEDUP do return 0
 		if action == .GET || action == .REMOVE || command == .PATH do return 1
 	case .CONFIG:
-		if action == .CHECK && len(args)>0 && args[0]=="--fix" do return 1
+		if action == .CHECK && len(args) > 0 && args[0] == "--fix" do return 1
 		return 0
-	case .HOOKS,.VERSION,.TOML,.EXPORT:
+	case .HOOKS, .VERSION, .TOML, .EXPORT:
 		return 0
-	case .SEARCH,.RELOAD:
+	case .SEARCH, .RELOAD:
 		return 1
-	case .TEMPLATE,.FUNCTION:
+	case .TEMPLATE, .FUNCTION:
 		return 0 if action == .LIST else 1
 	case .PLUGIN:
 		#partial switch action {
-		case .LIST,.RESTORE,.CHECK: return 0
-		case .GET,.REMOVE,.ENABLE,.DISABLE,.UPDATE: return 1
-		case .PRIORITY: return 2
+		case .LIST, .RESTORE, .CHECK:
+			return 0
+		case .GET, .REMOVE, .ENABLE, .DISABLE, .UPDATE:
+			return 1
+		case .PRIORITY:
+			return 2
 		}
 	case .SCRIPT:
 		if action == .LIST do return 0
 		if action == .REMOVE || action == .UPDATE do return 1
 	case .COMPLETIONS:
 		if action == .FPATH {
-			if len(args)>0 && (args[0]=="list" || args[0]=="ls") do return 1
+			if len(args) > 0 && (args[0] == "list" || args[0] == "ls") do return 1
 			return 2
 		}
 

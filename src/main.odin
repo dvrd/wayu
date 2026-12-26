@@ -670,8 +670,15 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	append(&notes, fmt.tprintf("Would regenerate init files in %s", optimize_tilde(wayu.data)))
 
 	for path in startup_targets(shell) {
-		if startup_has_loader(path) || (shell!=.BASH && wayu_loading_startup_file(shell)!="") do continue
-		append(&notes,fmt.tprintf("Would offer to append '%s' to %s (backup first)",startup_source_line(path,ext),optimize_tilde(path)))
+		if startup_has_loader(path) || (shell != .BASH && wayu_loading_startup_file(shell) != "") do continue
+		append(
+			&notes,
+			fmt.tprintf(
+				"Would offer to append '%s' to %s (backup first)",
+				startup_source_line(path, ext),
+				optimize_tilde(path),
+			),
+		)
 	}
 
 	help_notes("Also", notes[:])
@@ -757,19 +764,19 @@ startup_targets :: proc(shell: ShellType) -> []string {
 		path := get_rc_file_path(shell)
 		defer delete(path)
 
-		out:=make([]string,1,context.temp_allocator)
-		out[0]=strings.clone(path,context.temp_allocator)
+		out := make([]string, 1, context.temp_allocator)
+		out[0] = strings.clone(path, context.temp_allocator)
 		return out
 	}
 
-	home:=os.get_env("HOME",context.temp_allocator)
-	out:=make([]string,2,context.temp_allocator)
-	out[0]=fmt.tprintf("%s/.bashrc",home)
-	for name in ([]string{".bash_profile",".bash_login",".profile"}) {
-		path:=fmt.tprintf("%s/%s",home,name)
-		if out[1]=="" do out[1]=path
+	home := os.get_env("HOME", context.temp_allocator)
+	out := make([]string, 2, context.temp_allocator)
+	out[0] = fmt.tprintf("%s/.bashrc", home)
+	for name in ([]string{".bash_profile", ".bash_login", ".profile"}) {
+		path := fmt.tprintf("%s/%s", home, name)
+		if out[1] == "" do out[1] = path
 		if os.exists(path) {
-			out[1]=path
+			out[1] = path
 			break
 		}
 	}
@@ -777,22 +784,29 @@ startup_targets :: proc(shell: ShellType) -> []string {
 	return out
 }
 
-startup_has_loader :: proc(path:string) -> bool {
-	data,err:=read_entire_file_capped(path,context.temp_allocator)
-	return err==nil && rc_loads_wayu(string(data))
+startup_has_loader :: proc(path: string) -> bool {
+	data, err := read_entire_file_capped(path, context.temp_allocator)
+	return err == nil && rc_loads_wayu(string(data))
 }
 
-startup_source_line :: proc(path,ext:string) -> string {
+startup_source_line :: proc(path, ext: string) -> string {
 	line := bootstrap_source_line(ext)
-	if ext=="bash" && !strings.has_suffix(path,"/.bashrc") {
-		return strings.concatenate({`if [ -n "${BASH_VERSION-}" ] && [ -z "${_WAYU_BASH_LOADED-}" ]; then `,line,"; fi"},context.temp_allocator)
+	if ext == "bash" && !strings.has_suffix(path, "/.bashrc") {
+		return strings.concatenate(
+			{
+				`if [ -n "${BASH_VERSION-}" ] && [ -z "${_WAYU_BASH_LOADED-}" ]; then `,
+				line,
+				"; fi",
+			},
+			context.temp_allocator,
+		)
 	}
 
 	return line
 }
 
 update_shell_rc :: proc(shell: ShellType, ext: string) {
-	if shell!=.BASH {
+	if shell != .BASH {
 		if loader := wayu_loading_startup_file(shell); loader != "" {
 			print_success("wayu is already loaded by %s", optimize_tilde(loader))
 			return
@@ -801,15 +815,15 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	for path in startup_targets(shell) {
 		if startup_has_loader(path) {
-			print_success("wayu is already loaded by %s",optimize_tilde(path))
+			print_success("wayu is already loaded by %s", optimize_tilde(path))
 			continue
 		}
 
-		update_startup_file(path, startup_source_line(path,ext),shell==.BASH)
+		update_startup_file(path, startup_source_line(path, ext), shell == .BASH)
 	}
 }
 
-update_startup_file :: proc(rc_file_path, source_line:string, offer_create:bool) {
+update_startup_file :: proc(rc_file_path, source_line: string, offer_create: bool) {
 	rc_shown := optimize_tilde(rc_file_path)
 	manual := fmt.tprintf("To initialize wayu manually, add this line to your %s:", rc_shown)
 
@@ -859,18 +873,18 @@ update_startup_file :: proc(rc_file_path, source_line:string, offer_create:bool)
 		defer delete(new_content)
 
 		if missing {
-			if create_file_exclusive(rc_file_path,new_content,0o600)!=.NONE {
-				print_error_simple("Failed to create %s",rc_file_path)
+			if create_file_exclusive(rc_file_path, new_content, 0o600) != .NONE {
+				print_error_simple("Failed to create %s", rc_file_path)
 				wayu_exit(EXIT_IOERR)
 			}
 
-			print_success("Added wayu to %s",rc_file_path)
+			print_success("Added wayu to %s", rc_file_path)
 			return
 		}
 
-		current,read_error:=read_entire_file_capped(rc_file_path,context.temp_allocator)
-		if read_error!=nil || string(current)!=content {
-			print_error_simple("%s changed while waiting. Run wayu init again.",rc_file_path)
+		current, read_error := read_entire_file_capped(rc_file_path, context.temp_allocator)
+		if read_error != nil || string(current) != content {
+			print_error_simple("%s changed while waiting. Run wayu init again.", rc_file_path)
 			wayu_exit(EXIT_IOERR)
 		}
 

@@ -34,11 +34,11 @@ test_width_functions_agree_on_cjk :: proc(t: ^testing.T) {
 
 @(test)
 test_pad_string_truncates_by_columns :: proc(t: ^testing.T) {
-	for width in 2..=11 {
-		got:=wayu.pad_string("日本語日本語",width)
+	for width in 2 ..= 11 {
+		got := wayu.pad_string("日本語日本語", width)
 		defer delete(got)
 
-		testing.expect_value(t,wayu.visual_width(got),width)
+		testing.expect_value(t, wayu.visual_width(got), width)
 	}
 }
 

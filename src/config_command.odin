@@ -19,9 +19,9 @@ import "core:strings"
 import "core:time"
 
 handle_config_extra_command :: proc(action: Action, args: []string) {
-	if wayu.dry_run && (action==.ADD || action==.UPDATE) {
-		target := fmt.tprintf("extra.%s",wayu.shell_ext) if action==.ADD else "wayu.toml"
-		print_dry_run_lines(fmt.tprintf("Would edit %s/%s",wayu.config,target))
+	if wayu.dry_run && (action == .ADD || action == .UPDATE) {
+		target := fmt.tprintf("extra.%s", wayu.shell_ext) if action == .ADD else "wayu.toml"
+		print_dry_run_lines(fmt.tprintf("Would edit %s/%s", wayu.config, target))
 		return
 	}
 
@@ -39,14 +39,14 @@ handle_config_extra_command :: proc(action: Action, args: []string) {
 		config_lock_acquire_or_exit()
 		defer config_lock_release()
 
-		data,err:=read_entire_file_capped(toml_file,context.temp_allocator)
-		if err!=nil {
-			print_error_simple("Cannot read %s after editing",toml_file)
+		data, err := read_entire_file_capped(toml_file, context.temp_allocator)
+		if err != nil {
+			print_error_simple("Cannot read %s after editing", toml_file)
 			wayu_exit(EXIT_NOINPUT)
 		}
 
-		if valid,problem:=toml_check(string(data)); !valid {
-			print_error_simple("%s:%d: %s",toml_file,problem.line,term_safe(problem.msg))
+		if valid, problem := toml_check(string(data)); !valid {
+			print_error_simple("%s:%d: %s", toml_file, problem.line, term_safe(problem.msg))
 			delete(problem.msg)
 			wayu_exit(EXIT_DATAERR)
 		}
@@ -105,14 +105,14 @@ edit_extra_config :: proc(extra_file: string) {
 	if !existing {
 		content := "# Extra configuration - runs at end of shell initialization\n# Add custom scripts, conda initialization, etc. here\n"
 		// 0600 like the extra.<ext> `wayu init` creates: it may hold secrets.
-		if write_ok := create_file_exclusive(extra_file,content,0o600);write_ok != .NONE {
+		if write_ok := create_file_exclusive(extra_file, content, 0o600); write_ok != .NONE {
 			print_error_simple("Failed to create extra config: %s", extra_file)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 		print_success("Created extra config: %s", extra_file)
 	}
 
-	_,ok := editor_maybe_open(extra_file,backup=existing)
+	_, ok := editor_maybe_open(extra_file, backup = existing)
 	if !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
@@ -124,14 +124,14 @@ edit_toml_config :: proc(toml_file: string) -> bool {
 	if !existing {
 		default_content := wayu_toml_scaffold(wayu.shell)
 		defer delete(default_content)
-		if create_file_exclusive(toml_file,default_content,0o600)!=.NONE {
+		if create_file_exclusive(toml_file, default_content, 0o600) != .NONE {
 			print_error_simple("Failed to create wayu.toml: %s", toml_file)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 		print_success("Created wayu.toml: %s", toml_file)
 	}
 
-	opened,ok := editor_maybe_open(toml_file,backup=existing)
+	opened, ok := editor_maybe_open(toml_file, backup = existing)
 	if !ok {
 		wayu_exit(EXIT_FAILURE)
 	}

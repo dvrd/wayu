@@ -55,7 +55,7 @@ create_backup :: proc(file_path: string, tag := "") -> (backup_path: string, ok:
 	}
 
 	// Read original file
-	content, read_ok := safe_read_file(file_path,backup_size_limit(file_path))
+	content, read_ok := safe_read_file(file_path, backup_size_limit(file_path))
 	if !read_ok {
 		debug("Failed to read original file for backup")
 		return "", false
@@ -180,11 +180,19 @@ backup_newest_holds_current :: proc(file_path: string) -> bool {
 	}
 	newest := backups[0].backup_file
 
-	current, cerr := read_entire_file_capped(file_path, context.temp_allocator,backup_size_limit(file_path))
+	current, cerr := read_entire_file_capped(
+		file_path,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
 	if cerr != nil {
 		return false
 	}
-	saved, serr := read_entire_file_capped(newest, context.temp_allocator,backup_size_limit(file_path))
+	saved, serr := read_entire_file_capped(
+		newest,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
 	if serr != nil {
 		return false
 	}
@@ -690,7 +698,7 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	}
 
 	debug("Restoring from: %s", chosen.backup_file)
-	content, read_ok := safe_read_file(chosen.backup_file,backup_size_limit(file_path))
+	content, read_ok := safe_read_file(chosen.backup_file, backup_size_limit(file_path))
 	if !read_ok {
 		return false
 	}
@@ -881,11 +889,19 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 // the live entries.json also those of secrets.json when the backup has a copy.
 @(private = "file")
 backup_matches_file :: proc(file_path, backup_file: string) -> bool {
-	current, cerr := read_entire_file_capped(file_path, context.temp_allocator,backup_size_limit(file_path))
+	current, cerr := read_entire_file_capped(
+		file_path,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
 	if cerr != nil {
 		return false
 	}
-	saved, serr := read_entire_file_capped(backup_file, context.temp_allocator,backup_size_limit(file_path))
+	saved, serr := read_entire_file_capped(
+		backup_file,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
 	if serr != nil || string(current) != string(saved) {
 		return false
 	}
@@ -1774,8 +1790,8 @@ print_backup_help :: proc() {
 	)
 }
 
-@(private="file")
-backup_size_limit :: proc(path:string) -> int {
-	if strings.has_prefix(path,fmt.tprintf("%s/scripts/",wayu.data)) do return SCRIPT_FILE_BYTES_MAX
+@(private = "file")
+backup_size_limit :: proc(path: string) -> int {
+	if strings.has_prefix(path, fmt.tprintf("%s/scripts/", wayu.data)) do return SCRIPT_FILE_BYTES_MAX
 	return CONFIG_FILE_BYTES_MAX
 }

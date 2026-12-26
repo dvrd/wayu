@@ -231,9 +231,9 @@ hook_render_command_ex :: proc(
 				}
 				ref := strings.concatenate({"${", p.env, "}"}, context.temp_allocator)
 				switch {
-				case substitution_depth>0 || backtick:
-					if double_token=="" do double_token=p.token
-					strings.write_string(&b,ref)
+				case substitution_depth > 0 || backtick:
+					if double_token == "" do double_token = p.token
+					strings.write_string(&b, ref)
 				case in_single && inner_double:
 					// "..." inside '...': the inner shell expands the value
 					// there and a shell nested in it (`sh -c 'sh -c "echo
@@ -266,9 +266,12 @@ hook_render_command_ex :: proc(
 		}
 		if !in_single {
 			switch {
-			case c == 0x60: backtick = !backtick
-			case c == '(' && (substitution_depth>0 || (i>0 && cmd[i-1]=='$')): substitution_depth+=1
-			case c == ')' && substitution_depth>0: substitution_depth-=1
+			case c == 0x60:
+				backtick = !backtick
+			case c == '(' && (substitution_depth > 0 || (i > 0 && cmd[i - 1] == '$')):
+				substitution_depth += 1
+			case c == ')' && substitution_depth > 0:
+				substitution_depth -= 1
 			}
 		}
 
@@ -719,7 +722,7 @@ edit_hooks_config :: proc() {
 	defer delete(hook_path)
 
 	if wayu.dry_run {
-		print_dry_run_lines(fmt.tprintf("Would edit %s",hook_path))
+		print_dry_run_lines(fmt.tprintf("Would edit %s", hook_path))
 		return
 	}
 
@@ -753,13 +756,13 @@ edit_hooks_config :: proc() {
 # Seconds a hook may run before it is killed (default 30)
 # timeout = 30
 `
-		if create_file_exclusive(hook_path,example,0o600)!=.NONE {
+		if create_file_exclusive(hook_path, example, 0o600) != .NONE {
 			print_error("Failed to create hooks config")
 			wayu_exit(EXIT_IOERR)
 		}
 	}
 
-	if _,ok:=editor_maybe_open(hook_path,backup=existing); !ok {
+	if _, ok := editor_maybe_open(hook_path, backup = existing); !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
 }

@@ -37,6 +37,9 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 > The Odin compiler is pinned in `.github/odin-release` as `<version>:<commit>` of `odin-lang/Odin` master (not an upstream release), with the LLVM major to build it with in `.github/odin-llvm`. CI and releases build that commit from source; `./build_it` warns when the local `odin` is another commit.
 
 ```bash
+# Bootstrap after cloning and after changes in build/
+odin build build -out:build_it
+
 # Build
 ./build_it              # Production build (default)
 ./build_it debug        # Development build (debug symbols + ODIN_DEBUG)
@@ -100,9 +103,10 @@ Conventional Commits; `git-cliff` derives the next version from them (`cliff.tom
 |---|---|
 | `type!: …` or a `BREAKING CHANGE: <what users must know>` footer | major |
 | `feat: …` | minor |
-| anything else (`fix:`, `refactor:`, …) | patch |
+| `fix:`, `refactor:`, `perf:`, `revert:` | patch |
+| nonbreaking `docs:`, `test:`, `ci:`, `chore:` | skipped |
 
-Any **user-visible behavior change** (output, exit codes, flags, generated shell code, config semantics) is breaking even when it is a fix: mark it `fix(scope)!:` and write the footer — it becomes the release's "⚠ Upgrade notes". Batching on `develop` (above) keeps majors infrequent; don't drop the `!` to avoid one. No AI attribution in commits/PRs (no `Co-Authored-By`, no "Generated with").
+Any **user-visible behavior change** (output, exit codes, flags, generated shell code, config semantics) is breaking even when it is a fix: mark it `fix(scope)!:` and write the footer — it becomes the release's "⚠ Upgrade notes". Keep the `!` when batching changes on `develop`. No AI attribution in commits/PRs (no `Co-Authored-By`, no "Generated with").
 
 ## Backward compatibility (from 7.0)
 
@@ -113,6 +117,12 @@ migration in the same release: read the old form, write the new one (backup
 first), verify it, print a one-time notice, and test it (old-form fixture).
 Never require a manual step. Removing a command, flag or `wayu.toml` key
 needs a deprecation warning for at least one minor release first.
+
+Raise the data format version for any field, enum value or meaning that an
+older wayu would reject, misread or discard. Refuse newer versions before
+writing and use the shared upgrade diagnostic. Keep
+`test_entries_format_is_pinned` and `test_plugins_json_format_is_pinned`
+in `tests/unit/test_data_versions.odin` in sync with the migration.
 
 ## Architecture
 
@@ -273,15 +283,22 @@ tests/
 ├── unit/          # Odin unit tests, one file per module (test_cli_doc.odin checks docs/cli.md against WAYU_COMMAND_SPECS)
 ├── integration/   # End-to-end CLI behavior: Odin suites (*.odin; exit_codes.odin runs docs/cli.md's exit code table) and Ruby suites (test_*.rb; run_all.rb; fixtures/init-prev.zsh = previous release's init.zsh)
 │                   # test_native_reference.rb compares Wayu with bash -e on fixtures/native_reference/corpus.txt. --update rewrites known_differences.txt for review.
+├── fault/         # Allocation-failure tests run in CI
 ├── scenarios/     # Ruby scenario campaigns (campaign.json/.md, entry_model.rb, publication_phases.rb)
 ├── ecosystem/     # Tool ecosystem smoke test (fetch.py, smoke.rb, tools.json)
 ├── highlight_diff/ # Highlight corpus comparison (run.rb, corpus.txt, expected.txt)
 ├── tui/           # Unicode width table generator
-├── release/       # Pre-ship checks, run by hand (macOS): upgrade_from_release.sh (previous tag → this build), fresh_shells.sh (clean install, zsh/bash/fish), bash_trial.sh
+├── release/       # Upgrade, candidate and clean-shell trials run in CI and locally
 └── benchmark/     # startup.sh: shell startup timing (hyperfine); compare.sh: vs other zsh setups (zsh-bench); budget.sh: CI startup budget
 ```
 
 **Startup budget** (`tests/benchmark/budget.sh`, CI workflow `startup-budget.yml`, ubuntu + macOS): fixed config in a temp HOME (PATH entries, aliases, constants, a file-backend secret, one `[tools]` entry, native prompt), median of interleaved `zsh -i -c exit` / `bash -i -c exit` runs with wayu vs an empty rc; fails when wayu adds more than max(30 ms, 2x the empty shell). Run it locally with `./build_it && tests/benchmark/budget.sh` before merging anything that touches generated shell code; the header has the calibration. Raise the budget only with numbers.
+
+Set `WAYU_TEST_TIME_LIMIT` in seconds for a unit run, Odin integration run
+or individual Ruby suite. `WAYU_TEST_COMMAND_TIMEOUT` limits a single
+captured integration command to 120 seconds by default (1–86400).
+Use `TestCommand` for Ruby captures and the shared integration helper for
+Odin child processes.
 
 Unit tests: `tests/unit/test_<module>.odin`. Scratch files/dirs go under `test_tmp(name)` (`tests/unit/test_tmp.odin`, per-process root) — never a fixed `/tmp/...` path: other worktrees run the suite concurrently. Process-lifetime caches in `src/` allocate from `runtime.heap_allocator()`, or the first test to fill them reports a leak. Integration tests spawn the compiled binary and check stdout/stderr/exit codes. `./build_it integration` runs the Odin suites first, then the Ruby suites; naming tests (`./build_it integration integration.NAME`) runs only those Odin tests and skips the Ruby suites.
 

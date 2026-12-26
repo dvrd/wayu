@@ -20,7 +20,7 @@ test_entries_newer_version_is_named :: proc(t: ^testing.T) {
 			{"1", "unknown field"},
 		}) {
 		_, problem, ok := wayu.entries_parse(
-			fmt.tprintf(`%c"version":%s,"profiles":[]%c`, '{', c.version,'}'),
+			fmt.tprintf(`%c"version":%s,"profiles":[]%c`, '{', c.version, '}'),
 		)
 		testing.expectf(
 			t,
