@@ -1079,14 +1079,8 @@ printf "%q\n" "a b" || echo "rc=$?"
 === px-width-huge
 printf "%99999999999d\n" 1 | wc -c | tr -d " " || echo "rc=$?"
 
-=== px-prec-huge
-printf "%.99999999999s\n" abc || echo "rc=$?"
-
 === px-star-neg
 printf "[%*d]\n" -5 42
-
-=== px-star-huge
-printf "[%*d]\n" 2147483648 42 | wc -c | tr -d " " || echo "rc=$?"
 
 === px-star-missing
 printf "[%*d]\n"
@@ -1099,9 +1093,6 @@ printf "%d %d\n" 0x1f 010
 
 === px-d-quote
 printf "%d\n" "'A"
-
-=== px-d-trailing
-printf "%d\n" 12abc || echo "rc=$?"
 
 === px-d-empty
 printf "%d\n" "" || echo "rc=$?"
@@ -1117,9 +1108,6 @@ printf "%x\n" -1
 
 === px-o-neg
 printf "%o\n" -1
-
-=== px-c-empty
-printf "[%c]\n" ""
 
 === px-c-utf8
 printf "[%c]\n" "é" | od -c | head -n 1

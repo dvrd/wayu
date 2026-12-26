@@ -1,6 +1,6 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 68 loud, 39 silent, 4 varies
+# 68 loud, 38 silent, 5 varies
 q-glob-in-var	silent	glob characters from a variable stay literal
 cs-backtick	loud	use $(...) instead of backquotes
 ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
@@ -84,7 +84,7 @@ ax-two-nums	silent	arithmetic errors can be tested with ||
 ax-positional	silent	only arithmetic variable names and literals
 ax-brace-var	silent	only arithmetic variable names and literals
 px-pct-unknown	varies	%q support depends on external printf
-px-d-trailing	silent	prints the numeric prefix on conversion failure
+px-width-huge	varies	external printf handles width overflow differently by OS
 px-b-octal	silent	%b accepts octal only after backslash zero
 sx-source-binary	varies	shell recognition of platform binary format
 sx-func-unset	loud	unset: invalid variable name

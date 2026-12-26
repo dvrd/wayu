@@ -117,6 +117,38 @@ native_utility_builtins :: proc(t: ^testing.T) {
 	}
 }
 
+// Bash versions disagree on these conversions. Pin Wayu's results directly
+// without asking the reference shell to print two gigabytes of padding.
+@(test)
+native_printf_boundaries :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	testing.expect_value(t, checked_cli(t, cli, "-c", `printf '[%c]' ""`), "[]")
+	out, err, code := cli_streams(t, cli, "-c", `printf '%d' 12abc`)
+	testing.expect_value(t, code, 1)
+	testing.expect_value(t, out, "12")
+	testing.expect(t, strings.contains(err, "invalid number"))
+
+	out, err, code = cli_streams(t, cli, "-c", `printf '[%*d]' 2147483648 42`)
+	testing.expect_value(t, code, 0)
+	testing.expect_value(t, out, "[]")
+	testing.expect(t, strings.contains(err, "field width out of range"))
+
+	// The system utility decides how to handle oversized literal fields.
+	// Check the actual delegation, including the operand and exit status.
+	utility := fmt.tprintf("%s/printf", cli.home)
+	write_fixture(t, utility, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 37\n")
+	testing.expect_value(t, os.chmod(utility, {.Read_User, .Execute_User}), nil)
+	set_cli_env(&cli, "PATH", cli.home)
+	for field in ([]string{"%99999999999d", "%.99999999999s"}) {
+		out, err, code = cli_streams(t, cli, "-c", fmt.tprintf("printf '%s' 1", field))
+		testing.expect_value(t, code, 37)
+		testing.expect_value(t, out, fmt.tprintf("%s\n1\n", field))
+		testing.expect(t, strings.contains(err, "printf exited with status 37"))
+	}
+}
+
 @(test)
 native_strict_numbers_and_environment :: proc(t: ^testing.T) {
 	cli := new_cli(t)
