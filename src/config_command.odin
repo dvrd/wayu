@@ -369,7 +369,8 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	// Read existing content if file exists (a read failure must not turn
 	// into an overwrite with only the new blocks).
 	existing: []byte
-	if os.exists(extra_file) {
+	existed := os.exists(extra_file)
+	if existed {
 		read_ok: bool
 		existing, read_ok = safe_read_file(extra_file)
 		if !read_ok {
@@ -377,6 +378,7 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		}
 	}
 	defer delete(existing)
+
 	strings.write_string(&builder, string(existing))
 	if len(existing) > 0 && !strings.has_suffix(string(existing), "\n") {
 		strings.write_string(&builder, "\n")
@@ -428,13 +430,32 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		wayu_exit(EXIT_DATAERR)
 	}
 
-	// Back up first (only when something is written); no backup, no write.
-	if !create_backup_cli(extra_file) {
+	// The shell check runs without the lock. Never publish the proposed
+	// replacement over an edit that landed while the shell was running.
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
+
+	current, read_err := read_file_capped(
+		extra_file,
+		CONFIG_FILE_BYTES_MAX,
+		context.temp_allocator,
+	)
+	if (existed && (read_err != .None || string(current) != string(existing))) ||
+	   (!existed && read_err != .Not_Found) {
+		print_error_simple("%s changed during validation. Run config scan again.", extra_file)
 		wayu_exit(EXIT_IOERR)
 	}
 
-	// Write file
-	write_ok := safe_write_file(extra_file, transmute([]byte)(migration_content))
+	write_ok := false
+	if existed {
+		if !create_backup_cli(extra_file) {
+			wayu_exit(EXIT_IOERR)
+		}
+
+		write_ok = safe_write_file(extra_file, transmute([]byte)migration_content)
+	} else {
+		write_ok = create_file_exclusive(extra_file, migration_content, 0o600) == .NONE
+	}
 
 	if write_ok {
 		print_success("Migrated %d blocks to %s", new_blocks, extra_file)

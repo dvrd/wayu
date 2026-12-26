@@ -89,6 +89,7 @@ RcContext :: struct {
 	// Variables a moved value may reference: always HOME/USER/LOGNAME, plus
 	// constants wayu already exports and ones moved earlier in the scan.
 	known_vars:  []string,
+	eval_only:   bool, // The loader emits only constants, PATH and aliases.
 }
 
 // Subcommand words that mark a generator whose output is static shell code
@@ -1065,8 +1066,8 @@ rc_one_substitution :: proc(w: ShellWord) -> bool {
 // or `command`), the same `source` behind a test that its file exists, or the
 // line `wayu init` writes.
 @(private = "file")
-rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bool {
-	if strings.trim_space(raw) == bootstrap_source_line(shell_config_name(shell)) {
+rc_loader_plain :: proc(toks: []ShellToken, raw: string, ctx: ^RcContext) -> bool {
+	if strings.trim_space(raw) == bootstrap_source_line(shell_config_name(ctx.shell)) {
 		return true
 	}
 
@@ -1099,7 +1100,8 @@ rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bo
 		case "source", ".":
 			return true
 		case "eval":
-			return rc_one_substitution(words[1].word)
+			ctx.eval_only = rc_one_substitution(words[1].word)
+			return ctx.eval_only
 		}
 
 		return false
@@ -1340,7 +1342,7 @@ rc_scan_content :: proc(content: string, ctx: ^RcContext, after_loader: bool) ->
 					depth == {} &&
 					!continued &&
 					!open &&
-					rc_loader_plain(st.tokens[:], raw, ctx.shell)
+					rc_loader_plain(st.tokens[:], raw, ctx)
 				if !scan.plain {
 					return
 				}
@@ -1351,6 +1353,10 @@ rc_scan_content :: proc(content: string, ctx: ^RcContext, after_loader: bool) ->
 		c: RcClass
 		if before == {} && depth == {} && !continued && !open {
 			c = rc_classify_statement(st.tokens[:], raw, ctx^)
+		}
+
+		if ctx.eval_only && (c.kind == .GENERATOR || c.kind == .FPATH || c.kind == .COMPINIT) {
+			c = rc_keep("export --eval does not load completions or generators")
 		}
 
 		if c.kind == .KEEP {
@@ -1472,7 +1478,14 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 	plan.files = make([dynamic]OptimizeFile, context.temp_allocator)
 	plan.uncovered = make([dynamic]OptimizeUncovered, context.temp_allocator)
 	known := make([dynamic]string, context.temp_allocator)
-	for e in store.env {append(&known, e.name)}
+	// Each name has one slot in entries.json. Replacing it in place
+	// would change all earlier references to its previous value.
+	assigned := make(map[string]bool, context.temp_allocator)
+	for e in store.env {
+		append(&known, e.name)
+		if !e.secret do assigned[e.name] = true
+	}
+
 	ctx := RcContext {
 		shell      = shell,
 		known_vars = known[:],
@@ -1532,8 +1545,15 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 
 		// A constant wayu already keeps encrypted stays a secret (and is
 		// masked in the diff and the plan).
-		for &fd in findings {
+		for &fd, index in findings {
 			if fd.class.kind == .ENV {
+				if assigned[fd.class.name] {
+					plan.kept_file, plan.kept_line = f.path, fd.first_line
+					findings = findings[:index]
+					break
+				}
+
+				assigned[fd.class.name] = true
 				if i := entries_find(store, .ENV, fd.class.name); i >= 0 && store.env[i].secret {
 					fd.class.secret = true
 					fd.class.run_only = store.env[i].run_only
@@ -1544,7 +1564,7 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 			append(&plan.files, OptimizeFile{f.path, string(data), findings})
 		}
 
-		if scan.first_kept > 0 {
+		if plan.kept_line > 0 {
 			break
 		}
 	}

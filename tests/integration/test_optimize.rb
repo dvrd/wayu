@@ -70,6 +70,9 @@ class OptimizeIntegrationTest
       test_doctor_check_and_fix
       test_config_scan_zdotdir_and_markers
       test_config_scan_whole_block
+      test_scan_concurrent_edit
+      test_eval_loader_limits
+      test_constant_reassignment
     ensure
       teardown_test_env
     end
@@ -515,6 +518,73 @@ class OptimizeIntegrationTest
     out, = wayu(env, 'doctor', '--fix', '--yes')
     check('Test 14: doctor --fix --yes runs optimize',
           out.include?('moved 9 lines into wayu') && out.include?('still holds the secret value in plaintext') && !File.read("#{home}/.zshrc").include?('fakegen'), out[-800..] || out)
+  end
+
+  # A validator runs outside the config lock. Simulate an edit during that interval.
+  def test_scan_concurrent_edit
+    %w[replace create remove].each do |mode|
+      home, env = make_home("scan_#{mode}")
+      extra = "#{home}/.config/wayu/extra.zsh"
+      File.write("#{home}/.zshrc", "export PATH=\"$HOME/bin:$PATH\"\n")
+      FileUtils.rm_f(extra) if mode == 'create'
+      validator = "#{home}/fbin/zsh"
+      File.write(validator, <<~'SH')
+        #!/bin/sh
+        if [ "$1" = -fn ]; then
+          if [ "$CHANGE" = remove ]; then
+            rm "$EXTRA"
+          else
+            echo 'export EDITED=two' >> "$EXTRA"
+          fi
+        fi
+        exec /bin/zsh "$@"
+      SH
+      File.chmod(0o755, validator)
+      expected = (File.file?(extra) ? File.read(extra) : '') + "export EDITED=two\n"
+      env.update('EXTRA' => extra, 'CHANGE' => mode)
+      out, st = wayu(env, 'config', 'scan', '--fix', '--yes')
+      kept = mode == 'remove' ? !File.exist?(extra) : File.read(extra) == expected
+      check("Test: config scan refuses a concurrent #{mode} before writing",
+            kept && st.exitstatus == 74 && out.include?('changed'), out)
+    end
+  end
+
+  def test_eval_loader_limits
+    home, env = make_home('eval_loader')
+    FileUtils.rm_f("#{home}/.zshenv")
+    File.symlink(@wayu_bin, "#{home}/fbin/wayu")
+    rc = "#{home}/.zshrc"
+    File.write(rc, <<~'RC')
+      eval "$(wayu export --eval)"
+      export EVAL_MOVED=yes
+      eval "$(fakegen init zsh)"
+      fpath=(~/.grok/completions/zsh $fpath)
+      autoload -Uz compinit && compinit -D
+    RC
+    probe = 'echo "$EVAL_MOVED:$FAKEGEN_INIT:$fpath[1]"'
+    before, = zsh_probe(env, probe)
+    out, st = wayu(env, 'optimize', '--yes')
+    after, = zsh_probe(env, probe)
+    content = File.read(rc)
+    check('Test: eval-only startup keeps generators, fpath and compinit in the shell',
+          st.success? && before.start_with?('yes:1:') && before == after &&
+            !content.include?('EVAL_MOVED') && content.include?('fakegen') &&
+            content.include?('fpath=') && content.include?('compinit'), "#{out} #{before.inspect} #{after.inspect}")
+  end
+
+  def test_constant_reassignment
+    {'reference' => ["export COPY=$ITER\nexport ITER=last", 'last:first'],
+     'self' => ['export ITER=$ITER/last', 'first/last:unset']}.each do |name, (lines, expected)|
+      home, env = make_home("repeat_#{name}")
+      env.update('ITER' => nil, 'COPY' => nil)
+      File.write("#{home}/.zshrc", "export ITER=first\n#{lines}\n")
+      probe = 'echo "$ITER:${COPY-unset}"'
+      before, = zsh_probe(env, probe)
+      out, st = wayu(env, 'optimize', '--yes')
+      after, = zsh_probe(env, probe)
+      check("Test: repeated exports preserve #{name} evaluation order",
+            st.success? && before.strip == expected && before == after, "#{out} #{before.inspect} #{after.inspect}")
+    end
   end
 
   def test_config_scan_whole_block
