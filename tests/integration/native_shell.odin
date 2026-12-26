@@ -1095,3 +1095,44 @@ native_invocation_flags :: proc(t: ^testing.T) {
 	expect_exit(t, cli, 64, "-ic")
 	expect_exit(t, cli, 64, "-sc", "echo invalid")
 }
+
+@(test)
+native_stdin_blocks :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	input := fmt.tprintf("%s/long.wy", cli.home)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "if true\nthen\n# skip\n\n")
+	for i in 0 ..< 8000 {
+		strings.write_string(&b, "true\n")
+	}
+	strings.write_string(
+		&b,
+		`echo passed
+fi
+f()
+{
+   for x in a b
+   do
+     if false; then echo bad; else
+        echo "$x" &&
+          echo 'fi'
+     fi
+   done
+}
+f
+echo "quoted
+fi
+end"
+read line
+not a command
+echo "$line"
+`,
+	)
+	write_fixture(t, input, strings.to_string(b))
+	shell := cli
+	shell.binary = "/bin/sh"
+	out := checked_cli(t, shell, "-c", `exec "$1" < "$2"`, "sh", cli.binary, input)
+	testing.expect_value(t, out, "passed\na\nfi\nb\nfi\nquoted\nfi\nend\nnot a command\n")
+}

@@ -6,6 +6,7 @@ import "core:mem/virtual"
 // Keep source offsets for function definitions. Their bodies outlive the
 // command arena and are parsed with the aliases in effect when invoked.
 Native_Parser :: struct {
+	input:      ^Native_Stdin,
 	session:    ^Native_Session,
 	source:     string,
 	tokens:     []ShellToken,
@@ -99,6 +100,16 @@ native_expect :: proc(p: ^Native_Parser, key: string) -> bool {
 		return false
 	}
 
+	// In the stdin completeness pass, a logical line break separates a
+	// for header from do. Other required delimiters may be on the next line.
+	if p.input != nil && p.i == len(p.tokens) {
+		if key == ";" {
+			return true
+		}
+
+		native_stdin_next(p)
+	}
+
 	if native_keyword(p) == key {
 		p.i += 1
 		return true
@@ -164,7 +175,11 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 	}
 
 	condition := ""
-	for p.i < len(p.tokens) && p.err == "" {
+	for p.err == "" {
+		if p.i == len(p.tokens) && (p.depth == 1 || !native_stdin_next(p)) {
+			break
+		}
+
 		key := native_keyword(p)
 		if key == ";" && p.tokens[p.i].start == p.tokens[p.i].end {
 			p.i += 1
@@ -338,7 +353,8 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 		n.condition = condition
 		append(&nodes, n)
 		if p.i == len(p.tokens) {
-			break
+			condition = ""
+			continue
 		}
 
 		condition = native_keyword(p)
