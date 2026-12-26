@@ -2175,7 +2175,10 @@ print_secrets_help :: proc() {
 		"Encrypted secret constants: constants whose values are stored encrypted (ChaCha20-Poly1305) in <data>/secrets.json. The master key lives in the [secrets] backend.",
 	)
 	help_actions_panel(spec)
-	help_options_panel(spec, {{"--yes", "-y", "Confirm 'recipient rm' and 'adopt'"}})
+	help_options_panel(
+		spec,
+		{{"--yes", "-y", "Confirm recipient removal, adoption or recovery changes"}},
+	)
 	help_examples(
 		"Secret constants",
 		{
@@ -2213,7 +2216,12 @@ print_secrets_help :: proc() {
 			},
 			{"Rename a machine", "wayu secrets recipient rename OLD NEW"},
 			{"Accept the data key in this machine's stanza", "wayu secrets adopt --yes"},
-			{"Passphrase recovery (passphrase on stdin)", "wayu secrets recovery add|rm|unlock"},
+			{"Set a recovery passphrase (stdin)", "wayu secrets recovery add [--name NAME]"},
+			{"Remove recovery and rotate the key", "wayu secrets recovery rm --yes"},
+			{
+				"Recover with a trusted fingerprint",
+				"wayu secrets recovery unlock [FINGERPRINT --yes]",
+			},
 		},
 	)
 }

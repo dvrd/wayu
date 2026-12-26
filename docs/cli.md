@@ -585,7 +585,7 @@ Service, or `secret.key` in the config dir). `const get` decrypts,
 | `identity` | `[--name NAME]` | (experimental) Print this machine's age recipient (`age1…`) on stdout, creating its identity the first time; stderr shows the `recipient add` command to run on a machine that reads the secrets (`--name`: the name in that command, default `hostname -s`; `NAME` when the hostname is empty or an IP address) |
 | `recipient` | `list` (`ls`) `[--json]` · `add <age1…> [--name NAME]` · `rm <NAME> --yes` · `rename <OLD> <NEW>` | (experimental) Machines that can read the secrets (see below) |
 | `adopt` | `--yes` | (experimental) Accept the data key in this machine's stanza without a rotation proof: a new machine's first step (prints the fingerprint to compare). Never a key this machine replaced. On a version 1 file this machine knew as version 2: back to one machine |
-| `recovery` | `add [--name NAME]` · `rm --yes` · `unlock` | (experimental) Recovery passphrase (read from stdin, never argv) |
+| `recovery` | `add [--name NAME]` · `rm --yes` · `unlock [FINGERPRINT --yes]` | (experimental) Recovery passphrase (read from stdin, never argv) |
 | `help` | | |
 
 The hidden input prompt reads one line. Use a pipe for multiline values.
@@ -700,13 +700,22 @@ wayu secrets adopt --yes                           # prints the same fingerprint
 - A machine that is not a recipient prints `wayu: secrets not loaded: this
   machine is not a recipient …; run 'wayu secrets identity' and add it from
   a machine that is` at shell start.
-- `recovery add` sets a passphrase stanza (argon2id; wayu-only, not an age
-  stanza): `recovery unlock` (passphrase on stdin) recovers the data key on
-  any machine with the file, caches it, and says how to add the machine.
-  `recovery rm --yes` drops it and rotates. A passphrase shorter than 12
-  characters, or a wrong one (or a modified salt: "wrong passphrase, or the
-  recovery entry was modified"): `65`. argon2id parameters other than the
-  ones wayu writes (64 MiB, 3 passes, 4 lanes): `78`, before any work.
+- `recovery add` creates a recovery entry and prints the data key
+  fingerprint. Save the passphrase offline and the fingerprint separately.
+  Update the saved fingerprint after every rotation. If a recovery entry
+  already exists, `add` exits 65. Use `recovery rm --yes` to remove the
+  passphrase and rotate the key before running `recovery add` again.
+- `recovery unlock FINGERPRINT --yes` installs the recovered key. Get the
+  16 lowercase hex digits from `secrets recipient list` on a trusted
+  machine or your offline record. The synced file alone cannot confirm a
+  new key. Missing confirmation on a new or changed key exits 64. A
+  mismatched fingerprint exits 65. When the key is already pinned,
+  `recovery unlock` alone verifies the passphrase. Input comes from stdin.
+  If the store or pin changes during the prompt, the command stops.
+- Recovery passphrases must be at least 12 bytes. A short or wrong
+  passphrase exits 65. Wayu accepts only the Argon2id parameters it writes
+  (64 MiB, 3 passes, 4 lanes) and rejects other parameters with exit 78
+  before prompting.
 - Every error exits non-zero and names the command that fixes it.
   `--dry-run` writes nothing (no identity, no key, no notice marker).
 

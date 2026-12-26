@@ -790,7 +790,9 @@ reading a newer version exits `78` naming the upgrade.
   others (`78`); a changed salt fails like a wrong passphrase. The recovery
   passphrase is not machine-bound: `recipient rm` does not change it, so
   replace it (`recovery rm --yes`, `recovery add`) when the removed machine
-  knew it.
+  knew it. Recovery verifies the passphrase against the sealed identity.
+  Installing a new key also requires its fingerprint from a trusted machine
+  or your offline record and `--yes`.
 - Strict like version 1: unknown fields (at any level), duplicate keys,
   names or recipients, a bad `key_id`, a recipient count outside 1–64 or more than
   16 rotations make the file malformed (`78`).

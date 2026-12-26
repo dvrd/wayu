@@ -236,7 +236,8 @@ test_secrets_v2_format_parse_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "reencrypt")
 	ok, _ = wayu.secrets_store_rewrap_rotate(&s, key, k1)
 	testing.expect(t, ok, "rewrap")
-	rec, rok := wayu.secrets_recovery_make(k1, "fake passphrase 1234", {64, 1, 1})
+	rec, rok := wayu.secrets_recovery_prepare("fake passphrase 1234", {64, 1, 1})
+	rok &&= wayu.secrets_recovery_finish(&rec, k1)
 	testing.expect(t, rok, "recovery")
 	s.recovery = rec
 
@@ -433,7 +434,8 @@ test_secrets_recipients_check_detects_injection :: proc(t: ^testing.T) {
 @(test)
 test_secrets_recovery_round_trip :: proc(t: ^testing.T) {
 	key := fill_key(11)
-	rec, ok := wayu.secrets_recovery_make(key, "fake recovery phrase", {64, 1, 1})
+	rec, ok := wayu.secrets_recovery_prepare("fake recovery phrase", {64, 1, 1})
+	ok &&= wayu.secrets_recovery_finish(&rec, key)
 	defer wayu.secrets_recovery_destroy(&rec)
 	if !testing.expect(t, ok, "make") {
 		return

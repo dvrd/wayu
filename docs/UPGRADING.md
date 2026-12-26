@@ -8,6 +8,13 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Recovery confirmation.** Before relying on recovery, save the fingerprint
+  from `wayu secrets recipient list` on a trusted machine. Update that record
+  after each rotation. To install a new or different key, run
+  `wayu secrets recovery unlock FINGERPRINT --yes`. To replace an existing
+  passphrase, run `wayu secrets recovery rm --yes` to rotate the key, then
+  `wayu secrets recovery add`. The prompt leaves other writes unblocked.
+
 - **Multi-machine secrets.** `secrets recipient list` now reports the
   fingerprint pinned locally, or an empty JSON `key_id` before adoption.
   Wayu accepts up to 64 recipients per store and checks all stanzas before
