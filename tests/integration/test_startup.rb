@@ -244,7 +244,7 @@ class StartupTest
   # or compinit; an interactive shell gets them.
   def test_non_interactive_skips_interactive_parts
     print "Test: non-interactive zsh skips plugins/zsh-defer/TRAPUSR1/prompt, keeps env/PATH/aliases... "
-    home, _, env = setup_home('nonint', prompt: "vi_mode = true\n")
+    _, _, env = setup_home('nonint', prompt: "vi_mode = true\n")
     probe = 'print -r -- "c=$SU_CONST p=${path[(Ie)$HOME/pbin]} fn=$(sufn) al=${+aliases[ll]} hl=${+functions[_zsh_highlight]} ' \
             'usr1=${+functions[TRAPUSR1]} prompt=${+functions[_wayu_prompt_render]} comp=${+_comps} defer=$(zsh-defer true; echo $?)/${+_wayu_defer_queue}"'
     nonint, nerr, nst = zsh(env, '-c', probe)
@@ -458,15 +458,14 @@ class StartupTest
   def test_defer_arguments
     print "Test: delayed zsh-defer runs in this shell with unmodified arguments... "
     rc = <<~'ZSH'
-      precmd() { print -r -- "$SU_MARK" }
       record() { typeset -g receipt="$#:$1:$2:$3" }
       zsh-defer -t 0.05 record 'a b' '' '$HOME;:'
       zsh-defer -- record_next
-      record_next() { typeset -g observed="$receipt" }
+      record_next() { typeset -g observed="$receipt"; print -r -- "$SU_MARK" }
     ZSH
     _, _, env = setup_home('defer_args', zshrc: rc)
     out = pty_session(env, ["print -r -- RESULT=$observed\r"])
-    check('zsh-defer', out.include?('RESULT=3:a b::$HOME;:'), out[-400, 400])
+    check('zsh-defer', out.include?('SU_READY') && out.include?('RESULT=3:a b::$HOME;:'), out)
   end
 
   def test_wayu_compile

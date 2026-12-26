@@ -196,7 +196,8 @@ The zsh vi indicator tracks the current selection after leaving visual mode.</p>
 </li>
 <li><p><strong><code class="nw">zsh-defer</code> preserves arguments.</strong> Pass the command and its arguments
 separately. For example, use <code class="nw">zsh-defer source &quot;$file&quot;</code>. A delay
-(<code class="nw">-t</code>) now keeps shell changes. <code class="nw">wayu_compile</code> queues bytecode generation
+(<code class="nw">-t</code>) now wakes the line editor on Linux and keeps shell changes.
+<code class="nw">wayu_compile</code> queues bytecode generation
 in the background. Fish caches successful tool output even when it
 has no final newline.</p>
 </li>

@@ -2409,7 +2409,9 @@ if [[ -o interactive ]]; then
     if [[ $delay == 0 ]]; then
       exec {_wayu_defer_fd}</dev/null || return 1
     else
-      exec {_wayu_defer_fd}< <(command sleep "$delay") || return 1
+      # A pipe closed without data can report only a hangup to ZLE on Linux.
+      # Write a byte so the timer always produces a readable event.
+      exec {_wayu_defer_fd}< <(command sleep "$delay"; builtin print -rn -- .) || return 1
     fi
     if ! zle -N _wayu_defer_resume || ! zle -F -w $_wayu_defer_fd _wayu_defer_resume; then
       exec {_wayu_defer_fd}<&-
