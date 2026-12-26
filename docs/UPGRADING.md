@@ -102,6 +102,9 @@ releases, so they are listed here too.
   device or a directory is reported (`Failed to read file … not a regular
   file`) and the command goes on as for an unreadable file. Earlier versions
   waited forever on a FIFO.
+- **The native shell now negates a command with `!`.** Older versions tried
+  to run a program named `!`, so `if ! cmd` always took the else branch and
+  a standalone `! cmd` stopped scripts with status 127.
 
 ## 16.0.0
 

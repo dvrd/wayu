@@ -860,3 +860,70 @@ native_alias_runs_wayu_alias :: proc(t: ^testing.T) {
 	)
 	testing.expect_value(t, err, "")
 }
+
+@(test)
+native_negation :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cases := [?]struct {
+		script, output: string,
+		code:           int,
+		error:          string,
+	} {
+		{`! false; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! true; echo "s=$?"`, "s=1\n", 0, ""},
+		{`if ! false; then echo A; else echo B; fi`, "A\n", 0, ""},
+		{`if ! true; then echo A; else echo B; fi`, "B\n", 0, ""},
+		{`! false && echo yes`, "yes\n", 0, ""},
+		{`true && ! false && echo yes`, "yes\n", 0, ""},
+		{`! true || echo recovered`, "recovered\n", 0, ""},
+		{`! echo hi | grep -q zzz; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! echo hi | grep -q hi; echo "s=$?"`, "s=1\n", 0, ""},
+		{`while ! true; do echo loop; break; done; echo after`, "after\n", 0, ""},
+		{`until ! false; do echo loop; break; done; echo after`, "after\n", 0, ""},
+		{`f() { ! true; echo in; }; f; echo "s=$?"`, "in\ns=0\n", 0, ""},
+		{`f() { ! true; }; f || echo "f=$?"`, "f=1\n", 0, ""},
+		{`f() { ! true; }; f; echo unreachable`, "", 1, "f exited with status 1"},
+		{`x=$(! true; echo sub); echo "x=$x"`, "x=sub\n", 0, ""},
+		{`! x=1; echo "s=$? x=$x"`, "s=1 x=1\n", 0, ""},
+		{`! cd /nonexistent-dir-xyz 2>/dev/null; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! if false; then :; fi; echo "s=$?"`, "s=1\n", 0, ""},
+		{`! wayu_missing_command_034; echo "s=$?"`, "s=0\n", 0, ""},
+		{`f() { ! return 3; }; f || echo "f=$?"`, "f=3\n", 0, ""},
+		{`for i in 1 2; do ! break; done; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! exit 4`, "", 4, ""},
+		{
+			`echo ! a; echo a ! b; [ ! -f /nonexistent-file-xyz ] && echo t`,
+			"! a\na ! b\nt\n",
+			0,
+			"",
+		},
+		{`"!" false`, "", 127, "cannot find the command !"},
+		{`!false`, "", 127, "cannot find the command !false"},
+		{`echo before; !`, "", 2, "expected a command after !"},
+		{`echo before; ! ; echo x`, "", 2, "expected a command after !"},
+		{`echo before; ! ! true`, "", 2, "expected a command after !"},
+		{`echo before; if ! ; then :; fi`, "", 2, "expected a command after !"},
+		{`echo before; ! f() { :; }`, "", 2, "expected a command after !"},
+		{`echo before; ! false &`, "", 2, "a negated command cannot run in the background"},
+		{`echo before; true | ! false`, "", 2, "unexpected ! inside a pipeline"},
+	}
+
+	for c in cases {
+		out, err, rc := cli_streams(t, cli, "-c", c.script)
+		testing.expect_value(t, out, c.output)
+		testing.expect_value(t, rc, c.code)
+		if c.error == "" {
+			testing.expect_value(t, err, "")
+		} else {
+			testing.expect(t, strings.contains(err, c.error), err)
+		}
+	}
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "alias", "add", "nope", "false")
+	checked_cli(t, cli, "alias", "add", "recover", "false && echo recovered")
+	testing.expect_value(t, checked_cli(t, cli, "-c", `! nope; echo "s=$?"`), "s=0\n")
+	testing.expect_value(t, checked_cli(t, cli, "-c", "! recover"), "recovered\n")
+}

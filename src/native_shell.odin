@@ -100,11 +100,13 @@ Native_Pipeline :: struct {
 	commands:   [dynamic]Native_Command,
 	condition:  string,
 	background: bool,
+	negate:     bool,
 }
 
 native_reserved_word :: proc(word: ShellWord) -> bool {
 	switch word.text {
-	case "if",
+	case "!",
+	     "if",
 	     "then",
 	     "elif",
 	     "else",
@@ -147,6 +149,10 @@ native_parse :: proc(stmts: []ShellStatement) -> ([]Native_Pipeline, string) {
 
 			if t.kind == .Word {
 				if len(cmd.words) == 0 && native_reserved_word(t.word) {
+					if t.word.text == "!" {
+						return nil, "unexpected ! inside a pipeline"
+					}
+
 					return nil, fmt.tprintf("unsupported shell construct %s", t.word.text)
 				}
 				if cmd.words.allocator.procedure == nil {

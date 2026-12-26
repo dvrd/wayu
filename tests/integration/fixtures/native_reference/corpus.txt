@@ -1459,3 +1459,42 @@ ls() { echo func; }; command ls -d .
 
 === sx-builtin-kw
 builtin echo via-builtin 2>/dev/null || echo "rc=$?"
+
+=== neg-1
+! false; echo "s=$?"
+
+=== neg-2
+! true; echo "s=$?"
+
+=== neg-3
+if ! false; then echo A; else echo B; fi
+
+=== neg-4
+if ! true; then echo A; else echo B; fi
+
+=== neg-5
+! false && echo yes
+
+=== neg-6
+true && ! false && echo yes
+
+=== neg-7
+! true || echo recovered
+
+=== neg-8
+! echo hi | grep -q zzz; echo "s=$?"
+
+=== neg-9
+! echo hi | grep -q hi; echo "s=$?"
+
+=== neg-10
+while ! true; do echo loop; break; done; echo after
+
+=== neg-11
+until ! false; do echo loop; break; done; echo after
+
+=== neg-12
+x=$(! true; echo sub); echo "x=$x"
+
+=== neg-13
+! x=1; echo "s=$? x=$x"

@@ -27,6 +27,7 @@ Native_Node_Kind :: enum {
 
 Native_Node :: struct {
 	kind:                    Native_Node_Kind,
+	negate:                  bool,
 	line, body_line:         int,
 	condition, name, source: string,
 	test, body, otherwise:   []Native_Node,
@@ -172,6 +173,23 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 
 		line := p.tokens[p.i].line
 		n: Native_Node
+		negate := key == "!"
+		if negate {
+			p.i += 1
+			key = native_keyword(p)
+			invalid :=
+				p.i == len(p.tokens) || is_shell_var_name(key) && native_keyword(p, 1) == "("
+			switch key {
+			case ";", "&&", "||", "&", "|", "then", "elif", "else", "fi", "do", "done", "}", "!":
+				invalid = true
+			}
+
+			if invalid {
+				p.err = "expected a command after !"
+				break
+			}
+		}
+
 		switch key {
 		case "then", "elif", "else", "fi", "do", "done", "}":
 			if condition == "&&" || condition == "||" {
@@ -302,6 +320,20 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 			break
 		}
 
+		if negate {
+			if native_keyword(p) == "&" || len(n.pipelines) > 0 && n.pipelines[0].background {
+				p.err = "a negated command cannot run in the background"
+				break
+			}
+
+			if n.kind == .Simple && len(n.pipelines) > 0 {
+				// Alias expansion can produce a list. Only its first pipeline is negated.
+				n.pipelines[0].negate = true
+			} else {
+				n.negate = true
+			}
+		}
+
 		n.line = line
 		n.condition = condition
 		append(&nodes, n)
@@ -371,12 +403,17 @@ native_run_list :: proc(
 			tested = next == "&&" || next == "||"
 		}
 
+		tested = tested || n.negate
 		quiet := s.quiet_failure
 		s.quiet_failure = quiet || tested
 		native_run_node(s, n, tested, &arena if scoped else nil)
 		s.quiet_failure = quiet
 		if tested {
 			s.unhandled = false
+		}
+
+		if n.negate && !native_stop_list(s) {
+			s.status = int(s.status == 0)
 		}
 	}
 }
@@ -527,10 +564,16 @@ native_run_node :: proc(
 				checked = next == "&&" || next == "||"
 			}
 
-			previous := s.tested_status
+			checked = checked || p.negate
+			previous, quiet := s.tested_status, s.quiet_failure
 			s.tested_status = checked
+			s.quiet_failure = quiet || p.negate
 			s.status = native_pipeline(s, p)
-			s.tested_status = previous
+			s.tested_status, s.quiet_failure = previous, quiet
+			if p.negate && !native_stop_list(s) {
+				s.status = int(s.status == 0)
+			}
+
 			if s.status != 0 && !checked && !native_stop_list(s) {
 				s.unhandled = true
 				if !s.quiet_failure {

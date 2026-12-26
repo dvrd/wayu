@@ -814,14 +814,16 @@ numeric status to the shell’s standard error. An external program’s own
 messages follow its redirections. Use `wayu ./task.wy 2>&1` to combine both
 streams. Exit codes can have program-specific meanings.
 
-Use `if` to test a result or `||` to recover. A loop condition and the left
+Use `if` to test a result or `||` to recover.
+`! command` tests and inverts the status of the whole pipeline. Success becomes 1
+and any nonzero status becomes 0. Neither stops the script. A loop condition and the left
 side of `&&` also test a status. A function with an unhandled failure stops
 at that point and returns its status to its caller. A failed command
 substitution stops the enclosing command before it runs.
 
 ```sh
 download primary.url || download mirror.url
-if grep -q TODO notes.txt; then echo "Found a TODO"; fi
+if ! grep -q TODO notes.txt; then echo "No TODO left"; fi
 ```
 
 A pipeline returns its rightmost failing stage’s status. If the only failure is

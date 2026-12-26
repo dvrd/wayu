@@ -327,7 +327,7 @@ native_highlight_line :: proc(h: ^Native_Highlight, s: ^Native_Session, line: st
 		style := ""
 		if head && !redirect {
 			style = native_highlight_command(h, s, word)
-			head = false
+			head = word == "!"
 		} else if !redirect && strings.has_prefix(word, "--") {
 			style = "double-hyphen-option"
 		} else if !redirect && strings.has_prefix(word, "-") {

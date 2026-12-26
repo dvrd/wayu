@@ -1,6 +1,6 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 69 loud, 64 silent, 4 varies
+# 68 loud, 62 silent, 4 varies
 q-unquoted-split	silent	unquoted parameter expansions keep spaces
 q-unquoted-args	silent	unquoted parameter expansions keep spaces
 q-tilde-assign	silent	tilde after assignment is literal
@@ -12,15 +12,12 @@ q-unicode	loud	no parameter length expansion
 cs-backtick	loud	use $(...) instead of backquotes
 ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
 pl-status-first-fails	loud	a failed pipeline stage stops the script
-pl-not	silent	! does not negate a command
-pl-not-status	loud	! does not negate a command
 pl-pipe-into-while	loud	-c, line 1: unsupported shell construct while
 pl-bg-status	loud	-c, line 1: unsupported operator (
 pl-not-exec	varies	Bash version determines launch failure status
 rd-loop	loud	no redirects on compound commands
 rd-while-in	loud	no redirects on compound commands
 rd-if	loud	no redirects on compound commands
-cf-if-not	silent	! does not negate a command
 fn-recursion	loud	arithmetic positional parameter not supported
 fn-fail-stops	silent	an untested failure stops even a tested function
 fn-keyword-form	loud	no function keyword
