@@ -17,10 +17,11 @@ on:
           - major
 
 # Serialize all runs of this workflow so two releases never race on tags or
-# on the tap push. Note: the bot's `chore: release` commit is pushed with
-# GITHUB_TOKEN, which does NOT trigger another run. Republish mode only
-# happens when a human pushes a `chore: release vX.Y.Z` commit
-# (./build_it release) or a run is re-run.
+# on the tap push. The bot pushes with GITHUB_TOKEN, so that push starts
+# no run. Republish requires a chore: release vX.Y.Z commit at main's tip,
+# either pushed by hand (./build_it release) or selected by dispatching
+# this workflow on main after publication failed. An older run cannot
+# republish a release commit that superseded its own HEAD.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -62,9 +63,9 @@ jobs:
       with:
         fetch-depth: 0
         fetch-tags: true            # fetch ALL tags, including orphans whose commits aren't on main
-        # The write token is NOT left in .git/config for every later step
-        # (git-cliff, odin, ./build_it): only "Commit and tag" gets it, via
-        # env, for its push. Fetches are anonymous (public repo).
+        # Keep the write token out of .git/config. Only Determine action
+        # (gh release view, excluding git-cliff) and Push the release commit
+        # and tag receive it in their environment.
         persist-credentials: false
 
     # Pinned prebuilt release, checksum-verified (was: an unpinned
@@ -113,6 +114,16 @@ jobs:
         # compute a version from a stale HEAD. The run for the current tip
         # releases everything since the last tag.
         if [ "$HEAD_OID" != "$MAIN_OID" ]; then
+          # A release whose commit and tag were pushed but which was never
+          # published needs a person: the bot's push starts no run, so no
+          # run exists for the release commit.
+          TIP_MSG=$(git log -1 --format=%s origin/main)
+          TIP_VERSION=$(echo "$TIP_MSG" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' || true)
+          if [ -n "$TIP_VERSION" ] && [ "$TIP_MSG" = "chore: release $TIP_VERSION" ] \
+            && ! gh release view "$TIP_VERSION" >/dev/null 2>&1; then
+            echo "::error::main's tip is the release commit of $TIP_VERSION, and 'gh release view $TIP_VERSION' finds no GitHub release for it. Start this workflow by hand on main (Actions, Bump Version & Release, Run workflow): it publishes $TIP_VERSION as it is. Running this run again cannot do it: its commit is no longer the tip."
+            exit 1
+          fi
           echo "::notice::$HEAD_OID is no longer the tip of main ($MAIN_OID) — skipping; the run for the tip will release."
           emit "" skip
           exit 0
@@ -140,9 +151,9 @@ jobs:
           fi
         else
           if [ -n "$BUMP_TYPE" ] && [ "$BUMP_TYPE" != "auto" ]; then
-            VERSION=$(git cliff --bumped-version --bump "$BUMP_TYPE")
+            VERSION=$(env -u GH_TOKEN git cliff --bumped-version --bump "$BUMP_TYPE")
           else
-            VERSION=$(git cliff --bumped-version)
+            VERSION=$(env -u GH_TOKEN git cliff --bumped-version)
           fi
           CURRENT=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
           if [ "$VERSION" = "$CURRENT" ]; then
@@ -231,36 +242,34 @@ jobs:
         ./build_it docs
         ./build_it docs --check
 
-    - name: Commit and tag
+    # The release commit and tag are made here and pushed by the last step of
+    # this job. A failure in between (release notes, their upload) leaves
+    # the repository as it was, and the run can be run again.
+    - name: Commit and tag locally
+      id: local
       if: steps.version.outputs.SKIP == 'false'
       env:
         VERSION: ${{ steps.version.outputs.VERSION }}
         MODE: ${{ steps.version.outputs.MODE }}
-        # The only step with the write token (checkout persists none).
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        REPO: ${{ github.repository }}
       run: |
         set -euo pipefail
         git config user.name  "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
-        # Built here, never echoed; Actions masks the token in logs anyway.
-        PUSH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git"
 
         if [ "$MODE" = "republish" ]; then
           # Determine action verified the tag is either absent or already at HEAD.
           if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
             echo "Tag $VERSION already at HEAD."
+            echo "PUSH=none" >> "$GITHUB_OUTPUT"
           else
             git tag "$VERSION"
-            git push "$PUSH_URL" "refs/tags/$VERSION"
+            echo "PUSH=tag" >> "$GITHUB_OUTPUT"
           fi
         else
-          # bump: ship commit + tag atomically. If main moved meanwhile the push
-          # is rejected and NEITHER ref updates; the run for the new tip retries.
           git add src/main.odin CHANGELOG.md README.md docs/index.html docs/UPGRADING.md docs/docs docs/sitemap.xml
           git commit -m "chore: release $VERSION"
           git tag "$VERSION"
-          git push --atomic "$PUSH_URL" main:refs/heads/main "refs/tags/$VERSION:refs/tags/$VERSION"
+          echo "PUSH=commit-and-tag" >> "$GITHUB_OUTPUT"
         fi
 
     # HEAD is the release tag now. Upgrade notes from its docs/UPGRADING.md
@@ -283,6 +292,32 @@ jobs:
       with:
         name: release-notes
         path: ${{ runner.temp }}/release-notes/release_notes.md
+        # A run that is run again after a failed push uploads them again.
+        if-no-files-found: error
+        overwrite: true
+
+    # Last: once this succeeds, the release is public and the jobs below
+    # build and publish it.
+    - name: Push the release commit and tag
+      if: steps.version.outputs.SKIP == 'false' && steps.local.outputs.PUSH != 'none'
+      env:
+        VERSION: ${{ steps.version.outputs.VERSION }}
+        PUSH: ${{ steps.local.outputs.PUSH }}
+        # The token that can write. This step has it for the push;
+        # "Determine action" has it for `gh release view`.
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        # Built here, never echoed; Actions masks the token in logs anyway.
+        PUSH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git"
+        if [ "$PUSH" = "tag" ]; then
+          git push "$PUSH_URL" "refs/tags/$VERSION"
+        else
+          # Commit + tag atomically. If main moved meanwhile the push is
+          # rejected and NEITHER ref updates; the run for the new tip retries.
+          git push --atomic "$PUSH_URL" main:refs/heads/main "refs/tags/$VERSION:refs/tags/$VERSION"
+        fi
 
   # Merges the release commit back into develop, so develop's VERSION and
   # docs/UPGRADING.md heading match the release. Skipped, the next merge into
