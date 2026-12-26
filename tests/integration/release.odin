@@ -263,3 +263,38 @@ release_major_needs_upgrade_notes :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+release_apt_key_check :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cli.binary = ".github/scripts/apt-key-check.sh"
+	path := fmt.tprintf("%s/listing", cli.home)
+	pinned :: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	other :: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+	pub :: "pub:-:4096:1:15CF4D18AF4F7421:1366059167:::-:::scSC::::::23::0:\n"
+	uid :: "uid:-::::1366059167::HASH::name <mail@example.invalid>::::::::::0:\n"
+	first :: pub + "fpr:::::::::" + pinned + ":\n" + uid
+	second :: pub + "fpr:::::::::" + other + ":\n" + uid
+	sub ::
+		"sub:-:4096:1:0FC3042E345AD05D:1366059167::::::e::::::23:\n" +
+		"fpr:::::::::BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB:\n"
+	write_fixture(t, path, first + sub)
+	checked_cli(t, cli, pinned, path)
+
+	for listing in ([]string{first + second, second + first, second, "", first + pub}) {
+		write_fixture(t, path, listing)
+		out, code := run_cli(t, cli, pinned, path)
+		testing.expect_value(t, code, 1)
+		if listing == first + second || listing == second + first {
+			testing.expect(t, strings.contains(out, "2 key(s)"))
+			testing.expect(t, strings.contains(out, pinned) && strings.contains(out, other))
+		} else if listing == "" {
+			testing.expect(t, strings.contains(out, "0 key(s)") && strings.contains(out, "none"))
+		}
+	}
+
+	_, usage := run_cli(t, cli, pinned)
+	testing.expect_value(t, usage, 64)
+}
