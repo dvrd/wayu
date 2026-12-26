@@ -404,9 +404,10 @@ secrets_store_format :: proc(s: ^Secrets_Store, allocator := context.allocator) 
 // or malformed one is an error (never treated as empty).
 secrets_store_load :: proc(recover := true) -> (store: Secrets_Store, exists: bool, err: string) {
 	path := secrets_store_path()
-	if recover && !wayu.dry_run && os.exists(secrets_rekey_pending_path()) {
-		secrets_rekey_recover()
+	if recover && !secrets_rekey_ready() {
+		return {}, true, SECRETS_REKEY_PENDING_ERROR
 	}
+
 	if !os.exists(path) {
 		return {}, false, ""
 	}
@@ -543,6 +544,20 @@ secrets_publish_pending :: proc(pending: string) -> os.Error {
 	write_file_atomic(path, data) or_return
 	restrict_file_mode(path)
 	return os.remove(pending)
+}
+
+SECRETS_REKEY_PENDING_ERROR :: "Cannot finish an interrupted rekey. Check the key backend and secrets.json.rekey before retrying"
+
+// Never prepare a rollback snapshot or a new write against the old
+// ciphertext while the backend may already hold the replacement key.
+secrets_rekey_ready :: proc() -> bool {
+	pending := secrets_rekey_pending_path()
+	if wayu.dry_run || !os.exists(pending) {
+		return true
+	}
+
+	secrets_rekey_recover()
+	return !os.exists(pending)
 }
 
 // An interrupted rekey left secrets.json.rekey: if its values decrypt with
@@ -1983,6 +1998,10 @@ Secrets_Store_Snapshot :: struct {
 }
 
 secrets_store_snapshot :: proc() -> (snap: Secrets_Store_Snapshot) {
+	if !secrets_rekey_ready() {
+		exit_with_secret_error(SECRETS_REKEY_PENDING_ERROR)
+	}
+
 	path := secrets_store_path()
 	if !os.exists(path) {
 		return {ok = true}

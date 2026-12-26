@@ -1488,6 +1488,55 @@ secrets_key_from_own_stanza :: proc(
 	return k, name, true, ""
 }
 
+// A cache fill or a read can notice a rotation without holding the
+// config lock. Serialize only the pin update, then compare the original
+// key and history so a slow reader cannot undo another writer's rotation.
+secrets_pin_if_current :: proc(
+	backend: Secrets_Backend,
+	prior_key: [SECRETS_KEY_SIZE]byte,
+	prior: Secrets_Local,
+	next_key: [SECRETS_KEY_SIZE]byte,
+	next: Secrets_Local,
+) -> (
+	bool,
+	string,
+) {
+	if !config_lock_acquire() {
+		return false, "I/O error: could not lock the configuration to update the local key"
+	}
+	defer config_lock_release()
+
+	if os.exists(secrets_rekey_pending_path()) {
+		return false, SECRETS_REKEY_PENDING_ERROR
+	}
+
+	key, local, status, msg := secrets_key_load_local(backend, migrate = false)
+	defer crypto.zero_explicit(&key, size_of(key))
+
+	if status != .OK {
+		return false, msg
+	}
+
+	expected := prior_key
+	defer crypto.zero_explicit(&expected, size_of(expected))
+
+	target := next_key
+	defer crypto.zero_explicit(&target, size_of(target))
+
+	current := secrets_local_encode(local)
+	if crypto.compare_constant_time(key[:], target[:]) == 1 &&
+	   current == secrets_local_encode(next) {
+		return true, ""
+	}
+
+	if crypto.compare_constant_time(key[:], expected[:]) != 1 ||
+	   current != secrets_local_encode(prior) {
+		return false, "the local key or recipient history changed. Check the current pin and retry"
+	}
+
+	return secrets_key_pin(backend, next_key, next, true)
+}
+
 // The data key of a version 2 store. The cached key while its id matches
 // key_id (no X25519); else this machine's stanza, adopted (and cached) only
 // when a rotation chain from the cached key proves it and lists no
@@ -1512,7 +1561,13 @@ secrets_key_multi :: proc(
 		if !wayu.dry_run &&
 		   (!local.multi || local_set_differs(local.recipients, s)) &&
 		   len(secrets_recipients_check(s, cached)) == 0 {
-			_, _ = secrets_key_pin(backend, cached, secrets_local_next(local, s, nil), true)
+			_, _ = secrets_pin_if_current(
+				backend,
+				cached,
+				local,
+				cached,
+				secrets_local_next(local, s, nil),
+			)
 		}
 		return cached, true, ""
 	}
@@ -1572,14 +1627,22 @@ secrets_key_multi :: proc(
 		)
 	}
 
-	diff := secrets_local_diff(local, s)
-	if !wayu.dry_run {
-		if saved, sv := secrets_key_pin(backend, k, secrets_local_next(local, s, path), true);
-		   !saved {
-			crypto.zero_explicit(&k, size_of(k))
-			return key, false, sv
-		}
+	if wayu.dry_run {
+		return k, true, ""
 	}
+
+	diff := secrets_local_diff(local, s)
+	if saved, sv := secrets_pin_if_current(
+		backend,
+		cached,
+		local,
+		k,
+		secrets_local_next(local, s, path),
+	); !saved {
+		crypto.zero_explicit(&k, size_of(k))
+		return key, false, sv
+	}
+
 	fmt.eprintfln(
 		"wayu: adopted data key %s (rotation from %s verified); recipients: %s",
 		s.key_id,
@@ -2953,6 +3016,20 @@ check_secrets_files :: proc(
 // returned as is. err (temp-allocated) refuses the restore. The result is
 // heap-allocated when `rewrapped`.
 secrets_restore_merge :: proc(copy: []byte) -> (text: []byte, rewrapped: bool, err: string) {
+	// The backup companion was selected before entering this function.
+	// Finishing a rotation invalidates all companions under the old key,
+	// including the bytes our caller has already read.
+	before, _ := secrets_store_stamp()
+	if !secrets_rekey_ready() {
+		return nil, false, SECRETS_REKEY_PENDING_ERROR
+	}
+
+	if now, _ := secrets_store_stamp(); before != now {
+		return nil,
+			false,
+			"Finished an interrupted rekey. The selected secrets backup is stale. Check wayu backup list before retrying"
+	}
+
 	data, rerr := read_entire_file_capped(secrets_store_path(), context.allocator)
 	if rerr != nil {
 		return copy, false, ""

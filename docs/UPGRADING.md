@@ -98,6 +98,8 @@ releases, so they are listed here too.
   Wayu accepts up to 64 recipients per store and checks all stanzas before
   adopting a key. Use `secrets recipient rm --yes -- -desk` for a name
   starting with a dash. List commands no longer finish interrupted rekeys.
+  If completing a rekey invalidates the selected secrets backup, restore
+  stops before changing entries. Check `wayu backup list` and select again.
 
 - **Encrypted constants.** Hidden terminal input now rejects multiline
   pastes. Pipe multiline values instead. New secret values and recovery

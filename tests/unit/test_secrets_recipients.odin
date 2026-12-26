@@ -840,3 +840,32 @@ test_recipient_state_limits :: proc(t: ^testing.T) {
 
 	testing.expect(t, strings.contains(why, "too many recipients"), why)
 }
+
+@(test)
+test_recipient_pin_does_not_overwrite_newer_key :: proc(t: ^testing.T) {
+	sb := pin_enter("recipient_pin_change")
+	defer pin_leave(&sb)
+
+	old_key, new_key := fill_key(1), fill_key(2)
+	s := make_v2_store(old_key, fill_key(47))
+	defer wayu.secrets_store_destroy(&s)
+
+	prior := wayu.secrets_local_next({}, &s, nil)
+	saved, _ := wayu.secrets_key_pin(.FILE, old_key, prior, false)
+	testing.expect(t, saved)
+
+	// Another writer completed the rotation while this reader was busy.
+	rotated, _ := wayu.secrets_store_rewrap_rotate(&s, old_key, new_key)
+	testing.expect(t, rotated)
+	next := wayu.secrets_local_next(prior, &s, {wayu.secrets_key_id(old_key)})
+	for _ in 0 ..< 2 {
+		ok, err := wayu.secrets_pin_if_current(.FILE, old_key, prior, new_key, next)
+		testing.expect(t, ok, err)
+	}
+
+	ok, err := wayu.secrets_pin_if_current(.FILE, old_key, prior, old_key, prior)
+	testing.expect(t, !ok && strings.contains(err, "changed"), err)
+	got, local, st, _ := wayu.secrets_key_load_local(.FILE)
+	testing.expect(t, st == .OK && got == new_key)
+	testing.expect_value(t, wayu.secrets_local_encode(local), wayu.secrets_local_encode(next))
+}
