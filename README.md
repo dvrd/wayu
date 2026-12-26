@@ -388,9 +388,10 @@ pipe: a value given as an argument also works, but is visible to other
 local users in `ps` and saved in your shell history (wayu warns). Nothing
 in the config or generated files holds the value in plaintext. The master key lives in the macOS keychain (Secret Service on
 Linux, or a `0600` key file: `[secrets] backend = "file"`). Shells load
-secrets from a per-session cache in `$XDG_RUNTIME_DIR` / `$TMPDIR`
-(decrypted once, then sourced without forking); that cache is plaintext on
-disk (`0600`) until `wayu secrets lock` or the next store change deletes it.
+secrets from a private cache under an absolute `$XDG_RUNTIME_DIR` or
+`$TMPDIR`, with `<data>/run` as the fallback. This plaintext file
+(`0600`) can survive logout. Run `wayu secrets lock` to delete it.
+Changing the store also clears it.
 
 ```bash
 wayu const add OPENAI_API_KEY --secret      # prompts, input hidden

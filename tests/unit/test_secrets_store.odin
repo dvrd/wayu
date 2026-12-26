@@ -798,3 +798,29 @@ test_secrets_writer_checks_total_size :: proc(t: ^testing.T) {
 	testing.expect(t, !ok && strings.contains(problem, "16 MiB"))
 	testing.expect(t, !os.exists(path))
 }
+
+@(test)
+test_secrets_cache_rechecks_selected_dir :: proc(t: ^testing.T) {
+	sb := store_sandbox_enter("secrets_cache_dir_race")
+	defer store_sandbox_leave(&sb)
+
+	defer wayu.secrets_cache_race_hook = nil
+
+	write_run_only_store(1)
+	dir := wayu.secrets_cache_dir()
+	made, err := wayu.secrets_cache_dir_ensure(dir)
+	testing.expect(t, made, err)
+	wayu.secrets_cache_race_hook = proc() {
+		os.chmod(wayu.secrets_cache_dir(), {.Read_User, .Write_User, .Execute_User, .Read_Group})
+	}
+
+	path, ok, why := wayu.secrets_cache_write(.ZSH)
+	testing.expect(t, !ok && strings.contains(why, "0700"), why)
+	testing.expect(t, !os.exists(path), "no writes to a directory that stopped being private")
+	testing.expect(t, !os.exists(wayu.secrets_cache_path(.ZSH)), "no unverified fallback")
+
+	os.set_env("XDG_RUNTIME_DIR", "relative")
+	testing.expect_value(t, wayu.secrets_runtime_base(), sb.runtime)
+	os.set_env("TMPDIR", "relative")
+	testing.expect_value(t, wayu.secrets_runtime_base(), wayu.secrets_private_run_dir())
+}
