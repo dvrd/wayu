@@ -1410,23 +1410,23 @@ is written to <code class="nw">secrets.json.rekey</code> first, then the key is 
 file is renamed over <code class="nw">secrets.json</code>; if wayu is interrupted in between, the
 next command that reads the store finishes or undoes the rekey, whichever
 matches the stored key.</p>
-<p>At shell start <code class="nw">core.&lt;ext&gt;</code> sources the session cache
-<code>${XDG_RUNTIME_DIR:-${TMPDIR:-&lt;data&gt;/run}}/wayu-&lt;uid&gt;/secrets-&lt;id&gt;.&lt;ext&gt;</code>
-(single-quoted <code class="nw">export</code> / <code class="nw">set -gx</code> lines, <code class="nw">0600</code> in a <code class="nw">0700</code> dir you own)
-when it is newer than <code class="nw">secrets.json</code>, without forking in zsh (bash and fish
-run one <code class="nw">ls -ldn</code> to read the dir&#39;s mode). The dir must be yours, not a
-symlink and without group/other permission bits (else
-<code class="nw">&lt;data&gt;/run/wayu-&lt;uid&gt;</code> is used), and the file must
-be yours and not a symlink; with neither <code class="nw">XDG_RUNTIME_DIR</code> nor <code class="nw">TMPDIR</code> set
-the cache lives under <code class="nw">&lt;data&gt;/run</code> (<code class="nw">0700</code>), never in a shared <code class="nw">/tmp</code>. Otherwise it runs
-<code class="nw">wayu secrets cache</code> once to (re)write it. If the key is unavailable or a
-value does not decrypt, one <code class="nw">wayu: secrets not loaded: …</code> line goes to stderr
-and startup continues without the secrets. The cache holds the values in
-plaintext on disk until it is deleted: every change to <code class="nw">secrets.json</code>
-deletes it, and <code class="nw">wayu secrets lock</code> deletes it by hand. Both remove the
-caches of this data dir from every cache dir wayu wrote one to (each is
-recorded in <code class="nw">&lt;data&gt;/run/cache-dirs</code>), whatever <code class="nw">TMPDIR</code> / <code class="nw">XDG_RUNTIME_DIR</code>
-the deleting command runs with. Secret values are literal: no <code class="nw">$VAR</code> or <code class="nw">~</code>
+<p>At shell start <code class="nw">core.&lt;ext&gt;</code> loads the cache
+<code>wayu-&lt;uid&gt;/secrets-&lt;id&gt;.&lt;ext&gt;</code> when it is newer than <code class="nw">secrets.json</code>.
+Wayu uses the first absolute path from <code class="nw">XDG_RUNTIME_DIR</code> and <code class="nw">TMPDIR</code>,
+then <code class="nw">&lt;data&gt;/run</code> as a fallback. A symlink, a different owner or any
+group or other access on the cache directory also triggers the fallback.
+Zsh checks the permissions internally. Bash and fish use <code class="nw">ls -ldn</code>.</p>
+<p>On a miss the shell runs <code class="nw">wayu secrets cache</code> once. The helper writes
+single-quoted <code class="nw">export</code> or <code class="nw">set -gx</code> lines to a private temporary file
+(<code class="nw">0600</code>) and publishes it in the same verified directory (<code class="nw">0700</code>).
+The shell checks the directory again and only sources a fresh regular
+file you own. It skips symlinks. If the helper cannot load the key or
+decrypt a value, the shell starts without secrets and prints a warning.</p>
+<p>The cache holds plaintext on disk and can outlive a login session.
+Every store change and <code class="nw">wayu secrets lock</code> remove caches, including
+interrupted writes, from directories recorded in <code class="nw">&lt;data&gt;/run/cache-dirs</code>.
+This includes directories used with a different <code class="nw">TMPDIR</code> or
+<code class="nw">XDG_RUNTIME_DIR</code>. Secret values are literal: no <code class="nw">$VAR</code> or <code class="nw">~</code>
 expansion.</p>
 <p>Decrypted values are never written to <code class="nw">core.&lt;ext&gt;</code>, <code class="nw">path_sync.&lt;ext&gt;</code>,
 <code class="nw">turbo.&lt;ext&gt;</code>, backups or logs; only to the session cache and to the output

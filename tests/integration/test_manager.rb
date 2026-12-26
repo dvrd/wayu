@@ -24,6 +24,7 @@ class ManagerTest
     preview
     shell_selection
     editors
+    reject_invalid_edit
     scripts
     bash_install
     print_summary('MANAGER')
@@ -90,6 +91,20 @@ class ManagerTest
     end
   end
 
+  def reject_invalid_edit
+    config = "#{@config_dir}/wayu.toml"
+    original = File.binread(config)
+    core = "#{@data_dir}/core.bash"
+    before = File.binread(core)
+    editor = "#{@scratch}/invalid"
+    File.write(editor, "#!/bin/sh\nprintf '[settings]\\nhighlight = 42\\n' > \"$1\"\n")
+    File.chmod(0o700, editor)
+    cli('config', 'edit', code: 65, env: { 'EDITOR' => editor })
+    raise 'invalid edit replaced the last working shell' unless File.binread(core) == before
+  ensure
+    File.binwrite(config, original) if original
+  end
+
   def scripts
     # Simulate a concurrent edit to the original while a compiler is running.
     original = "#{@scratch}/moving.sh"
@@ -129,6 +144,8 @@ class ManagerTest
     ['.bashrc', '.bash_login'].each do |name|
       raise "missing loader #{name}" unless File.read("#{@tmp_home}/#{name}").include?('init.bash')
     end
+    output = cli('init', '--shell', 'bash')
+    raise "repeat init offered duplicate lines: #{output}" unless output.scan('already loaded').size == 2
     File.write("#{@config_dir}/extra.bash", "echo loaded\n")
     ['.bash_login', '.bashrc'].each do |rc|
       out, err, status = TestCommand.capture3(@env, '/bin/bash', '--noprofile', '--norc', '-c', '. "$HOME/$1"', 'sh', rc, unsetenv_others: true)

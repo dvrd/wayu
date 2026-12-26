@@ -695,10 +695,10 @@ class SecretsStoreIntegrationTest
     shells.each do |name, argv|
       w('secrets lock')
       FileUtils.cp(@wayu_bin, "#{original}/wayu")
-      _, _, built = Open3.capture3(env, "#{original}/wayu", '--shell', name, 'init', unsetenv_others: true)
+      _, _, built = TestCommand.capture3(env, "#{original}/wayu", '--shell', name, 'init', unsetenv_others: true)
       File.delete("#{original}/wayu")
       command = "source #{@data_dir}/init.#{name}; printf '%s' \"$FAKE_TOKEN\""
-      out, err, st = Open3.capture3(moved_env, *argv, command, chdir: @tmp_home, unsetenv_others: true)
+      out, err, st = TestCommand.capture3(moved_env, *argv, command, chdir: @tmp_home, unsetenv_others: true)
       files = Dir.glob("#{@data_dir}/run/wayu-#{Process.uid}/secrets-*.#{name}")
       ok = built.success? && st.success? && out == TOKEN && files.size == 1 &&
            Dir.glob("#{@tmp_home}/relative/wayu-*/secrets-*").empty?

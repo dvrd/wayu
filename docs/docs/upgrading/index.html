@@ -223,6 +223,12 @@ longer interrupt bash startup. A <code class="nw">${NAME/pattern/text}</code> wi
 quote in <code class="nw">text</code> stays literal. Zsh now defines aliases like <code class="nw">+x</code>, and
 <code class="nw">wayu export --eval</code> keeps the entries after one it skips.</p>
 </li>
+<li><p><strong>Decrypted session cache.</strong> Relative <code class="nw">XDG_RUNTIME_DIR</code> and <code class="nw">TMPDIR</code>
+values are ignored. The private fallback is <code class="nw">&lt;data&gt;/run</code>. Run
+<code class="nw">wayu secrets lock</code> to clear the plaintext cache and any abandoned
+temporary copies. If the recorded helper moved, generated loaders
+now look for <code class="nw">wayu</code> in <code class="nw">PATH</code>.</p>
+</li>
 <li><p><strong>Recovery confirmation.</strong> Before relying on recovery, save the fingerprint
 from <code class="nw">wayu secrets recipient list</code> on a trusted machine. Update that record
 after each rotation. To install a new or different key, run

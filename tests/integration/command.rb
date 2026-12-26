@@ -21,7 +21,9 @@ module TestCommand
     seconds = Integer(ENV.fetch('WAYU_TEST_COMMAND_TIMEOUT', '120'), 10)
     raise ArgumentError, 'WAYU_TEST_COMMAND_TIMEOUT must be 1..86400 seconds' unless (1..86_400).cover?(seconds)
 
-    io = Open3.public_send(method, *args, **options.merge(pgroup: true))
+    # The prompt fixture calls setsid itself. It cannot already be the
+    # process-group leader when it does so.
+    io = Open3.public_send(method, *args, **{ pgroup: true }.merge(options))
     child = io.pop
     io.each(&:binmode) if binmode
     input = io.first
@@ -52,7 +54,13 @@ module TestCommand
         begin
           Process.kill('KILL', -child.pid)
         rescue Errno::ESRCH
-          # The command has already exited.
+          # A child that creates its own session might not have reached
+          # setsid yet. A positive PID always targets only this child.
+          begin
+            Process.kill('KILL', child.pid) if child.alive?
+          rescue Errno::ESRCH
+            nil
+          end
         end
       end
       [writer, *readers].compact.each { |t| t.kill if t.alive? }

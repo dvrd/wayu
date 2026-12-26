@@ -45,9 +45,7 @@ handle_config_extra_command :: proc(action: Action, args: []string) {
 			wayu_exit(EXIT_NOINPUT)
 		}
 
-		if valid, problem := toml_check(string(data)); !valid {
-			print_error_simple("%s:%d: %s", toml_file, problem.line, term_safe(problem.msg))
-			delete(problem.msg)
+		if !validate_toml_content(toml_file, string(data)) {
 			wayu_exit(EXIT_DATAERR)
 		}
 

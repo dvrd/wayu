@@ -331,7 +331,7 @@ class StartupTest
     print "Test: real prompt shows the last exit status... "
     _, _, env = setup_home('prompt_real', prompt: PROMPT_TOML.sub("vi_mode = true\n", ''))
     _, err, = TestCommand.capture3(env, RbConfig.ruby, '-e', 'Process.setsid; exec(*ARGV)', 'zsh', '-i',
-                             stdin_data: "false\ntrue\nexit\n")
+                             pgroup: false, stdin_data: "false\ntrue\nexit\n")
     prompts = err.scan(/(OK>|ERR>)/).flatten
     check('real prompt', prompts.first(3) == %w[OK> ERR> OK>] && !err.include?('_wayu_prompt'),
           "prompts=#{prompts.inspect} err=#{err.inspect[0, 400]}")

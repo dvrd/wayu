@@ -1286,13 +1286,16 @@ exporting it. Typical use, an alias that gives one tool its token:</p>
 <div class="code"><pre><code class="language-bash">wayu const add GH_TOKEN --run-only            # value from stdin
 wayu alias add gh &#39;wayu secrets run GH_TOKEN -- gh&#39;
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy bash code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Shells never read plaintext from the data dir: <code class="nw">core.&lt;ext&gt;</code> sources a
-per-login-session cache, <code>${XDG_RUNTIME_DIR:-${TMPDIR:-&lt;data&gt;/run}}/wayu-&lt;uid&gt;/secrets-&lt;id&gt;.&lt;ext&gt;</code>
-(<code class="nw">0600</code> in a <code class="nw">0700</code> dir owned by you; <code class="nw">&lt;data&gt;/run/wayu-&lt;uid&gt;</code> when that dir
-is a symlink, not yours, or open to group/other; a symlinked cache file is
-never sourced), when it is newer than
-<code class="nw">secrets.json</code>; otherwise it runs <code class="nw">wayu secrets cache</code> once (a hidden helper
-that decrypts into that file). When the key is unavailable or a value does
+<p>Shells load plaintext from a cache named <code>wayu-&lt;uid&gt;/secrets-&lt;id&gt;.&lt;ext&gt;</code>.
+Wayu uses the first absolute path in <code class="nw">XDG_RUNTIME_DIR</code> or <code class="nw">TMPDIR</code>,
+falling back to <code class="nw">&lt;data&gt;/run</code> if neither is absolute or the cache directory
+is unsafe. The file is created with mode <code class="nw">0600</code> in a private <code class="nw">0700</code>
+directory. Logout may leave it on disk. <code class="nw">wayu secrets lock</code> removes caches
+and abandoned temporary copies for this data directory.</p>
+<p><code class="nw">core.&lt;ext&gt;</code> sources a current cache. On a miss it runs the hidden
+<code class="nw">wayu secrets cache</code> helper once and checks the directory and file again
+before sourcing. If the recorded binary has moved, the shell looks for
+<code class="nw">wayu</code> in <code class="nw">PATH</code>. When the key is unavailable or a value does
 not decrypt, the shell prints one <code class="nw">wayu: secrets not loaded: …</code> line on
 stderr and starts without the secrets. The first <code class="nw">add --secret</code> creates the
 key; wayu never creates a new key while <code class="nw">secrets.json</code> holds values (exit

@@ -244,7 +244,15 @@ handle_validate :: proc() -> bool {
 		return false
 	}
 	defer delete(content)
-	if valid, perr := toml_check(string(content)); !valid {
+
+	if !validate_toml_content(config_path, string(content)) do return false
+	print_success("TOML config is valid")
+	return true
+}
+
+// Use the same strict checks for an editor save and for toml validate.
+validate_toml_content :: proc(config_path, content: string) -> bool {
+	if valid, perr := toml_check(content); !valid {
 		defer delete(perr.msg)
 		fmt.eprintfln(
 			"Error: Failed to parse %s: line %d: %s",
@@ -254,7 +262,7 @@ handle_validate :: proc() -> bool {
 		)
 		return false
 	}
-	issues := toml_content_schema_issues(string(content))
+	issues := toml_content_schema_issues(content)
 	for is in issues {
 		if is.is_error {
 			fmt.eprintfln("Validation failed: line %d: %s", is.line, term_safe(is.msg))
@@ -262,7 +270,7 @@ handle_validate :: proc() -> bool {
 		}
 	}
 
-	config, _ := toml_parse(string(content))
+	config, _ := toml_parse(content)
 	defer cleanup_toml_config(&config)
 
 	result := toml_validate(config)
@@ -276,7 +284,7 @@ handle_validate :: proc() -> bool {
 	for is in issues {
 		print_warning("line %d: %s", is.line, term_safe(is.msg))
 	}
-	print_success("TOML config is valid")
+
 	return true
 }
 
