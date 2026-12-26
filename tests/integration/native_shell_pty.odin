@@ -1328,3 +1328,45 @@ native_complete_literal_and_local :: proc(t: ^testing.T) {
 	send(t, fd, "echo $dir/\t\r")
 	expect_text(t, fd, fmt.tprintf("\x1b[?2004l%s/one/~/\r\n", cli.home))
 }
+
+@(test)
+native_key_sequences_and_picker_paste :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	for keys in ([][2]string {
+			{"\x1bOH", "\x1bOF"},
+			{"\x1b[1~", "\x1b[4~"},
+			{"\x1b[7~", "\x1b[8~"},
+		}) {
+		send(
+			t,
+			fd,
+			fmt.tprintf(
+				"abc界d%s echo %s\x1bOD\x1bOD\x1b[3~\x1bOC!\x1bOP\x1b[20~\r",
+				keys[0],
+				keys[1],
+			),
+		)
+		expect_text(t, fd, "\x1b[?2004labcd!\r\n")
+		expect_text(t, fd, "wayu> ")
+	}
+	send(t, fd, "\x1bOA\x1bOBecho picked-text\r")
+	expect_text(t, fd, "\x1b[?2004lpicked-text\r\n")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "\x12\x1b[20~\x1b[1;2A\x1bOP\x1b[200~picked")
+	// An unterminated paste must complete before the picker redraws
+	// its query. Wait for that redraw before accepting the result.
+	expect_text(t, fd, "> picked\x1b[?25h")
+	send(t, fd, "\t-ok\r")
+	expect_text(t, fd, "\x1b[?2004lpicked-text-ok\r\n")
+}

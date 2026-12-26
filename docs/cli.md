@@ -952,8 +952,10 @@ including unexported ones, and quotes literal tildes. It skips command
 substitutions. When Fish is installed, Tab also
 loads command-specific argument and flag completions from Fish and from
 `<data>/completions/<command>.fish`. Simple aliases use the underlying
-command’s completions. Up/Down recall
-previous lines, and Ctrl+_ undoes an edit. Ctrl+R opens a history picker
+command’s completions. Up/Down recall previous lines. Home and End move to
+the start and end of the line, Delete removes the next character and Ctrl+_
+undoes an edit. The editor and history picker keep the first MiB of a
+bracketed paste and stop after 500 ms without input. Ctrl+R opens a history picker
 below the prompt, starting from the current line as the query. It lists each
 distinct command once, newest next to the query line: Wayu's history, then the
 launching shell's saved history, then Atuin's newest 10,000 records when Atuin

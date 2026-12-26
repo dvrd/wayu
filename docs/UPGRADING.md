@@ -140,6 +140,8 @@ releases, so they are listed here too.
   and `SIGHUP` before it exits with status 130, 143 or 129 respectively.
 - **Native Tab completion resolves session variables** and quotes filenames
   with a tilde so a directory named `~` keeps its literal name.
+- **The native editor recognizes SS3 arrow keys, Home, End and Delete.**
+  Ctrl+R now uses the editor's paste size and inactivity limits.
 
 ## 16.0.0
 
