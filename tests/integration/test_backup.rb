@@ -158,7 +158,7 @@ class BackupIntegrationTest
     run_wayu("alias add lockt one")
     out, st, waited = run_wayu_with_config_lock_held("backup restore alias --yes", hold: 2)
     if waited.nil?
-      report("Test 11: restore waits for the config lock (skipped: no python3)", true, "")
+      skip_case("Test 11: restore lock check requires python3")
     else
       report("Test 11: restore waits for the config lock", st.success? && waited >= 1.5,
              "waited=#{waited.round(2)}s exit=#{st.exitstatus} #{out[0, 200]}")
@@ -171,7 +171,7 @@ class BackupIntegrationTest
   def test_restore_rolls_back_when_secrets_fail
     label = "Test 12: restore rolls entries.json back when secrets.json cannot be restored"
     if Process.uid == 0
-      puts "#{label}... SKIP (root ignores mode 555)"
+      skip_case("#{label}: root ignores mode 555")
       return
     end
     toml = "#{@config_dir}/wayu.toml"

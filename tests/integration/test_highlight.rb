@@ -52,7 +52,7 @@ class HighlightTest
         test_widget_wrappers
         test_no_errors
       else
-        puts "(zsh < 5.3 or missing: line editor tests skipped)"
+        skip_case("line editor tests require zsh 5.3 or newer")
       end
     ensure
       teardown_test_env
@@ -554,26 +554,34 @@ class HighlightTest
     home, _, env = setup_home('pty_paste', rc_extra: <<~'ZSH')
       zmodload zsh/datetime
       _hl_time() {
-        local t=$EPOCHREALTIME
-        _wayu_hl_key=
-        _wayu_hl_redraw
-        print -r -- "T|full=$(( (EPOCHREALTIME - t) * 1000 ))|len=$#BUFFER" >> $HOME/probe.log
+        local t
+        local -a samples
+        repeat 3; do
+          t=$EPOCHREALTIME
+          _wayu_hl_key=
+          _wayu_hl_redraw
+          samples+=($(( (EPOCHREALTIME - t) * 1000 )))
+        done
+        print -r -- "T|full=${(j:,:)samples}|len=$#BUFFER" >> $HOME/probe.log
       }
       zle -N _hl_time
       bindkey '^X^T' _hl_time
     ZSH
     words = (1..400).map { |i| i.even? ? "w#{i}" : "\"$H#{i}\"" }.join(' ')
     paste = "echo #{words} | grep -v x && ls -l > out.txt"
-    steps = ["\e[200~#{paste}\e[201~", PROBE, ' y', PROBE, "\x01" + ("\e[C" * 300), 'zz', PROBE, "\x14\x14", PROBE, "\x18\x14"]
+    steps = ["\e[200~#{paste}\e[201~", PROBE, ' y', PROBE, "\x01" + ("\e[C" * 300), 'zz', PROBE, "\x14\x14", PROBE, "\x18\x14", [:log, "T|full=", 20]]
     _, log = pty_session(home, env, steps)
     p = log.select { |l| l.start_with?('P|') }
     t = log.find { |l| l.start_with?('T|') }
-    ms = t.to_s[/full=([\d.]+)/, 1].to_f
+    # Wait for the actual widget above. Keep the same time budget, using
+    # the median of three full redraws to tolerate one scheduling pause.
+    times = t.to_s[/full=([^|]+)/, 1].to_s.split(',').map { |v| Float(v) }
+    ms = times.sort[1]
     sp = spans(p[0])
     ok = field(p[0], 'B') == paste && sp.first == "[echo]=#{G}" && sp.include?('["$H1"]=fg=yellow') &&
          sp.include?("[|]=#{SEP}") && sp.include?("[out.txt]=#{UL}") == false && field(p[1], 'B') == paste + ' y' &&
-         field(p[2], 'B').to_s.include?('zz') && p.size == 4 && t && ms < 2000
-    puts "    (full highlight of #{t.to_s[/len=(\d+)/, 1]} chars: #{ms.round(1)} ms)" if ok
+         field(p[2], 'B').to_s.include?('zz') && p.size == 4 && times.size == 3 && ms < 2000
+    puts "    (median full highlight of #{t.to_s[/len=(\d+)/, 1]} chars: #{ms.round(1)} ms)" if ok
     check('paste', ok, "full=#{ms} p=#{p.size} spans=#{sp.first(4)} log=#{log.inspect[0, 300]}")
   end
 

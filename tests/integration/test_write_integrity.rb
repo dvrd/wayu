@@ -142,7 +142,7 @@ class WriteIntegrityIntegrationTest
   def test_path_clean_keeps_what_it_cannot_check
     name = 'Test 2b: path clean keeps and names what it cannot check'
     if Process.uid == 0
-      puts "#{name}... skipped: running as root"
+      skip_case("#{name}: running as root")
       return
     end
     vault = "#{@tmp_home}/vault"
@@ -310,7 +310,7 @@ class WriteIntegrityIntegrationTest
   # Local repos stand in for https://example.test/ via git's insteadOf.
   def test_concurrent_plugin_adds
     unless system('git --version > /dev/null 2>&1')
-      check("Test 10: concurrent plugin adds (skipped: git missing)", true)
+      skip_case("Test 10: concurrent plugin adds require git")
       return
     end
     n = 6
@@ -440,7 +440,7 @@ class WriteIntegrityIntegrationTest
     write_toml("[shell]\ntype = \"zsh\"\n")
     write_entries(aliases: { 'll' => 'ls -la' })
     is_root = Process.uid == 0
-    puts 'mode-000 comparisons skipped: running as root' if is_root
+    skip_case('mode-000 comparisons: running as root') if is_root
     toml_commands = { 'build' => ['build'], 'doctor' => ['doctor', '--json'], 'command' => ['-c', 'echo hi'] }
 
     saved_toml = File.read(@toml_file)

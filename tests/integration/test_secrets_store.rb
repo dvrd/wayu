@@ -255,7 +255,7 @@ class SecretsStoreIntegrationTest
     print 'Test 11: fish startup loads secrets... '
     fish = `command -v fish 2>/dev/null`.strip
     if fish.empty?
-      puts 'skipped (fish not installed)'
+      skip_case('fish not installed')
       return
     end
     w('--shell fish init')
@@ -352,7 +352,7 @@ class SecretsStoreIntegrationTest
   def test_hidden_input_signals
     print 'Test 12b: Ctrl-Z / Ctrl-C at the hidden prompt restore echo (OKAMI-324)... '
     if `command -v python3 2>/dev/null`.strip.empty?
-      puts 'skipped (python3 not installed)'
+      skip_case('python3 not installed')
       return
     end
     require 'pty'
@@ -460,7 +460,7 @@ class SecretsStoreIntegrationTest
     pending = "#{store}.rekey"
     res = run_wayu_with_config_lock_held('const get FAKE_TOKEN', hold: 2)
     if res.nil?
-      puts 'skipped (python3 not installed)'
+      skip_case('python3 not installed')
       return
     end
     out_a, st_a, waited_a = res
@@ -669,7 +669,7 @@ class SecretsStoreIntegrationTest
     print 'Test 22b: wayu 6.0 keychain key moved to the per-data-dir account... '
     bin = keystore_test_bin
     if bin.nil?
-      puts 'skipped (odin not installed)'
+      skip_case('odin not installed')
       return
     end
     kc = "#{@tmp_home}/fake-keychain"

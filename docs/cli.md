@@ -1113,7 +1113,7 @@ BSD `sysexits.h` values (`EXIT_*` in `src/interfaces.odin`):
 | 71 | `EXIT_OSERR` | Could not set up the terminal; out of memory |
 | 73 | `EXIT_CANTCREAT` | Cannot create an output file or directory |
 | 74 | `EXIT_IOERR` | Read/write failure, including a saved change whose required host runtime could not be refreshed, or failed git operation |
-| 77 | `EXIT_NOPERM` | Permission denied |
+| 77 | `EXIT_NOPERM` | Reserved for permission denied. Management commands currently report unreadable input or I/O errors with 66 or 74. |
 | 78 | `EXIT_CONFIG` | Configuration problem: not initialized, invalid `hooks.conf`, `entries.json` or `plugins.json` (`build`), relative `WAYU_CONFIG_DIR` / `WAYU_DATA_DIR`, `doctor` found an error, `export check` found no current turbo file |
 | 126 | `EXIT_EXEC_NOT_RUNNABLE` | Native shell or `secrets run`: the command was found but cannot be executed |
 | 127 | `EXIT_EXEC_NOT_FOUND` | `secrets run`: the command was not found |

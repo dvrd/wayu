@@ -188,7 +188,10 @@ test_alias_name_error_shared_rule :: proc(t: ^testing.T) {
 			"test",
 		}) {
 		testing.expectf(t, wayu.alias_name_error(n) == "", "%s should be valid", n)
-		testing.expectf(t, wayu.is_safe_alias_name(n), "%s must be emittable", n)
+		result := wayu.validate_alias(n, "echo accepted")
+		defer delete(result.error_message)
+
+		testing.expectf(t, result.valid, "%s should be accepted by alias add", n)
 	}
 	for n in ([]string {
 			"",
@@ -209,6 +212,10 @@ test_alias_name_error_shared_rule :: proc(t: ^testing.T) {
 			"_wayu_paths_apply",
 		}) {
 		testing.expectf(t, wayu.alias_name_error(n) != "", "%q should be invalid", n)
+		result := wayu.validate_alias(n, "echo refused")
+		defer delete(result.error_message)
+
+		testing.expectf(t, !result.valid, "%q should be refused by alias add", n)
 	}
 }
 

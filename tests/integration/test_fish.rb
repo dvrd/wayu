@@ -280,6 +280,8 @@ class FishIntegrationTest
       out, = Open3.capture3(env, 'fish', '--no-config', '-c',
                             "source #{@data_dir}/init.fish; sq; pre 'a  b' '$(id)' '*'; alias | string match -e 'alias pre'")
       run_ok = out == "it a\b\npre a  b $(id) *\nalias pre 'echo pre'\n" && !File.exist?(marker)
+    else
+      skip_case("fish runtime checks require fish")
     end
     if alias_ok && env_ok && syntax_ok && run_ok
       puts "✓"; @passed += 1
@@ -297,7 +299,7 @@ class FishIntegrationTest
   def test_all_generated_fish_files_parse
     print "Test 12: every generated .fish file passes fish -n and sources... "
     unless system('command -v fish >/dev/null 2>&1')
-      puts "SKIP (fish not installed)"
+      skip_case("fish not installed")
       return
     end
     files = Dir.glob("#{@config_dir}/**/*.fish") + Dir.glob("#{@data_dir}/**/*.fish")
@@ -321,7 +323,7 @@ class FishIntegrationTest
     print "Test 13: fish [tools], functions/, PATH order + live sync, re-source... "
     fish = ENV['PATH'].split(':').map { |d| "#{d}/fish" }.find { |f| File.executable?(f) }
     unless fish
-      puts "SKIP (fish not installed)"
+      skip_case("fish not installed")
       return
     end
     home = Dir.mktmpdir('wayu_fish_parity')
@@ -404,7 +406,7 @@ class FishIntegrationTest
     print "Test 14: fish native prompt (fish_prompt / fish_right_prompt)... "
     fish = fish_bin
     unless fish
-      puts "SKIP (fish not installed)"; return
+      skip_case("fish not installed"); return
     end
     toml = <<~TOML
 
@@ -466,7 +468,7 @@ class FishIntegrationTest
     print "Test: fish prompt caches {localip} (5 prompts, 1 lookup; cd refreshes)... "
     fish = fish_bin
     unless fish
-      puts "SKIP (fish not installed)"; return
+      skip_case("fish not installed"); return
     end
     toml = "\n[prompt]\nenabled = true\nformat = \"{localip} {character} \"\n[prompt.interactive]\nasync_rprompt = false\n"
     home, env, berr = fish_home('wayu_fish_localip', toml)
@@ -508,7 +510,7 @@ class FishIntegrationTest
     print "Test 15: fish export --turbo / --check / --eval... "
     fish = fish_bin
     unless fish
-      puts "SKIP (fish not installed)"; return
+      skip_case("fish not installed"); return
     end
     home, env, berr = fish_home('wayu_fish_turbo', '')
     begin

@@ -317,10 +317,10 @@ test_memory_lifecycle :: proc(t: ^testing.T) {
 	// Test creating and destroying multiple screens
 	for i in 0 ..< 10 {
 		screen := wayu.screen_create(80, 24)
+		testing.expect_value(t, screen.buffer[10][10].char, ' ')
 		wayu.screen_set_cell(&screen, 10, 10, wayu.Cell{char = 'X'})
+		testing.expect_value(t, screen.buffer[10][10].char, 'X')
+		testing.expect_value(t, screen.prev_buffer[10][10].char, ' ')
 		wayu.screen_destroy(&screen)
 	}
-
-	// No assertion needed - if we don't crash, memory management is correct
-	testing.expect(t, true, "Multiple create/destroy cycles should not crash")
 }
