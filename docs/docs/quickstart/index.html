@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Quickstart · wayu docs</title>
-  <meta name="description" content="Install, the one rc line, your first entries and secrets, and bringing over an existing rc file." />
+  <meta name="description" content="Install Wayu, set up a shell and add your first alias." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/quickstart/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="Quickstart · wayu docs" />
-  <meta property="og:description" content="Install, the one rc line, your first entries and secrets, and bringing over an existing rc file." />
+  <meta property="og:description" content="Install Wayu, set up a shell and add your first alias." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/quickstart/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Quickstart · wayu docs" />
-  <meta name="twitter:description" content="Install, the one rc line, your first entries and secrets, and bringing over an existing rc file." />
+  <meta name="twitter:description" content="Install Wayu, set up a shell and add your first alias." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -129,120 +129,90 @@
         <p class="doc-meta"><span class="crumb">Start</span><a href="https://github.com/dvrd/wayu/blob/main/docs/quickstart.md">Source: docs/quickstart.md</a></p>
         <div class="md">
 <h1 id="quickstart">Quickstart</h1>
-<p>Install wayu, add its one line to your shell, and move your first PATH
-entries, aliases and secrets into it. Every command, flag and exit code is in
-the <a href="/docs/cli/">CLI reference</a>; every config key in the
-<a href="/docs/config/">configuration reference</a>.</p>
+<p>Run <code class="nw">wayu</code> to try the native shell, or use <code class="nw">wayu init</code> to share PATH entries,
+aliases and environment variables across Zsh, Bash and Fish.</p>
 <h2 id="install">Install<a class="anchor" href="#install" aria-label="Link to this section">#</a></h2>
-<p>Homebrew (macOS 15 or later on Apple silicon or Intel, Linux on x86_64 or
-arm64):</p>
-<div class="code"><pre><code class="language-bash">brew tap dvrd/wayu
-brew install wayu
-</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy bash code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Or the install script, on the same platforms without Homebrew:</p>
-<div class="code"><pre><code class="language-bash">curl -fsSL https://wayu.dvrd.io/install.sh | sh
-</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy bash code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>It downloads the release archive for your OS and CPU, checks its SHA-256
-(and its <a href="https://github.com/dvrd/wayu/blob/main/SECURITY.md#verifying-release-binaries" rel="noopener">build provenance attestation</a>
-when the GitHub CLI <code class="nw">gh</code> is installed and logged in), and installs <code class="nw">wayu</code> to
-<code class="nw">~/.local/bin</code>, replacing an older one atomically. <code class="nw">WAYU_VERSION=v7.0.0</code>
-installs that release, <code class="nw">WAYU_INSTALL_DIR</code> another directory. It refuses to
-install next to a Homebrew-managed wayu (<code class="nw">WAYU_FORCE=1</code> overrides), and says
-when the directory is not on your <code class="nw">PATH</code>. To upgrade, run it again. Read it
-first if you like: <a href="https://wayu.dvrd.io/install.sh" rel="noopener">install.sh</a>.</p>
-<p>Other platforms (older macOS, musl Linux, the BSDs) build from source with
-an Odin compiler. Releases are built and tested with the one pinned in
-<a href="https://github.com/dvrd/wayu/blob/main/.github/odin-release" rel="noopener"><code class="nw">.github/odin-release</code></a>,
-a commit of <a href="https://github.com/odin-lang/Odin" rel="noopener"><code class="nw">odin-lang/Odin</code></a> master built with clang and
-the LLVM major in <code class="nw">.github/odin-llvm</code>:</p>
-<div class="code"><pre><code class="language-bash">git clone https://github.com/dvrd/wayu &amp;&amp; cd wayu
-git clone https://github.com/odin-lang/Odin ../Odin
-git -C ../Odin checkout &quot;$(cut -d: -f2 .github/odin-release)&quot;
-(cd ../Odin &amp;&amp; ./build_odin.sh release) &amp;&amp; export PATH=&quot;$PWD/../Odin:$PATH&quot;
-odin build build -out:build_it &amp;&amp; ./build_it install   # installs to /usr/local/bin (asks for sudo if needed)
-</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy bash code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Use one install method: while Homebrew manages wayu, <code class="nw">./build_it install</code>
-and the install script refuse to run.</p>
+<p>Prebuilt releases support macOS 15 or later and Linux with glibc on
+ARM64 and x86-64. Choose one install method.</p>
+<p class="pseudo-h" id="homebrew"><strong>Homebrew<a class="anchor" href="#homebrew" aria-label="Link to this section">#</a></strong></p>
+<div class="code"><pre><code class="language-sh">brew install dvrd/wayu/wayu
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p class="pseudo-h" id="install-script"><strong>Install script<a class="anchor" href="#install-script" aria-label="Link to this section">#</a></strong></p>
+<div class="code"><pre><code class="language-sh">curl -fsSL https://wayu.dvrd.io/install.sh | sh
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p>The <a href="https://wayu.dvrd.io/install.sh" rel="noopener">script</a> verifies the download and
+installs <code class="nw">wayu</code> in <code class="nw">~/.local/bin</code>. If the shell can&#39;t find <code class="nw">wayu</code>, add
+that directory to your PATH.</p>
+<p>For other platforms, follow the <a href="https://github.com/dvrd/wayu#from-source" rel="noopener">source build instructions</a>.</p>
 <h2 id="set-up-your-shell">Set up your shell<a class="anchor" href="#set-up-your-shell" aria-label="Link to this section">#</a></h2>
-<p>Run <code class="nw">wayu</code> to start the native shell. For host-shell integration, choose
-<code class="nw">wayu init --shell bash</code>, <code class="nw">wayu init --shell zsh</code>, or <code class="nw">wayu init --shell fish</code>.</p>
-<p><code class="nw">wayu init</code> creates <code class="nw">~/.config/wayu/</code> (<code class="nw">wayu.toml</code> and the other files you
-edit) and <code class="nw">~/.local/share/wayu/</code> (your entries and the generated files), and
-offers to add one line to your rc file, or prints it when stdin is not a
-terminal:</p>
+<p><strong>Try the native shell (beta).</strong> Run <code class="nw">wayu</code> in a terminal. Press Ctrl+R
+to search history or Tab to complete a command. Type <code class="nw">exit</code> to return
+to your previous shell. Your login shell stays the same.</p>
+<p><strong>Keep your current shell.</strong> Run the command for each shell you use.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th>Shell</th>
-<th>rc file</th>
-<th>Line</th>
+<th>Command</th>
+<th>Startup files Wayu checks</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>zsh</td>
-<td><code class="nw">${ZDOTDIR:-~}/.zshrc</code></td>
-<td><code>source &quot;${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh&quot;</code></td>
+<td>Zsh</td>
+<td><code class="nw">wayu init --shell zsh</code></td>
+<td>Zsh startup files under <code class="nw">$ZDOTDIR</code> or your home directory</td>
 </tr>
 <tr>
-<td>bash</td>
-<td><code class="nw">~/.bash_profile</code> if it exists, else <code class="nw">~/.bashrc</code></td>
-<td><code>source &quot;${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.bash&quot;</code></td>
+<td>Bash</td>
+<td><code class="nw">wayu init --shell bash</code></td>
+<td><code class="nw">~/.bashrc</code> and the first existing login file in Bash’s search order</td>
 </tr>
 <tr>
-<td>fish</td>
-<td><code class="nw">~/.config/fish/config.fish</code></td>
-<td><code>if test -n &quot;$WAYU_DATA_DIR&quot;; source $WAYU_DATA_DIR/init.fish; else if test -n &quot;$XDG_DATA_HOME&quot;; source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end</code></td>
+<td>Fish</td>
+<td><code class="nw">wayu init --shell fish</code></td>
+<td><code class="nw">config.fish</code> and <code class="nw">conf.d/*.fish</code> in your Fish config directory</td>
 </tr>
 </tbody>
 </table></div>
-<p>The shell is detected from <code class="nw">$SHELL</code>; <code class="nw">wayu init --shell bash</code> (or <code class="nw">zsh</code>,
-<code class="nw">fish</code>) picks another one. Run it once per shell you use: they share one
-<code class="nw">wayu.toml</code> and one set of entries. Open a new shell afterwards.</p>
+<p>At a terminal, Wayu asks before adding missing lines. With redirected
+input, it prints the lines for you to add. Open a new terminal after setup.</p>
+<p>If you&#39;re upgrading Bash integration, run <code class="nw">wayu init --shell bash</code> again.
+It checks <code class="nw">.bash_profile</code>, <code class="nw">.bash_login</code> and <code class="nw">.profile</code> in that order and
+offers to create <code class="nw">.bash_profile</code> if none exists. The login line skips a
+second load. See <a href="/docs/cli/#wayu-init">shell startup files</a> for details.</p>
 <h2 id="first-commands">First commands<a class="anchor" href="#first-commands" aria-label="Link to this section">#</a></h2>
-<div class="code"><pre><code class="language-bash"># PATH entries: open shells pick them up at their next prompt
-wayu path add ~/.cargo/bin
+<p>Add a shortcut for Git status and check that Wayu saved it.</p>
+<div class="code"><pre><code class="language-sh">wayu alias add gs &#39;git status -sb&#39;
+wayu alias get gs
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p>In a Git repository, run <code class="nw">gs</code> at the next native prompt. In Zsh, Bash or
+Fish, open a new shell first. PATH changes take effect at the next prompt
+in all four shells. Replace <code class="nw">~/.cargo/bin</code> with a directory on your machine.</p>
+<div class="code"><pre><code class="language-sh">wayu path add ~/.cargo/bin
 wayu path list
-
-# Aliases and constants (exported variables)
-wayu alias add gs &#39;git status -sb&#39;
-wayu const add EDITOR nvim
-
-# An encrypted secret: the value is read with hidden input
-wayu const add OPENAI_API_KEY --secret
-
-# A secret only one command gets, never exported to the shell
-wayu const add GH_TOKEN --run-only
-wayu secrets run GH_TOKEN -- gh auth status
-
-# Plugins, from the registry or a git URL
-wayu plugin add autosuggestions
-
-# Check the whole setup
-wayu doctor
-</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy bash code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Running <code class="nw">wayu</code> with no arguments starts the native shell. Every write is
-backed up first: <code class="nw">wayu backup list</code> shows the backups, and
-<code>wayu backup restore entries --yes</code> undoes the last change to your entries.</p>
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p>Run <code class="nw">wayu doctor</code> to check your setup.</p>
 <h2 id="bring-over-an-existing-rc-file">Bring over an existing rc file<a class="anchor" href="#bring-over-an-existing-rc-file" aria-label="Link to this section">#</a></h2>
-<p>Lines that installers appended to your <code class="nw">.zshrc</code> (<code class="nw">eval &quot;$(tool init zsh)&quot;</code>,
-<code>source &lt;(tool completion zsh)</code>, <code class="nw">fpath</code> edits, PATH exports, aliases) can
-move into wayu, where they are cached:</p>
-<div class="code"><pre><code class="language-bash">wayu optimize --dry-run   # the diff and the list of what would move
-wayu optimize --yes       # back the file up, rewrite it, update wayu
-</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy bash code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Only top-level lines after wayu&#39;s own line are touched;
-<code>wayu backup restore .zshrc --yes</code> undoes it.</p>
+<p>Preview which aliases, exports and tool initializers Wayu can move.</p>
+<div class="code"><pre><code class="language-sh">wayu optimize --dry-run
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p>The preview lists line ranges and hides values. Wayu starts after its
+loader and stops at the first statement it must leave in place.</p>
+<p>If the preview looks right, apply the changes.</p>
+<div class="code"><pre><code class="language-sh">wayu optimize --yes
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p>Wayu backs up the files it changes. A startup file backup can still contain
+plaintext secrets. To undo the move, follow the restore commands Wayu
+prints for the startup files and entries. <a href="/docs/cli/#wayu-backup">Restoring entries</a>
+also restores the paired secrets.</p>
 <h2 id="next">Next<a class="anchor" href="#next" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><a href="/docs/cli/">CLI reference</a>: every command, the <code class="nw">--json</code> shapes, exit codes.
+<li><a href="/docs/cli/#wayu-secrets-secret">Store a secret for one command</a>
 </li>
-<li><a href="/docs/config/">Configuration</a>: <code class="nw">wayu.toml</code> (<code class="nw">[settings]</code>, <code class="nw">[tools]</code>,
-<code class="nw">[prompt]</code>, <code class="nw">[secrets]</code>), <code class="nw">entries.json</code> and the generated files.
+<li><a href="/docs/config/#wayutoml">Configure tools and the prompt</a>
 </li>
-<li><a href="/docs/stability/">Stability</a>: what each release promises.
-</li>
-<li><a href="/docs/upgrading/">Upgrading</a>: what changed in each release.
+<li><a href="/docs/upgrading/">Check what changed in your release</a>
 </li>
 </ul>
         </div>

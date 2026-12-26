@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Validation · wayu docs</title>
-  <meta name="description" content="Release gates, failure testing, candidate trials, evidence and their limits." />
+  <meta name="description" content="See which tests run before each release." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/validation/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="Validation · wayu docs" />
-  <meta property="og:description" content="Release gates, failure testing, candidate trials, evidence and their limits." />
+  <meta property="og:description" content="See which tests run before each release." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/validation/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Validation · wayu docs" />
-  <meta name="twitter:description" content="Release gates, failure testing, candidate trials, evidence and their limits." />
+  <meta name="twitter:description" content="See which tests run before each release." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -129,10 +129,8 @@
         <p class="doc-meta"><span class="crumb">Evidence</span><a href="https://github.com/dvrd/wayu/blob/main/docs/validation.md">Source: docs/validation.md</a></p>
         <div class="md">
 <h1 id="validation-before-a-release">Validation before a release</h1>
-<p>Wayu uses several kinds of evidence: tests of the command contract, memory
-checks, real shell sessions, filesystem/process failures, upgrades and
-measured startup budgets. A passing run establishes those tested behaviors;
-it does not prove that every possible input or system failure is safe.</p>
+<p>Before publishing a release, Wayu tests shell sessions, upgrades, startup
+time and recovery from failures on macOS and Linux.</p>
 <h2 id="automated-gates">Automated gates<a class="anchor" href="#automated-gates" aria-label="Link to this section">#</a></h2>
 <p>Every push to <code class="nw">develop</code> runs the <a href="https://github.com/dvrd/wayu/actions/workflows/ci.yml" rel="noopener">CI workflow</a>.
 The release workflow calls that same CI and the startup-budget workflow before

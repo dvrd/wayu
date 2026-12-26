@@ -37,68 +37,68 @@ DOC_PAGES :: [?]Doc_Page {
 		"quickstart",
 		"quickstart.md",
 		"Quickstart",
-		"Install, the one rc line, your first entries and secrets, and bringing over an existing rc file.",
+		"Install Wayu, set up a shell and add your first alias.",
 		"Start",
 	},
 	{
 		"cli",
 		"cli.md",
 		"CLI reference",
-		"Every command, action and flag, the JSON output and the exit codes.",
+		"Look up commands, flags, JSON output and exit codes.",
 		"Reference",
 	},
 	{
 		"config",
 		"config-reference.md",
 		"Configuration",
-		"wayu.toml, entries.json, hooks, plugins and the files wayu generates.",
+		"Find your files and configure tools, prompts and secrets.",
 		"Reference",
 	},
 	{
 		"compatibility",
 		"compatibility.md",
 		"Compatibility",
-		"Coexistence recipes and pinned tests for shell tools and dotfiles managers.",
+		"Use Wayu with existing plugins, prompts and dotfiles.",
 		"Reference",
 	},
 	{
 		"upgrading",
 		"UPGRADING.md",
 		"Upgrading",
-		"User-visible behavior changes per release, with the steps to follow.",
+		"Check what changed and what to do after an update.",
 		"Releases",
 	},
 	{
 		"stability",
 		"STABILITY.md",
 		"Stability",
-		"What a release promises from 7.0 on: stable surfaces, migrations, deprecation, platforms.",
+		"See which changes require a major release and how migrations work.",
 		"Releases",
 	},
 	{
 		"benchmarks",
 		"benchmarks.md",
 		"Benchmarks",
-		"Reproduce startup budgets and comparative measurements with raw evidence.",
+		"Compare shell startup times and repeat the measurements.",
 		"Evidence",
 	},
 	{
 		"validation",
 		"validation.md",
 		"Validation",
-		"Release gates, failure testing, candidate trials, evidence and their limits.",
+		"See which tests run before each release.",
 		"Evidence",
 	},
 	{
 		"security-review",
 		"security-review.md",
 		"Security review",
-		"Scope and evidence for the pending independent review of multi-machine secrets.",
+		"Check the review status of experimental multi-machine secrets.",
 		"Evidence",
 	},
 }
 
-OVERVIEW_DESC :: "wayu documentation: quickstart, CLI reference, configuration reference, stability guarantees and upgrade guide."
+OVERVIEW_DESC :: "Install Wayu, configure your shell, look up commands and check upgrade notes."
 
 // A generated file and the content it should have.
 Site_File :: struct {
@@ -323,11 +323,11 @@ render_overview :: proc(shell: string) -> string {
 		`        <div class="state">
           <p class="doc-meta"><span class="crumb">Docs</span></p>
           <h1>Documentation</h1>
-          <p class="lead">Every command, flag and config file of wayu. These pages are rendered from the Markdown in the repository, so they describe the latest release.</p>
+          <p class="lead">Run <code>wayu</code> to try the native shell or <code>wayu init</code> to configure Zsh, Bash or Fish.</p>
           <a class="start" href="%s"><span class="start-label">Start here</span><strong>%s</strong><span class="start-text">%s</span></a>
           <div class="index">
 %s          </div>
-          <p class="foot">Press <kbd>/</kbd> to search every page.</p>
+          <p class="foot">Press <kbd>/</kbd> to search the docs.</p>
         </div>
 `,
 		page_url(first.id),

@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Upgrading · wayu docs</title>
-  <meta name="description" content="User-visible behavior changes per release, with the steps to follow." />
+  <meta name="description" content="Check what changed and what to do after an update." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/upgrading/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="Upgrading · wayu docs" />
-  <meta property="og:description" content="User-visible behavior changes per release, with the steps to follow." />
+  <meta property="og:description" content="Check what changed and what to do after an update." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/upgrading/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Upgrading · wayu docs" />
-  <meta name="twitter:description" content="User-visible behavior changes per release, with the steps to follow." />
+  <meta name="twitter:description" content="Check what changed and what to do after an update." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -129,11 +129,8 @@
         <p class="doc-meta"><span class="crumb">Releases</span><a href="https://github.com/dvrd/wayu/blob/main/docs/UPGRADING.md">Source: docs/UPGRADING.md</a></p>
         <div class="md">
 <h1 id="upgrading-wayu">Upgrading wayu</h1>
-<p>User-visible behavior changes per release. A release names the &quot;Unreleased&quot;
-section after its version and publishes it as the GitHub release&#39;s
-&quot;⚠ Upgrade notes&quot;; <code class="nw">CHANGELOG.md</code> also lists the breaking commits&#39;
-<code class="nw">BREAKING CHANGE:</code> footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
-releases, so they are listed here too.</p>
+<p>Run <code class="nw">wayu --version</code> to check your installed version. If you skip releases,
+follow the steps for each version you cross, starting with the oldest.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><p><strong>Run <code class="nw">wayu init --shell bash</code> again</strong> to check both <code class="nw">.bashrc</code> and the

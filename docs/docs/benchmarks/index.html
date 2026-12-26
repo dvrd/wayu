@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Benchmarks · wayu docs</title>
-  <meta name="description" content="Reproduce startup budgets and comparative measurements with raw evidence." />
+  <meta name="description" content="Compare shell startup times and repeat the measurements." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/benchmarks/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="Benchmarks · wayu docs" />
-  <meta property="og:description" content="Reproduce startup budgets and comparative measurements with raw evidence." />
+  <meta property="og:description" content="Compare shell startup times and repeat the measurements." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/benchmarks/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Benchmarks · wayu docs" />
-  <meta name="twitter:description" content="Reproduce startup budgets and comparative measurements with raw evidence." />
+  <meta name="twitter:description" content="Compare shell startup times and repeat the measurements." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -128,7 +128,7 @@
       <article class="doc" id="article">
         <p class="doc-meta"><span class="crumb">Evidence</span><a href="https://github.com/dvrd/wayu/blob/main/docs/benchmarks.md">Source: docs/benchmarks.md</a></p>
         <div class="md">
-<h1 id="reproducing-performance-evidence">Reproducing performance evidence</h1>
+<h1 id="shell-benchmarks">Shell benchmarks</h1>
 <h2 id="wayu-next-to-other-shells">wayu next to other shells<a class="anchor" href="#wayu-next-to-other-shells" aria-label="Link to this section">#</a></h2>
 <p><code class="nw">tests/benchmark/shells.py</code> compares the native shell with zsh, bash, fish
 and nushell. Each shell runs in a PTY, with a fresh HOME holding the same
@@ -162,7 +162,7 @@ zsh 5.9, bash 3.2.57 (macOS <code class="nw">/bin/bash</code>), fish 4.9.3 and n
 These are wall-clock times on one machine; the ecosystem workflow also runs
 the harness on the macOS and Linux runners and keeps the JSON.</p>
 <h2 id="wayu-inside-zsh-recorded-comparison">wayu inside zsh: recorded comparison<a class="anchor" href="#wayu-inside-zsh-recorded-comparison" aria-label="Link to this section">#</a></h2>
-<p>The landing page&#39;s &quot;If you keep zsh&quot; chart shows the <strong>2026-12-11</strong> run of the ecosystem workflow on
+<p>The “Zsh startup” chart shows the <strong>2026-12-11</strong> run of the ecosystem workflow on
 GitHub Actions (<code class="nw">macos-15</code> arm64 and <code class="nw">ubuntu-24.04</code> x86_64), measuring
 wayu v14.0.0 at source <code class="nw">23568a3</code>, with 32 raw samples per metric and setup.
 Retained reports: <a href="https://github.com/dvrd/wayu/blob/main/docs/evidence/benchmark-2026-12-11-macos.json">macOS JSON</a> and

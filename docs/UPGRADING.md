@@ -1,10 +1,7 @@
 # Upgrading wayu
 
-User-visible behavior changes per release. A release names the "Unreleased"
-section after its version and publishes it as the GitHub release's
-"⚠ Upgrade notes"; `CHANGELOG.md` also lists the breaking commits'
-`BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
-releases, so they are listed here too.
+Run `wayu --version` to check your installed version. If you skip releases,
+follow the steps for each version you cross, starting with the oldest.
 
 ## Unreleased
 

@@ -1,15 +1,10 @@
 # wayu configuration reference
 
-Everything wayu reads: `wayu.toml` (every table and key), what wayu manages
-for you (`entries.json`: PATH entries, aliases, constants; `functions/`,
-`scripts/`, `completions/`), the other files you may edit (`hooks.conf`,
-`plugins.json`, `extra.<ext>`, `tools.<ext>`, `alias-sources.conf`), where
-they live, and which files are generated.
+Edit `wayu.toml` to change settings, tools and the prompt. Run `wayu toml validate`
+to check your changes, then `wayu build` to apply them. Manage PATH entries,
+aliases and environment variables with the [CLI](cli.md#commands).
 
-- Commands and flags: [cli.md](cli.md).
-- Behavior changes between versions: [UPGRADING.md](UPGRADING.md).
-
-`<ext>` below is the shell's extension: `zsh`, `bash` or `fish`.
+In filenames, `<ext>` stands for `zsh`, `bash` or `fish`.
 
 ## Contents
 

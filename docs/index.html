@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>wayu — a native shell, with your setup built in</title>
-  <meta name="description" content="wayu is a native shell (beta) that loads your PATH entries, aliases and constants, with history suggestions, directory jumps and .wy scripts. It is also a manager for PATH entries, aliases, environment variables, encrypted secrets, scripts and plugins, compiled into init files for zsh, bash and fish." />
+  <title>wayu — a native shell and configuration manager</title>
+  <meta name="description" content="Share PATH entries, aliases and environment variables across Zsh, Bash and Fish. Try Wayu’s native shell with history search and directory jumps." />
 
   <link rel="canonical" href="https://wayu.dvrd.io/" />
 
   <meta property="og:site_name" content="wayu" />
-  <meta property="og:title" content="wayu — a native shell, with your setup built in" />
-  <meta property="og:description" content="A native shell (beta) with your PATH, aliases and constants built in, and a manager that compiles PATH, aliases, secrets and plugins for zsh, bash and fish." />
+  <meta property="og:title" content="wayu — a native shell and configuration manager" />
+  <meta property="og:description" content="Share PATH entries, aliases and environment variables across Zsh, Bash and Fish. Try Wayu’s native shell with history search and directory jumps." />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -18,8 +18,8 @@
   <meta property="og:url" content="https://wayu.dvrd.io/" />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="wayu — a native shell, with your setup built in" />
-  <meta name="twitter:description" content="A native shell (beta) with your PATH, aliases and constants built in, and a manager that compiles PATH, aliases, secrets and plugins for zsh, bash and fish." />
+  <meta name="twitter:title" content="wayu — a native shell and configuration manager" />
+  <meta name="twitter:description" content="Share PATH entries, aliases and environment variables across Zsh, Bash and Fish. Try Wayu’s native shell with history search and directory jumps." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
   <script type="application/ld+json">
   {
@@ -27,7 +27,7 @@
     "@type": "SoftwareApplication",
     "name": "wayu",
     "softwareVersion": "16.0.0",
-    "description": "A native shell and shell configuration manager. The native shell (beta) loads your PATH entries, aliases, constants and functions; the manager compiles PATH entries, aliases, environment variables, encrypted secrets, scripts and plugins into init files for zsh, bash and fish.",
+    "description": "Share PATH entries, aliases and environment variables across Zsh, Bash and Fish. Try Wayu’s native shell with history search and directory jumps.",
     "url": "https://wayu.dvrd.io/",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "macOS 15 or later (arm64, x86_64), Linux (x86_64, arm64)",
@@ -863,23 +863,6 @@
       --bar: #7d7279;
     }
 
-    .sub-head {
-      display: grid;
-      gap: 10px;
-      max-width: 44rem;
-      margin-bottom: 28px;
-    }
-
-    .sub-head h3 {
-      font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.1rem);
-      font-weight: 820;
-      letter-spacing: -0.028em;
-    }
-
-    .sub-head p {
-      color: var(--ink-2);
-    }
-
     /* Lines left out of an excerpt. */
     .gap {
       color: var(--syn-com);
@@ -1602,68 +1585,6 @@
       font-size: 0.8125rem;
     }
 
-    /* ---------- Manager: what it takes over ---------- */
-
-    .ledger {
-      margin-top: clamp(56px, 7vw, 100px);
-    }
-
-    .ledger-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .ledger-table thead th {
-      padding: 0 24px 10px 0;
-      border-bottom: 1px solid var(--line-2);
-      color: var(--ink-3);
-      font-size: 0.8125rem;
-      font-weight: 700;
-      letter-spacing: 0.07em;
-      text-align: left;
-      text-transform: uppercase;
-    }
-
-    .ledger-table td,
-    .ledger-table tbody th {
-      padding: 15px 28px 16px 0;
-      border-bottom: 1px solid var(--line);
-      font-weight: inherit;
-      text-align: left;
-      vertical-align: top;
-    }
-
-    .ledger-old {
-      width: 26%;
-      color: var(--ink-2);
-    }
-
-    .ledger-new {
-      width: 34%;
-    }
-
-    .ledger-name {
-      display: block;
-      font-weight: 740;
-    }
-
-    .ledger-cmd {
-      display: block;
-      margin-top: 3px;
-      padding: 0;
-      background: none;
-      color: var(--accent-ink);
-      font-size: 0.8125rem;
-      font-weight: 520;
-      overflow-wrap: anywhere;
-    }
-
-    .ledger-table td.ledger-text {
-      padding-right: 0;
-      color: var(--ink-2);
-      font-size: 0.9375rem;
-    }
-
     /* ---------- Secrets ---------- */
 
     .steps {
@@ -1973,120 +1894,6 @@
       font-variation-settings: "MONO" 1;
       font-size: 0.8125rem;
       font-variant-numeric: tabular-nums;
-    }
-
-    /* ---------- Comparison ---------- */
-
-    .cmp-scroll {
-      margin-inline: calc(var(--gutter) * -1);
-      padding-inline: var(--gutter);
-      overflow-x: auto;
-    }
-
-    .cmp {
-      width: 100%;
-      min-width: 780px;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-
-    .cmp thead th:first-child {
-      width: 31%;
-    }
-
-    .cmp thead th.cmp-us {
-      width: 18%;
-    }
-
-    .cmp thead th {
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--line-2);
-      font-family: var(--font-mono);
-      font-variation-settings: "MONO" 1;
-      font-size: 1rem;
-      font-weight: 760;
-      text-align: left;
-    }
-
-    .cmp tbody th {
-      padding: 15px 20px 15px 0;
-      font-weight: 620;
-      text-align: left;
-      vertical-align: top;
-    }
-
-    .cmp tbody th small {
-      display: block;
-      margin-top: 2px;
-      color: var(--ink-3);
-      font-size: 0.8125rem;
-      font-weight: 450;
-    }
-
-    .cmp td {
-      padding: 15px 14px;
-      vertical-align: top;
-    }
-
-    .cmp tbody tr > * {
-      border-bottom: 1px solid var(--line);
-    }
-
-    .cmp .cmp-us {
-      background: var(--accent-wash);
-    }
-
-    .cmp thead .cmp-us {
-      border-radius: 10px 10px 0 0;
-      color: var(--accent-ink);
-    }
-
-    .cmp tbody tr:last-child .cmp-us {
-      border-bottom-color: transparent;
-      border-radius: 0 0 10px 10px;
-    }
-
-    .mk {
-      display: inline-grid;
-      place-items: center;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      vertical-align: -5px;
-    }
-
-    .mk svg {
-      width: 13px;
-      height: 13px;
-    }
-
-    .mk--y {
-      background: color-mix(in srgb, var(--yes) 15%, transparent);
-      color: var(--yes);
-    }
-
-    .mk--n {
-      box-shadow: inset 0 0 0 1px var(--line-2);
-      color: var(--ink-3);
-    }
-
-    .cmp-note {
-      display: block;
-      margin-top: 5px;
-      color: var(--ink-3);
-      font-size: 0.8125rem;
-      line-height: 1.35;
-    }
-
-    .cmp-us .cmp-note {
-      color: var(--ink-2);
-    }
-
-    .cmp-foot {
-      max-width: 82ch;
-      margin-top: 24px;
-      color: var(--ink-2);
-      font-size: 0.9375rem;
     }
 
     /* ---------- Questions ---------- */
@@ -2446,123 +2253,8 @@
     }
 
     @media (max-width: 860px) {
-      .ledger-table thead {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-      }
-
-      .ledger-table,
-      .ledger-table tbody,
-      .ledger-table tr,
-      .ledger-table td,
-      .ledger-table tbody th {
-        display: block;
-        width: auto;
-      }
-
-      .ledger-table tr {
-        display: grid;
-        gap: 6px;
-        padding: 16px 0 17px;
-        border-bottom: 1px solid var(--line);
-      }
-
-      .ledger-table td,
-      .ledger-table tbody th {
-        padding: 0;
-        border: 0;
-      }
-
-      .ledger-table tbody th {
-        order: -1;
-      }
-
-      .ledger-old {
-        font-size: 0.875rem;
-      }
-
-      .ledger-old::before {
-        content: attr(data-label) ": ";
-        color: var(--ink-3);
-        font-weight: 650;
-      }
-
       .keys-list {
         grid-template-columns: minmax(0, 1fr);
-      }
-    }
-
-    @media (max-width: 720px) {
-      .cmp-scroll {
-        margin-inline: 0;
-        padding-inline: 0;
-        overflow: visible;
-      }
-
-      .cmp {
-        min-width: 0;
-      }
-
-      .cmp thead {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-      }
-
-      .cmp,
-      .cmp tbody,
-      .cmp tr {
-        display: block;
-      }
-
-      .cmp tbody tr {
-        padding: 16px 0 12px;
-        border-bottom: 1px solid var(--line);
-      }
-
-      .cmp tbody tr > * {
-        border-bottom: 0;
-      }
-
-      .cmp tbody th {
-        display: block;
-        width: auto;
-        padding: 0 0 10px;
-      }
-
-      .cmp td {
-        display: grid;
-        grid-template-columns: 4.9em 22px minmax(0, 1fr);
-        align-items: start;
-        gap: 10px;
-        padding: 6px 10px;
-      }
-
-      .cmp td::before {
-        content: attr(data-shell);
-        font-family: var(--font-mono);
-        font-variation-settings: "MONO" 1;
-        font-size: 0.875rem;
-        font-weight: 650;
-        line-height: 22px;
-      }
-
-      .cmp td.cmp-us,
-      .cmp tbody tr:last-child .cmp-us {
-        border-radius: 8px;
-      }
-
-      .cmp .mk {
-        vertical-align: 0;
-      }
-
-      .cmp-note {
-        margin-top: 2px;
       }
     }
 
@@ -2673,10 +2365,10 @@
           <span class="tag tag--beta">Native shell in beta</span>
         </p>
 
-        <h1 class="hero-title" id="hero-title">A native shell,<span class="caret caret--mid" aria-hidden="true"></span> <span class="hero-ghost">with your setup built <span class="hero-last">in.<span class="caret caret--end" aria-hidden="true"></span></span></span></h1>
+        <h1 class="hero-title" id="hero-title">A native shell<span class="caret caret--mid" aria-hidden="true"></span> <span class="hero-ghost">with your setup built <span class="hero-last">in.<span class="caret caret--end" aria-hidden="true"></span></span></span></h1>
 
         <div class="hero-row">
-          <p class="hero-sub">Run <code class="nw">wayu</code> for a shell with history suggestions, directory jumps and scripts that stop at the first failure. The same binary manages your PATH entries, aliases, environment variables, encrypted secrets, scripts and plugins, and compiles them for zsh, bash and fish.</p>
+          <p class="hero-sub">Share your PATH, aliases and environment variables across Zsh, Bash and Fish. Run <code class="nw">wayu</code> to use the same setup in a shell with history search, suggestions and directory jumps.</p>
 
           <div class="hero-cta">
             <button class="cmd" type="button" data-copy="brew install dvrd/wayu/wayu" aria-label="Copy the install command: brew install dvrd/wayu/wayu">
@@ -2695,14 +2387,14 @@
       <div class="wrap">
         <div class="stage" id="stage">
           <div class="scenes" id="scenes">
-            <p class="scenes-label" id="scenes-label">Watch it work</p>
+            <p class="scenes-label" id="scenes-label">Try the shell</p>
             <ul class="scenes-list" aria-labelledby="scenes-label">
-              <li><button class="scene" type="button" data-scene="suggest"><span class="scene-name">Suggestions from history</span><span class="scene-text">The rest of the command appears in gray. Right accepts it, Ctrl+N cycles the matches.</span></button></li>
-              <li><button class="scene" type="button" data-scene="jump"><span class="scene-name">Directory jumps</span><span class="scene-text"><code class="nw">z api</code> goes to a directory you visited, ranked by how often and how recently.</span></button></li>
-              <li><button class="scene" type="button" data-scene="history"><span class="scene-name">History search</span><span class="scene-text">Ctrl+R lists each command once, with how long it took and how long ago it ran.</span></button></li>
-              <li><button class="scene" type="button" data-scene="script"><span class="scene-name">Scripts that stop</span><span class="scene-text">The first failure stops a script, names its line, and the <code class="nw">defer</code> cleanup still runs.</span></button></li>
-              <li><button class="scene" type="button" data-scene="live"><span class="scene-name">Live configuration</span><span class="scene-text">An alias or constant added at the prompt reaches every open session.</span></button></li>
-              <li><button class="scene" type="button" data-scene="prompt"><span class="scene-name">Prompt and colors</span><span class="scene-text">Two lines of <code class="nw">wayu.toml</code> turn on the native prompt and highlighting.</span></button></li>
+              <li><button class="scene" type="button" data-scene="suggest"><span class="scene-name">History suggestions</span><span class="scene-text">Press → to accept a suggestion or Ctrl+N to see the next match.</span></button></li>
+              <li><button class="scene" type="button" data-scene="jump"><span class="scene-name">Directory jumps</span><span class="scene-text">Use <code class="nw">z api</code> to return to a directory you visit often.</span></button></li>
+              <li><button class="scene" type="button" data-scene="history"><span class="scene-name">History search</span><span class="scene-text">Press Ctrl+R to find a command and see how long it took.</span></button></li>
+              <li><button class="scene" type="button" data-scene="script"><span class="scene-name">Script errors</span><span class="scene-text">See which line failed and how <code class="nw">defer</code> runs cleanup.</span></button></li>
+              <li><button class="scene" type="button" data-scene="live"><span class="scene-name">Live updates</span><span class="scene-text">Open Wayu sessions pick up new aliases at the next prompt.</span></button></li>
+              <li><button class="scene" type="button" data-scene="prompt"><span class="scene-name">Prompt and colors</span><span class="scene-text">Enable the prompt and syntax highlighting in <code class="nw">wayu.toml</code>.</span></button></li>
             </ul>
           </div>
 
@@ -2744,7 +2436,7 @@
             </div>
           </div>
         </div>
-        <p class="stage-note">Click the terminal and type, or pick a scene. This is a simulation in your browser. The scenes replay what wayu v16.0.0 printed in a throwaway home directory; what you type is answered by a small model of the shell, checked against those recordings.</p>
+        <p class="stage-note">Pick a scene or type a command. The simulation runs in your browser.</p>
         <ul class="hero-facts" aria-label="At a glance">
           <li>MIT licensed</li>
           <li>macOS and Linux</li>
@@ -2757,33 +2449,32 @@
 
     <!-- ======================= Two ways to use it ======================= -->
     <section id="modes" aria-labelledby="modes-title">
-      <div class="wrap">
+      <div class="wrap" id="compare">
         <div class="sec-head">
-          <h2 id="modes-title">One binary, two ways to use&nbsp;it.</h2>
-          <p>Run wayu as your shell, or keep zsh, bash or fish and let wayu manage what they load. Both read the same PATH entries, aliases and constants, so you can do one today and the other later.</p>
+          <h2 id="modes-title">Choose how to use Wayu</h2>
         </div>
 
         <div class="modes">
           <article class="mode">
-            <p class="mode-kind"><span class="tag tag--beta">Beta</span> The native shell</p>
+            <p class="mode-kind"><span class="tag tag--beta">Beta</span> Try the native shell</p>
             <h3 class="mode-cmd"><span class="sigil" aria-hidden="true">$</span> wayu</h3>
-            <p class="mode-text">Start it from the shell you use now and type <code class="nw">exit</code> to go back. It loads your PATH entries, plain constants, aliases and functions at startup, and reloads them when they change, from any terminal.</p>
+            <p class="mode-text">Start Wayu in your current terminal. Type <code class="nw">exit</code> to return to your previous shell.</p>
             <ul class="ticks">
-              <li>Suggestions, history search, Tab completion and <code class="nw">z</code>, with no plugins</li>
-              <li><code class="nw">.wy</code> scripts that stop at the first failure and name the line</li>
-              <li><code class="nw">wayu -l</code> as a login shell, <code class="nw">wayu -c</code> for one command</li>
+              <li>Press Tab to complete a command or path.</li>
+              <li>Run a script with <code>wayu deploy.wy</code>.</li>
+              <li>Use <code>wayu -c 'pwd'</code> for a single command.</li>
             </ul>
             <a class="more" href="docs/cli/#native-shell">What the native shell supports <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </article>
 
           <article class="mode">
-            <p class="mode-kind"><span class="tag">Stable since 7.0</span> The manager, for zsh, bash and fish</p>
+            <p class="mode-kind">Keep Zsh, Bash or Fish</p>
             <h3 class="mode-cmd"><span class="sigil" aria-hidden="true">$</span> wayu init</h3>
-            <p class="mode-text"><code class="nw">wayu init</code> offers to add one line to your rc file. From then on a PATH entry, an alias, an environment variable, an encrypted secret, a script or a plugin is one command, compiled into the file your shell loads at startup.</p>
+            <p class="mode-text">Wayu checks <code>$SHELL</code> and asks before editing startup files. Use <code>--shell</code> to choose a different shell.</p>
             <ul class="ticks">
-              <li>Every write is backed up first, and <code class="nw">--dry-run</code> previews it</li>
-              <li>Open shells pick up a PATH change at their next prompt</li>
-              <li><code class="nw">wayu doctor</code> checks the whole setup and can gate CI</li>
+              <li>Add a shortcut with <code>wayu alias add gs 'git status -sb'</code>.</li>
+              <li>Check your search path with <code>wayu path list</code>.</li>
+              <li>Run <code>wayu doctor</code> to find setup problems.</li>
             </ul>
             <a class="more" href="docs/quickstart/">Read the quickstart <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </article>
@@ -2796,8 +2487,8 @@
       <div class="wrap">
         <div class="sec-head">
           <p class="sec-kicker"><span class="tag tag--beta">Beta</span> Native shell</p>
-          <h2 id="shell-title">Scripts stop where they&nbsp;break.</h2>
-          <p>A failed command stops a native script, the commands piped in, or the line you typed at the prompt, and wayu names the line. <code class="nw">defer</code> registers cleanup that runs in reverse order however the scope ends.</p>
+          <h2 id="shell-title">Find the line that failed</h2>
+          <p>An unhandled error stops a <code>.wy</code> script. Wayu reports the file, line and exit status. Cleanup registered with <code>defer</code> still runs.</p>
         </div>
 
         <div class="run">
@@ -2824,7 +2515,7 @@ cleaned up
 wayu: wayu exited with status 1. The current command stopped.</pre>
           </figure>
         </div>
-        <p class="run-note">Line 8 fails, so line 9 never runs, and both <code class="nw">defer</code> commands still do: the last one registered runs first. The final line is the interactive shell reporting that the command you typed failed. Recorded from wayu v16.0.0.</p>
+        <p class="run-note">Line 8 fails. Wayu skips line 9 and runs the two <code>defer</code> commands in reverse order.</p>
 
         <dl class="facts">
           <div>
@@ -2832,24 +2523,24 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
             <dd>Pipes, redirections, <code class="nw">&amp;&amp;</code> and <code class="nw">||</code>, <code class="nw">if</code>, <code class="nw">for</code> and <code class="nw">while</code>, functions, <code class="nw">$(…)</code>, arithmetic, <code class="nw">read</code>, and jobs with <code class="nw">&amp;</code>, <code class="nw">fg</code>, <code class="nw">bg</code> and <code class="nw">wait</code>.</dd>
           </div>
           <div>
-            <dt>Failures you expect</dt>
-            <dd>Use <code class="nw">||</code> or <code class="nw">if</code> where a failure is part of the plan: <code>download primary.url || download mirror.url</code>.</dd>
+            <dt>Expected failures</dt>
+            <dd>Handle a failure with <code>if</code> or try a fallback with <code>||</code>, as in <code>download primary.url || download mirror.url</code>.</dd>
           </div>
           <div>
-            <dt>Your other scripts still run</dt>
-            <dd>A script with a shebang runs with its own interpreter. Functions you manage for zsh, bash or fish run in theirs, as a child process.</dd>
+            <dt>Existing scripts</dt>
+            <dd>A script with a shebang uses its own interpreter. Zsh, Bash and Fish functions run in a child process.</dd>
           </div>
           <div>
             <dt>Tab completion</dt>
-            <dd>Commands and paths. With fish installed, each command's arguments and flags come from fish's completions, and a simple alias completes like its command.</dd>
+            <dd>Tab completes commands and paths. If Fish is installed, Wayu also uses its argument and flag completions.</dd>
           </div>
           <div>
             <dt>Login shell</dt>
-            <dd><code class="nw">wayu -l</code> reads <code class="nw">login.wayu</code>, then <code class="nw">config.wayu</code>. On macOS it builds PATH from <code class="nw">/etc/paths</code> as zsh and bash logins do, with your entries in front.</dd>
+            <dd><code>wayu -l</code> reads <code>login.wayu</code> before <code>config.wayu</code>.</dd>
           </div>
           <div>
             <dt>Highlighting and vi mode</dt>
-            <dd>Both opt-in. <code>[settings] highlight = true</code> colors the line as you type, with the style table zsh uses. <code>[prompt] vi_mode = true</code> adds vi insert and normal modes.</dd>
+            <dd>In <code>wayu.toml</code>, set <code>highlight = true</code> under <code>[settings]</code> or <code>vi_mode = true</code> under <code>[prompt]</code>.</dd>
           </div>
         </dl>
       </div>
@@ -2859,19 +2550,19 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
     <section id="benchmarks" aria-labelledby="bench-title">
       <div class="wrap">
         <div class="sec-head">
-          <h2 id="bench-title">wayu next to zsh, bash, fish and&nbsp;nushell.</h2>
-          <p>Each shell starts in a real terminal with the same 20 aliases, 10 PATH entries and 5 environment variables, written in its own syntax, and no plugins: every shell as it ships. Lower is better.</p>
+          <h2 id="bench-title">Shell benchmarks</h2>
+          <p>Each shell loads 20 aliases, 10 PATH entries and 5 environment variables. The charts show median times. Shorter bars are faster.</p>
         </div>
 
         <div class="bench" id="bench-shells">
           <div class="bench-side">
             <p class="bench-figure"><span class="bench-figure-value" id="shell-figure">6.1</span><span class="bench-figure-unit">ms</span></p>
-            <p class="bench-figure-label">from starting wayu to its first prompt, your setup loaded</p>
+            <p class="bench-figure-label">to the first prompt on an Apple M1 Max, measured with a Wayu v14 build on December 11, 2026</p>
             <dl class="bench-key">
-              <div><dt>wayu</dt><dd>History suggestions on; every command recorded with its duration.</dd></div>
-              <div><dt>zsh, bash</dt><dd>As they ship: no suggestions or highlighting.</dd></div>
-              <div><dt>zsh + plugins</dt><dd>compinit, zsh-autosuggestions and zsh-syntax-highlighting.</dd></div>
-              <div><dt>fish, nushell</dt><dd>Suggestions and highlighting built in.</dd></div>
+              <div><dt>Wayu</dt><dd>History suggestions and command timing enabled.</dd></div>
+              <div><dt>Zsh and Bash</dt><dd>Default settings.</dd></div>
+              <div><dt>Zsh + plugins</dt><dd>compinit, zsh-autosuggestions and zsh-syntax-highlighting.</dd></div>
+              <div><dt>Fish and Nushell</dt><dd>Built-in suggestions and highlighting.</dd></div>
             </dl>
           </div>
           <div class="bench-main">
@@ -2887,8 +2578,8 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 
         <div class="bench bench--second" id="bench-zsh">
           <div class="bench-side">
-            <h3>If you keep zsh</h3>
-            <p class="bench-side-text">The same setup loaded into zsh by wayu, next to a hand-written <code class="nw">.zshrc</code>, oh-my-zsh, antidote, zinit and sheldon. Measured with <a href="https://github.com/romkatv/zsh-bench">zsh-bench</a> on GitHub Actions runners.</p>
+            <h3>Zsh startup</h3>
+            <p class="bench-side-text">Compare Wayu v14 with a hand-written <code>.zshrc</code> and plugin managers on macOS or Linux.</p>
             <div class="seg" role="tablist" aria-label="Runner" id="zsh-platforms"></div>
           </div>
           <div class="bench-main">
@@ -3401,13 +3092,13 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
     <section id="manager" aria-labelledby="manager-title">
       <div class="wrap">
         <div class="sec-head">
-          <p class="sec-kicker"><span class="tag">Stable since 7.0</span> For zsh, bash and fish</p>
-          <h2 id="manager-title">One command per change. One file at&nbsp;startup.</h2>
-          <p>Add a PATH entry, an alias or an environment variable with a command. wayu stores it in <code class="nw">entries.json</code> and compiles it, with your <code class="nw">wayu.toml</code>, into the one file zsh, bash or fish load at startup. Each file is backed up before it is written.</p>
+          <p class="sec-kicker">Zsh, Bash and Fish</p>
+          <h2 id="manager-title">How a change reaches your shell</h2>
+          <p>Wayu saves entries in <code>entries.json</code> and generates a startup file for each shell. Edit <code>wayu.toml</code> to configure tools and the prompt, then run <code>wayu build</code>.</p>
         </div>
 
         <div class="trace" id="trace">
-          <div class="trace-head">
+          <div class="trace-head" id="features">
             <div class="tabs-list" role="tablist" aria-label="Follow one change from the command to your shell" id="trace-tabs">
               <button class="tabs-trigger" role="tab" type="button" id="tt-path" aria-controls="tp-path" aria-selected="true">PATH</button>
               <button class="tabs-trigger" role="tab" type="button" id="tt-alias" aria-controls="tp-alias" aria-selected="false" tabindex="-1">Aliases<span class="tab-more"> and constants</span></button>
@@ -3440,7 +3131,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <pre tabindex="0"><code><span class="fl"><span class="s-com"># === PATH (live-synced at each prompt) ===</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span> the function that applies the list, and its prompt hook</span></span><span class="fl">\_wayu_paths_apply cd92ab1e2676ad38 <span class="s-str">'/Users/ana/.cargo/bin'</span></span><span class="fl"><span class="s-kw">typeset</span> -U path PATH</span></code></pre>
 </figure>
 </div>
-<p class="trace-note">The same list is written to <code class="nw">path_sync.zsh</code>. Open zsh, bash and fish shells re-apply it from their prompt hook, so the new entry works without a restart.</p>
+<p class="trace-note">Open shells pick up PATH changes at the next prompt.</p>
 </div>
 </div>
 <div class="trace-panel is-off" role="tabpanel" id="tp-alias" aria-labelledby="tt-alias">
@@ -3468,7 +3159,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <pre tabindex="0"><code><span class="fl"><span class="s-com"># === Environment ===</span></span><span class="fl"><span class="s-kw">export</span> EDITOR=<span class="s-str">"nvim"</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl"><span class="s-com"># === Aliases ===</span></span><span class="fl"><span class="s-kw">alias</span> gs=<span class="s-str">'git status -sb'</span></span></code></pre>
 </figure>
 </div>
-<p class="trace-note">A plain constant can use <code class="nw">$HOME</code> or an earlier constant, and a value that looks like a credential is masked in lists, search results and dry-run previews. Open native sessions pick both up at their next command line.</p>
+<p class="trace-note">Constants can reference <code>$HOME</code> or an earlier constant. Open a new Zsh, Bash or Fish session to load new aliases and constants.</p>
 </div>
 </div>
 <div class="trace-panel is-off" role="tabpanel" id="tp-plugin" aria-labelledby="tt-plugin">
@@ -3497,7 +3188,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <pre tabindex="0"><code><span class="fl"><span class="s-com"># zsh-autosuggestions (priority: 100, template: source)</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span> loaded once per shell</span></span><span class="fl" style="--i:4">    <span class="s-kw">source</span> <span class="s-str">'/Users/ana/.local/share/wayu/plugins/zsh-autosuggestions/zsh-autosuggestions.plugin.zsh'</span></span></code></pre>
 </figure>
 </div>
-<p class="trace-note">From a built-in registry or a git URL. The recorded commit lets <code>wayu plugin restore</code> rebuild the same checkout on another machine. Plugins belong to zsh, bash and fish; the native shell has its own suggestions and highlighting.</p>
+<p class="trace-note">This plugin adds suggestions to Zsh. Run <code>wayu plugin restore</code> to recreate a missing checkout at the recorded revision.</p>
 </div>
 </div>
 <div class="trace-panel is-off" role="tabpanel" id="tp-tools" aria-labelledby="tt-tools">
@@ -3523,7 +3214,7 @@ core.zsh is compiled to bytecode (core.zsh.zwc) in the background</pre>
 <pre tabindex="0"><code><span class="fl"><span class="s-com"># === Tools (deferred) ===</span></span><span class="fl">_wayu_evalcache zoxide init zsh</span><span class="fl"><span class="s-com"># --- recipe: nvm (lazy) ---</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl"><span class="s-com"># === Login shell only ===</span></span><span class="fl"><span class="s-kw">if</span> [[ -o login ]]; <span class="s-kw">then</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl">_wayu_evalcache keychain --eval --quiet id_ed25519</span><span class="fl"><span class="s-kw">fi</span></span></code></pre>
 </figure>
 </div>
-<p class="trace-note"><code class="nw">zoxide init zsh</code> runs once: its output is cached and sourced until the zoxide binary changes. nvm loads on the first call to <code class="nw">nvm</code>, <code class="nw">node</code>, <code class="nw">npm</code> or <code class="nw">npx</code>. keychain runs in login shells only.</p>
+<p class="trace-note">Wayu caches the output of <code>zoxide init zsh</code> until the binary changes and loads nvm on first use.</p>
 </div>
 </div>
 <div class="trace-panel is-off" role="tabpanel" id="tp-prompt" aria-labelledby="tt-prompt">
@@ -3549,84 +3240,10 @@ core.zsh is compiled to bytecode (core.zsh.zwc) in the background</pre>
 <pre tabindex="0"><code><span class="fl"><span class="s-com"># === Prompt (wayu native, interactive shells) ===</span></span><span class="fl"><span class="s-kw">if</span> [[ -o interactive ]]; <span class="s-kw">then</span></span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl">_wayu_update_git_info() {</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl" style="--i:2">  { read -r l &lt; <span class="s-var">$g</span>/HEAD } 2&gt;/dev/null || <span class="s-kw">return</span> 0</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl">add-zsh-hook precmd _wayu_prompt_master</span><span class="fl"><span class="s-kw">fi</span></span></code></pre>
 </figure>
 </div>
-<p class="trace-note">Opt-in, for the native shell, zsh and fish; bash ignores the table. The git branch is read from <code class="nw">.git/HEAD</code>, without running git.</p>
+<p class="trace-note">The built-in prompt works in Wayu, Zsh and Fish. Bash ignores these settings.</p>
 </div>
 </div>
-          <p class="trace-foot">Excerpts of what wayu v16.0.0 printed and wrote in a throwaway home directory, shown as <code class="nw">/Users/ana</code>.</p>
-        </div>
-
-        <div class="ledger" id="features">
-          <div class="sub-head">
-            <h3>What it takes over.</h3>
-            <p>What other setups leave to rc files, plugin managers and separate tools is one command, or one line of <code class="nw">wayu.toml</code>.</p>
-          </div>
-          <table class="ledger-table">
-            <thead>
-              <tr><th scope="col">Instead of</th><th scope="col">With wayu</th><th scope="col">What you get</th></tr>
-            </thead>
-            <tbody>
-<tr>
-<td class="ledger-old" data-label="Instead of"><code>export PATH="…:$PATH"</code> in each rc file</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">PATH entries</span><code class="ledger-cmd">wayu path add ~/.cargo/bin</code></th>
-<td class="ledger-text">Keyed, validated, deduplicated. Open shells pick up a change at their next prompt.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of"><code class="nw">alias</code> and <code class="nw">export</code> blocks</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Aliases and constants</span><code class="ledger-cmd">wayu alias add gs 'git status -sb'</code></th>
-<td class="ledger-text">Stored once, compiled for each shell. Values that look like credentials are masked in lists, search results and previews.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">API keys in plaintext dotfiles</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Encrypted secrets</span><code class="ledger-cmd">wayu const add OPENAI_API_KEY --secret</code></th>
-<td class="ledger-text">Encrypted at rest, with the key in your OS keystore. Generated files hold the name. An original startup file or its backup can still contain plaintext.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">A hand-kept <code class="nw">~/bin</code></td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Scripts, any language</span><code class="ledger-cmd">wayu script new today --lang python</code></th>
-<td class="ledger-text">Swift, Python, Ruby, Node, Bun, shells, Perl, Lua. Swift, or a source with a build header, is compiled; the rest are linked into a dir on PATH.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">A separate plugin manager</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Plugins</span><code class="ledger-cmd">wayu plugin add autosuggestions</code></th>
-<td class="ledger-text">From a built-in registry or a git URL. Enable, disable, load priority, dependencies, conflict checks, and restore on a new machine.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">A prompt framework</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Native prompt</span><code class="ledger-cmd">[prompt] enabled = true</code></th>
-<td class="ledger-text">Opt-in, for the native shell, zsh and fish. Git branch read from <code class="nw">.git/HEAD</code> without running git, project contexts, async right prompt.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of"><code>eval "$(tool init zsh)"</code> on every start</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Tool loaders</span><code class="ledger-cmd">zoxide = { kind = "evalcache", args = "init zsh" }</code></th>
-<td class="ledger-text">Init output cached until the binary changes; nvm, conda and sdkman load on first call.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">Installer lines piling up in <code class="nw">.zshrc</code></td>
-<th scope="row" class="ledger-new"><span class="ledger-name">wayu optimize</span><code class="ledger-cmd">wayu optimize --dry-run</code></th>
-<td class="ledger-text">Moves tool init and completion lines, fpath edits, a second compinit, PATH exports and aliases from your rc file into wayu's cached init. Shows the diff first and backs the file up.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">zsh-autosuggestions and zsh-syntax-highlighting</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Suggestions and highlighting for zsh</span><code class="ledger-cmd">[autosuggest] enabled = true</code><code class="ledger-cmd">[settings] highlight = true</code></th>
-<td class="ledger-text">Opt-in and built into <code class="nw">core.zsh</code>: suggestions from history and highlighting with zsh's own lexer, from one redraw hook. With them on, the two plugins are not loaded.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">Functions pasted into <code class="nw">.zshrc</code></td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Functions</span><code class="ledger-cmd">wayu function add mkcd</code></th>
-<td class="ledger-text">One file per function, a skeleton opened in <code class="nw">$EDITOR</code>, sourced at startup.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">Bisecting <code class="nw">.zshrc</code> to find what broke</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Doctor</span><code class="ledger-cmd">wayu doctor</code></th>
-<td class="ledger-text">Checks PATH, config, scripts, plugins, backups, secrets and slow startup lines. Exits 78 on errors, so CI can gate on it.</td>
-</tr>
-<tr>
-<td class="ledger-old" data-label="Instead of">Grepping your own dotfiles</td>
-<th scope="row" class="ledger-new"><span class="ledger-name">Scriptable CLI</span><code class="ledger-cmd">wayu path list --json</code></th>
-<td class="ledger-text">Lists, search and doctor take <code class="nw">--json</code>; exit codes follow sysexits.h; <code class="nw">--dry-run</code> previews any write and every write is backed up.</td>
-</tr>
-            </tbody>
-          </table>
+          <p class="trace-foot"><a href="docs/config/#generated-files">Generated files</a> shown here come from Wayu v16.0.0 on Zsh.</p>
         </div>
       </div>
     </section>
@@ -3635,14 +3252,14 @@ core.zsh is compiled to bytecode (core.zsh.zwc) in the background</pre>
     <section id="secrets" aria-labelledby="secrets-title">
       <div class="wrap">
         <div class="sec-head">
-          <h2 id="secrets-title">API keys out of your&nbsp;dotfiles.</h2>
-          <p>A secret is a constant whose value is encrypted at rest. Generated shell code holds the name. If you move a plaintext secret with <code>wayu optimize</code>, the backup of the original startup file still contains its old value.</p>
+          <h2 id="secrets-title">Choose which commands get your secrets</h2>
+          <p>Use <code>--secret</code> to export a value when Zsh, Bash or Fish starts. Use <code>--run-only</code> to pass it to a single command.</p>
         </div>
 
         <ol class="steps">
           <li class="step">
-            <h3><span class="step-n" aria-hidden="true">1</span>Typed once, never echoed</h3>
-            <p>The value is read with hidden input, so it stays out of <code class="nw">ps</code> and your shell history.</p>
+            <h3><span class="step-n" aria-hidden="true">1</span>Enter the value privately</h3>
+            <p>Type the value at the hidden prompt to keep it out of your command history.</p>
             <figure class="term" aria-label="Adding an encrypted secret">
 <pre class="term-body term-body--wrap" tabindex="0"><span class="t-ac">$</span> wayu const add OPENAI_API_KEY --secret
 Value for OPENAI_API_KEY (input hidden):
@@ -3650,8 +3267,8 @@ Value for OPENAI_API_KEY (input hidden):
 </figure>
           </li>
           <li class="step">
-            <h3><span class="step-n" aria-hidden="true">2</span>Encrypted in <code class="nw">secrets.json</code></h3>
-            <p>ChaCha20-Poly1305 under a 256-bit master key, with a random nonce per value and the name as associated data. <code class="nw">entries.json</code> keeps only the name.</p>
+            <h3><span class="step-n" aria-hidden="true">2</span>Check what gets stored</h3>
+            <p>Wayu encrypts the value in <code>secrets.json</code>. The entry in <code>entries.json</code> records the name and flags.</p>
             <figure class="file" aria-label="entries.json">
 <div class="file-bar">entries.json</div>
 <pre tabindex="0"><code><span class="fl"><span class="s-var">"env"</span>: [</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl" style="--i:2">  {<span class="s-var">"name"</span>: <span class="s-str">"OPENAI_API_KEY"</span>, <span class="s-var">"secret"</span>: <span class="s-num">true</span>},</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl">]</span></code></pre>
@@ -3662,15 +3279,12 @@ Value for OPENAI_API_KEY (input hidden):
 </figure>
           </li>
           <li class="step">
-            <h3><span class="step-n" aria-hidden="true">3</span>Loaded at start, or for one command</h3>
-            <p>New shells export a secret from a session cache only you can read; <code class="nw">wayu secrets lock</code> deletes it. A <code class="nw">--run-only</code> secret is never exported: <code class="nw">wayu secrets run</code> hands it to one command.</p>
+            <h3><span class="step-n" aria-hidden="true">3</span>Limit access to one command</h3>
+            <p><code>wayu secrets run</code> passes a run-only secret to the command and its children. It skips the startup cache.</p>
             <figure class="term" aria-label="A run-only secret reaches one command">
 <pre class="term-body term-body--wrap" tabindex="0"><span class="t-ac">$</span> wayu const add GH_TOKEN --run-only
 Value for GH_TOKEN (input hidden):
 <span class="t-ok">✓ Secret added (encrypted) (run-only: wayu secrets run): GH_TOKEN</span>
-
-<span class="t-ac">$</span> echo ${GH_TOKEN:-not set}
-not set
 
 <span class="t-ac">$</span> wayu secrets run GH_TOKEN -- sh -c 'echo ${#GH_TOKEN} chars'
 40 chars</pre>
@@ -3680,24 +3294,24 @@ not set
 
         <div class="keys">
           <div class="keys-head">
-            <h3>Where the key lives</h3>
-            <p><code>[secrets] backend = "auto"</code> picks the first that fits. Each data directory has its own key, and <code class="nw">wayu secrets rekey</code> replaces it and re-encrypts everything. <a href="docs/config/#secrets">How secrets work</a></p>
+            <h3>Where Wayu keeps the key</h3>
+            <p>Each data directory has its own key. <a href="docs/config/#secrets">Choose a storage backend</a>.</p>
           </div>
           <dl class="keys-list">
             <div>
               <dt><span class="keys-where">macOS</span>Keychain</dt>
-              <dd>Login keychain, service <code class="nw">wayu-master-key</code>, written over stdin so the key is never on a command line.</dd>
+              <dd>Your login keychain stores the key under <code>wayu-master-key</code>.</dd>
             </div>
             <div>
               <dt><span class="keys-where">Linux</span>Secret Service</dt>
-              <dd>GNOME Keyring and other freedesktop Secret Service providers, through <code class="nw">secret-tool</code> from a system directory.</dd>
+              <dd>Wayu uses <code>secret-tool</code> with a provider such as GNOME Keyring.</dd>
             </div>
             <div>
               <dt><span class="keys-where">Fallback</span>Key file</dt>
-              <dd><code>~/.config/wayu/secret.key</code>, mode 0600, refused if others can read it. Keep it out of your dotfiles repo.</dd>
+              <dd>Keep <code>~/.config/wayu/secret.key</code> private and out of version control.</dd>
             </div>
           </dl>
-          <p class="keys-note">Sharing one encrypted store between machines is experimental until its independent review is done. <a href="docs/security-review/">Scope of the review</a></p>
+          <p class="keys-note"><code>--secret</code> uses a private plaintext cache that can outlast a login. Clear it with <code>wayu secrets lock</code>. Startup file backups may still contain old values. <a href="docs/security-review/">Sharing secrets across machines is experimental.</a></p>
         </div>
       </div>
     </section>
@@ -3708,8 +3322,8 @@ not set
         <div class="reel">
           <div class="reel-text">
             <div class="sec-head">
-              <h2 id="demo-title">29 seconds in a real&nbsp;terminal.</h2>
-              <p>The manager in zsh, from the first command to a clean health check. Recorded with <a href="https://github.com/charmbracelet/vhs">VHS</a> in a throwaway home directory; <a href="https://github.com/dvrd/wayu/tree/main/docs/demo">the tape is in the repository</a>.</p>
+              <h2 id="demo-title">Run a script with a secret</h2>
+              <p>Follow a Zsh session from the first PATH entry to <code>wayu doctor</code>. Select a step to jump to it.</p>
             </div>
             <ol class="chapters" id="chapters" aria-label="What the recording shows">
               <li><button class="chapter" type="button" data-seek="0"><span class="chapter-time">0:00</span><span class="chapter-name">A PATH entry and an alias</span></button></li>
@@ -3735,100 +3349,53 @@ not set
       </div>
     </section>
 
-    <!-- ============================ Compare ============================ -->
-    <section id="compare" aria-labelledby="cmp-title">
-      <div class="wrap">
-        <div class="sec-head">
-          <h2 id="cmp-title">Next to the shells you&nbsp;know.</h2>
-          <p>What each shell does as it ships, without plugins or extra tools. The rows where wayu falls short are in the table too.</p>
-        </div>
-        <div class="cmp-scroll">
-          <table class="cmp">
-            <thead>
-              <tr><th scope="col"><span class="sr-only">Capability</span></th><th scope="col" class="cmp-us">wayu</th><th scope="col">zsh</th><th scope="col">bash</th><th scope="col">fish</th><th scope="col">nushell</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Suggestions from history as you type</th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">plugin</span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="fish"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="nushell"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
-              <tr><th scope="row">Syntax highlighting as you type</th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">opt-in</span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">plugin</span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="fish"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="nushell"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
-              <tr><th scope="row">History picker<small>Ctrl+R opens a list to filter and choose from</small></th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">with duration and age</span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">incremental search</span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">incremental search</span></td><td data-shell="fish"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="nushell"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td></tr>
-              <tr><th scope="row">Directory jumps built in<small>z keywords, ranked by visits</small></th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">zoxide or a plugin</span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">zoxide</span></td><td data-shell="fish"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">zoxide</span></td><td data-shell="nushell"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">zoxide</span></td></tr>
-              <tr><th scope="row">Config changed by command, live in every open session<small>alias, PATH and constant add and remove</small></th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">edit the rc file</span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">edit the rc file</span></td><td data-shell="fish"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">universal variables</span></td><td data-shell="nushell"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">edit config.nu</span></td></tr>
-              <tr><th scope="row">Encrypted secrets<small>run-only secrets for a single command</small></th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="fish"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="nushell"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
-              <tr><th scope="row">The same setup loaded in zsh, bash and fish</th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="fish"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="nushell"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td></tr>
-              <tr><th scope="row">sh-style syntax<small>pipes, $(…), if/for/while, functions</small></th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">core subset</span></td><td data-shell="zsh"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="bash"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="fish"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">own syntax</span></td><td data-shell="nushell"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">own syntax</span></td></tr>
-              <tr><th scope="row">A script stops at its first failure, naming the line</th><td class="cmp-us" data-shell="wayu"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">by default</span></td><td data-shell="zsh"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">set -e, no line</span></td><td data-shell="bash"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">set -e, no line</span></td><td data-shell="fish"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span></td><td data-shell="nushell"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">stops; names nushell errors</span></td></tr>
-              <tr><th scope="row">Large plugin ecosystem</th><td class="cmp-us" data-shell="wayu"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">zsh, bash and fish plugins run in their own shell</span></td><td data-shell="zsh"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="bash"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="fish"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="nushell"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span><span class="cmp-note">growing</span></td></tr>
-              <tr><th scope="row">Mature for daily use</th><td class="cmp-us" data-shell="wayu"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">beta</span></td><td data-shell="zsh"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="bash"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="fish"><span class="mk mk--y"><svg aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Yes</span></span></td><td data-shell="nushell"><span class="mk mk--n"><svg aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">No</span></span><span class="cmp-note">pre-1.0</span></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="cmp-foot">zsh, bash, fish and nushell are mature shells with years of scripts and plugins behind them; wayu is in beta. You can keep using any of them: <code class="nw">wayu init</code> loads the same aliases, PATH entries, constants, secrets and plugins into zsh, bash and fish.</p>
-      </div>
-    </section>
-
     <!-- ============================== FAQ ============================== -->
     <section id="faq" aria-labelledby="faq-title">
       <div class="wrap faq">
         <div class="sec-head">
-          <h2 id="faq-title">Before you hand it your&nbsp;shell.</h2>
-          <p>Anything else: <a href="docs/">the docs</a>, or <a href="https://github.com/dvrd/wayu/issues">an issue on GitHub</a>.</p>
+          <h2 id="faq-title">Common questions</h2>
         </div>
         <div class="qa-list">
           <details class="qa">
-            <summary><span>Should I switch from zsh to the native shell?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>Can I keep my .zshrc and plugins?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>Try it first: it is in beta. Run <code class="nw">wayu</code> from the shell you use now and <code class="nw">exit</code> to go back; nothing about your zsh, bash or fish setup changes. Your managed functions written for those shells still run, in their own interpreter as a child process, so a <code class="nw">cd</code> inside one stays there. Write native functions for anything that should change the current session.</p>
-              <p>Plugins and rc files stay with their shell: the native shell has its own suggestions, Tab completion and highlighting instead. <a href="docs/cli/#native-shell">What the native shell supports</a></p>
+              <p>Yes. Load Wayu before Oh My Zsh and let one tool manage each plugin and prompt. <a href="docs/compatibility/">See setup examples</a>.</p>
             </div>
           </details>
           <details class="qa">
-            <summary><span>What does it change in my rc file, and how do I undo it?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>What changes when I run wayu init?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p><code class="nw">wayu init</code> asks before it adds one <code class="nw">source</code> line to your rc file (it only prints the line when it isn't run in a terminal). Everything else lives in <code class="nw">~/.config/wayu</code> and <code>~/.local/share/wayu</code>.</p>
-              <p>Wayu keeps up to five distinct restore points per backed-up file. Use <code class="nw">wayu backup list</code>, then <code>wayu backup restore entries --yes</code>. To uninstall, restore your rc file if <code class="nw">optimize</code> changed it, remove the line, uninstall wayu (<code>brew uninstall wayu</code>, or delete it from <code class="nw">~/.local/bin</code>), and delete those two directories and <code class="nw">~/.cache/wayu</code>. If you stored secrets, also delete the key: the <code class="nw">wayu-master-key</code> keychain item on macOS, or the <code class="nw">wayu</code> Secret Service item on Linux.</p>
+              <p>Wayu creates its configuration and data files. At a terminal, it asks before adding missing startup lines. Bash uses both <code>.bashrc</code> and a login profile. If you’re upgrading Bash integration, run <code>wayu init --shell bash</code> again. <a href="docs/cli/#wayu-init">Check which files Wayu reads</a>.</p>
             </div>
           </details>
           <details class="qa">
-            <summary><span>Can I keep oh-my-zsh, or my existing .zshrc?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>Can I import existing aliases and exports?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>Yes. <code class="nw">wayu init</code> offers to add one line to your rc file and wayu leaves the rest alone, so oh-my-zsh, a plugin manager or your own lines keep running; move things over at your own pace. <code>wayu optimize --dry-run</code> lists the lines after wayu's that it could take over, without changing anything.</p>
+              <p>Run <code>wayu optimize --dry-run</code> to preview line ranges without exposing values. Wayu starts after its loader and stops at the first statement that must stay in place. <a href="docs/cli/#wayu-optimize">See what can move</a>.</p>
             </div>
           </details>
           <details class="qa">
-            <summary><span>What exactly does <code class="nw">wayu optimize</code> touch?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>How do I undo a change?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>Only top-level lines that come <em>after</em> the line that loads wayu, in your shell's startup files: <code>eval "$(tool init zsh)"</code> and <code>source &lt;(tool completion zsh)</code> (cached instead), <code class="nw">fpath</code> edits, an extra <code class="nw">compinit</code>, PATH exports, aliases and exports. Anything inside <code class="nw">if</code>, loops, functions or here-documents stays. It prints a diff and exits without <code class="nw">--yes</code>; with it, the file is backed up and rewritten atomically. <a href="docs/cli/#wayu-optimize">Full rules</a></p>
+              <p>Run <code>wayu backup list</code> to find restore points. To undo an import, follow the restore commands Wayu printed for each startup file and the entries. Restoring entries rolls back PATH, aliases, constants and paired secrets together. <a href="docs/cli/#wayu-backup">Restore a backup</a>.</p>
             </div>
           </details>
           <details class="qa">
-            <summary><span>Is it fast?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>How do I check my setup?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>In <a href="#benchmarks">the benchmarks</a> the native shell draws its first prompt and runs a one-line script faster than bash, zsh, fish and nushell. Typing a character and running a command take about as long as in a bare bash or zsh, with history suggestions on. In zsh, bash and fish, wayu precomputes your setup into one file and caches tool <code class="nw">init</code> output, and CI fails any change that adds more than a fixed budget to their startup. <code class="nw">wayu build profile</code> times your own setup.</p>
+              <p>Run <code>wayu doctor</code> for configuration errors. Use <code>wayu build profile</code> to time startup in Zsh or Bash 5+. <a href="docs/cli/#wayu-doctor">Read the checks</a>.</p>
             </div>
           </details>
           <details class="qa">
-            <summary><span>How is wayu checked before a release?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>What changes when I upgrade?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>CI checks memory handling, real shell sessions, upgrades, failed writes, interrupted operations and a full filesystem. <a href="docs/validation/">See the gates, retained evidence and limits</a></p>
-              <p>Automated sessions do not replace multi-day use. Multi-machine secrets remain experimental while their independent review is pending.</p>
+              <p>Read the <a href="docs/upgrading/">upgrade notes</a> before changing major versions. Wayu backs up and migrates older data formats automatically. <a href="docs/stability/">See the stability policy</a>.</p>
             </div>
           </details>
           <details class="qa">
-            <summary><span>Which platforms and shells?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
+            <summary><span>How do I report a security issue?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
             <div class="qa-body">
-              <p>Prebuilt binaries for macOS 15 or later (Apple silicon and Intel) and Linux on x86_64 and arm64 (glibc), through Homebrew or the install script. Anything else: build from source with Odin. Tested with zsh 5.9, bash 3.2 and 5.x and fish 4.x, on macOS 15, 26 and 27 and Ubuntu 24.04. Windows is not supported.</p>
-            </div>
-          </details>
-          <details class="qa">
-            <summary><span>Will an upgrade break my setup?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-            <div class="qa-body">
-              <p>Under the stability policy, commands, flags, exit codes, <code class="nw">--json</code> shapes, <code class="nw">wayu.toml</code> keys and data files are stable within a major version. A release that changes a data format or moves a file migrates yours automatically (backup first), and the policy calls for a warning at least one minor release before removal. <a href="docs/stability/">Stability guarantees</a></p>
-            </div>
-          </details>
-          <details class="qa">
-            <summary><span>How do I report a security problem?</span><svg aria-hidden="true"><use href="#i-plus"/></svg></summary>
-            <div class="qa-body">
-              <p>Privately, through GitHub's <a href="https://github.com/dvrd/wayu/security/advisories/new">Report a vulnerability</a>, not in a public issue. Only the latest release gets security fixes: a fix ships as a normal release, and the advisory is published once you can upgrade. <a href="https://github.com/dvrd/wayu/blob/main/SECURITY.md">Security policy</a></p>
+              <p>Use <a href="https://github.com/dvrd/wayu/security/advisories/new">GitHub’s private reporting form</a>. Only the latest release receives security fixes.</p>
             </div>
           </details>
         </div>
@@ -3839,8 +3406,8 @@ not set
     <section class="install" id="install" aria-labelledby="install-title">
       <div class="wrap">
         <div class="sec-head">
-          <h2 id="install-title">Try it without giving&nbsp;up your shell.</h2>
-          <p>Prebuilt for macOS 15 or later (Apple silicon and Intel) and Linux (x86_64 and arm64, glibc). Anything else: build from source with Odin.</p>
+          <h2 id="install-title">Install Wayu</h2>
+          <p>Prebuilt for macOS 15 or later and Linux with glibc on ARM64 and x86-64.</p>
         </div>
 
         <div class="install-grid">
@@ -3856,17 +3423,15 @@ not set
             </div>
             <div class="install-panel" role="tabpanel" id="in-brew" aria-labelledby="in-brew-tab">
               <h3 class="install-name">Homebrew</h3>
-              <pre class="term-body term-body--wrap"><span class="t-ac" aria-hidden="true">$ </span>brew tap dvrd/wayu
-<span class="t-ac" aria-hidden="true">$ </span>brew install wayu</pre>
-              <pre class="copy-src" id="in-brew-text" hidden>brew tap dvrd/wayu
-brew install wayu</pre>
-              <p class="install-hint">Upgrades come with <code class="nw">brew upgrade</code>.</p>
+              <pre class="term-body term-body--wrap"><span class="t-ac" aria-hidden="true">$ </span>brew install dvrd/wayu/wayu</pre>
+              <pre class="copy-src" id="in-brew-text" hidden>brew install dvrd/wayu/wayu</pre>
+              <p class="install-hint">Update with <code class="nw">brew upgrade wayu</code>.</p>
             </div>
             <div class="install-panel is-off" role="tabpanel" id="in-sh" aria-labelledby="in-sh-tab">
               <h3 class="install-name">Script</h3>
               <pre class="term-body term-body--wrap"><span class="t-ac" aria-hidden="true">$ </span>curl -fsSL https://wayu.dvrd.io/install.sh | sh</pre>
               <pre class="copy-src" id="in-sh-text" hidden>curl -fsSL https://wayu.dvrd.io/install.sh | sh</pre>
-              <p class="install-hint">Downloads the release for your OS and CPU, verifies its SHA-256 and installs to <code class="nw">~/.local/bin</code>. Nothing runs as root. <a href="https://github.com/dvrd/wayu/blob/main/docs/install.sh">Read the script</a></p>
+              <p class="install-hint">The <a href="https://github.com/dvrd/wayu/blob/main/docs/install.sh">install script</a> verifies the download and installs Wayu in <code>~/.local/bin</code>.</p>
             </div>
             <div class="install-panel is-off" role="tabpanel" id="in-src" aria-labelledby="in-src-tab">
               <h3 class="install-name">From source</h3>
@@ -3874,7 +3439,7 @@ brew install wayu</pre>
 <span class="t-ac" aria-hidden="true">$ </span>odin build build -out:build_it &amp;&amp; ./build_it install</pre>
               <pre class="copy-src" id="in-src-text" hidden>git clone https://github.com/dvrd/wayu &amp;&amp; cd wayu
 odin build build -out:build_it &amp;&amp; ./build_it install</pre>
-              <p class="install-hint">Needs the Odin compiler commit pinned in <code>.github/odin-release</code>. <a href="https://github.com/dvrd/wayu#from-source">How to build it</a></p>
+              <p class="install-hint">Use the <a href="https://github.com/dvrd/wayu#from-source">pinned Odin compiler</a>. Run the installer as your regular user.</p>
             </div>
           </div>
 
@@ -3886,19 +3451,19 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
           </div>
 
           <div class="install-next">
-          <h3 class="next-title">Three commands to start with</h3>
+          <h3 class="next-title">After installation</h3>
           <ol class="next">
             <li>
+              <code class="next-cmd">wayu --version</code>
+              <p>Verify that your shell can find Wayu.</p>
+            </li>
+            <li>
               <code class="next-cmd">wayu</code>
-              <p>Starts the native shell from the shell you use now. <code class="nw">exit</code> goes back, and nothing about your zsh, bash or fish setup has changed.</p>
+              <p>Try the native shell. Type <code>exit</code> to return.</p>
             </li>
             <li>
               <code class="next-cmd">wayu init</code>
-              <p>Offers to add one line to your rc file, so zsh, bash or fish load your entries too. It asks first.</p>
-            </li>
-            <li>
-              <code class="next-cmd">wayu doctor</code>
-              <p>Checks the whole setup, and exits 78 when a check reports an error.</p>
+              <p>Set up the shell named by <code>$SHELL</code>, then open a new terminal.</p>
             </li>
           </ol>
           </div>
@@ -3912,7 +3477,7 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       <div class="foot">
         <div class="foot-brand">
           <a class="brand" href="#top" aria-label="wayu, back to top"><span class="brand-dot" aria-hidden="true"></span>wayu</a>
-          <p>A native shell and shell configuration manager for zsh, bash and fish. MIT licensed, written in <a href="https://odin-lang.org">Odin</a>.</p>
+          <p>Written in <a href="https://odin-lang.org">Odin</a> for macOS and Linux.</p>
         </div>
         <nav aria-labelledby="f-docs"><h2 id="f-docs">Docs</h2>
           <ul>

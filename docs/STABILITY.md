@@ -1,9 +1,8 @@
 # Stability guarantees
 
-What a wayu release promises from 7.0 on, and what it does not. Version numbers follow [Semantic Versioning](https://semver.org):
-anything listed under "Stable" changes only in a major release, and every
-such change is listed under "⚠ Upgrade notes" in the release and in
-[UPGRADING.md](UPGRADING.md).
+Since Wayu 7.0, changes to the features below require a major release.
+Check the [upgrade notes](UPGRADING.md) before updating. Wayu follows
+[Semantic Versioning](https://semver.org).
 
 ## Stable (changes only in a major release)
 

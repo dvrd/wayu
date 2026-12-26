@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Security review · wayu docs</title>
-  <meta name="description" content="Scope and evidence for the pending independent review of multi-machine secrets." />
+  <meta name="description" content="Check the review status of experimental multi-machine secrets." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/security-review/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="Security review · wayu docs" />
-  <meta property="og:description" content="Scope and evidence for the pending independent review of multi-machine secrets." />
+  <meta property="og:description" content="Check the review status of experimental multi-machine secrets." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/security-review/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Security review · wayu docs" />
-  <meta name="twitter:description" content="Scope and evidence for the pending independent review of multi-machine secrets." />
+  <meta name="twitter:description" content="Check the review status of experimental multi-machine secrets." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -128,10 +128,9 @@
       <article class="doc" id="article">
         <p class="doc-meta"><span class="crumb">Evidence</span><a href="https://github.com/dvrd/wayu/blob/main/docs/security-review.md">Source: docs/security-review.md</a></p>
         <div class="md">
-<h1 id="multi-machine-secrets-independent-review-brief">Multi-machine secrets: independent review brief</h1>
-<p>Status: <strong>independent review pending</strong>. The version 2 protocol remains
-experimental. Repository tests, sanitizer runs and this brief are preparation
-for review; they are not an independent assessment or cryptographic sign-off.</p>
+<h1 id="independent-review-of-multi-machine-secrets">Independent review of multi-machine secrets</h1>
+<p>Sharing an encrypted store between machines is <strong>experimental</strong>. Independent
+review is pending. This brief describes what the review needs to cover.</p>
 <h2 id="scope-and-trust-boundaries">Scope and trust boundaries<a class="anchor" href="#scope-and-trust-boundaries" aria-label="Link to this section">#</a></h2>
 <p>Review a named source commit and the exact source hashes from
 <code>tests/release/security_evidence.rb</code>. Cover both successful operations and

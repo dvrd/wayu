@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>CLI reference · wayu docs</title>
-  <meta name="description" content="Every command, action and flag, the JSON output and the exit codes." />
+  <meta name="description" content="Look up commands, flags, JSON output and exit codes." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/cli/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="CLI reference · wayu docs" />
-  <meta property="og:description" content="Every command, action and flag, the JSON output and the exit codes." />
+  <meta property="og:description" content="Look up commands, flags, JSON output and exit codes." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/cli/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="CLI reference · wayu docs" />
-  <meta name="twitter:description" content="Every command, action and flag, the JSON output and the exit codes." />
+  <meta name="twitter:description" content="Look up commands, flags, JSON output and exit codes." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -136,15 +136,9 @@ wayu &lt;file.wy&gt; [args...]               # run a Wayu script
 wayu -c &lt;command&gt;                      # evaluate a command and return its status
 wayu &lt;command&gt; [&lt;action&gt;] [arguments] [flags]
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Every command, action word, command flag and <code class="nw">--json</code> support listed here
-comes from one table in the source, <code class="nw">WAYU_COMMAND_SPECS</code>
-(<code class="nw">src/completions.odin</code>), which also drives dispatch, <code class="nw">wayu help</code> and
-wayu&#39;s own shell completions. <code class="nw">tests/unit/test_cli_doc.odin</code> fails when this
-file misses a command, alias, action or flag from that table, and
-<code>tests/integration/exit_codes.odin</code> runs the <a href="#exit-code-examples">exit code
-examples</a> below.</p>
-<p>The config file format is described in <a href="/docs/config/">config-reference.md</a>;
-behavior changes between releases in <a href="/docs/upgrading/">UPGRADING.md</a>.</p>
+<p>Run <code class="nw">wayu help</code> to list commands or <code class="nw">wayu &lt;command&gt; --help</code> for a specific
+command. See <a href="/docs/config/">Configuration</a> for file formats and
+<a href="/docs/upgrading/">Upgrading</a> for changes by release.</p>
 <ul>
 <li><a href="#global-flags">Global flags</a>
 </li>
@@ -1497,13 +1491,14 @@ every mode but <code class="nw">--notify</code>) says so, for example:</p>
 <p>An existing run-only secret stays run-only when a moved export updates it.
 Without <code class="nw">--yes</code>, wayu shows the line ranges and the list of what moves.
 It hides startup text, values, directories and generator arguments in
-the preview, <code class="nw">--check</code>, the prompt notice and <code class="nw">doctor</code>. It
-then exits <code class="nw">64</code>; <code class="nw">--dry-run</code> prints the same and exits <code class="nw">0</code>. With <code class="nw">--yes</code> each
-changed file is backed up (<code>wayu backup restore .zshrc --yes</code> undoes it;
-entries.json is backed up too; a moved secret stays in plaintext in that rc
-backup until it is deleted or rotates out), rewritten atomically, entries.json updated
-under the config lock and the init files regenerated. A second run finds
-nothing and exits <code class="nw">0</code>.</p>
+the preview, <code class="nw">--check</code>, the prompt notice and <code class="nw">doctor</code>. If there are changes,
+the preview exits <code class="nw">64</code> unless you use <code class="nw">--dry-run</code>, which exits <code class="nw">0</code>. An empty
+plan exits <code class="nw">0</code>.</p>
+<p>With <code class="nw">--yes</code>, Wayu backs up the affected files, rewrites each startup file
+atomically, updates entries under the config lock and regenerates the init
+files. A startup file backup can retain plaintext secrets until you delete it
+or it rotates out. To undo the move, follow the printed restore commands for
+each startup file and <a href="#wayu-backup">restore the entries</a>.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>

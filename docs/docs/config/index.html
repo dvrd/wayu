@@ -5,11 +5,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Configuration · wayu docs</title>
-  <meta name="description" content="wayu.toml, entries.json, hooks, plugins and the files wayu generates." />
+  <meta name="description" content="Find your files and configure tools, prompts and secrets." />
   <link rel="canonical" href="https://wayu.dvrd.io/docs/config/" />
   <meta property="og:site_name" content="wayu" />
   <meta property="og:title" content="Configuration · wayu docs" />
-  <meta property="og:description" content="wayu.toml, entries.json, hooks, plugins and the files wayu generates." />
+  <meta property="og:description" content="Find your files and configure tools, prompts and secrets." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://wayu.dvrd.io/docs/config/" />
   <meta property="og:image" content="https://wayu.dvrd.io/og.png" />
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Configuration · wayu docs" />
-  <meta name="twitter:description" content="wayu.toml, entries.json, hooks, plugins and the files wayu generates." />
+  <meta name="twitter:description" content="Find your files and configure tools, prompts and secrets." />
   <meta name="twitter:image" content="https://wayu.dvrd.io/og.png" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -129,18 +129,10 @@
         <p class="doc-meta"><span class="crumb">Reference</span><a href="https://github.com/dvrd/wayu/blob/main/docs/config-reference.md">Source: docs/config-reference.md</a></p>
         <div class="md">
 <h1 id="wayu-configuration-reference">wayu configuration reference</h1>
-<p>Everything wayu reads: <code class="nw">wayu.toml</code> (every table and key), what wayu manages
-for you (<code class="nw">entries.json</code>: PATH entries, aliases, constants; <code class="nw">functions/</code>,
-<code class="nw">scripts/</code>, <code class="nw">completions/</code>), the other files you may edit (<code class="nw">hooks.conf</code>,
-<code class="nw">plugins.json</code>, <code class="nw">extra.&lt;ext&gt;</code>, <code class="nw">tools.&lt;ext&gt;</code>, <code class="nw">alias-sources.conf</code>), where
-they live, and which files are generated.</p>
-<ul>
-<li>Commands and flags: <a href="/docs/cli/">cli.md</a>.
-</li>
-<li>Behavior changes between versions: <a href="/docs/upgrading/">UPGRADING.md</a>.
-</li>
-</ul>
-<p><code class="nw">&lt;ext&gt;</code> below is the shell&#39;s extension: <code class="nw">zsh</code>, <code class="nw">bash</code> or <code class="nw">fish</code>.</p>
+<p>Edit <code class="nw">wayu.toml</code> to change settings, tools and the prompt. Run <code class="nw">wayu toml validate</code>
+to check your changes, then <code class="nw">wayu build</code> to apply them. Manage PATH entries,
+aliases and environment variables with the <a href="/docs/cli/#commands">CLI</a>.</p>
+<p>In filenames, <code class="nw">&lt;ext&gt;</code> stands for <code class="nw">zsh</code>, <code class="nw">bash</code> or <code class="nw">fish</code>.</p>
 <h2 id="contents">Contents<a class="anchor" href="#contents" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><a href="#directories">Directories</a>

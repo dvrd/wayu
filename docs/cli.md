@@ -9,16 +9,9 @@ wayu -c <command>                      # evaluate a command and return its statu
 wayu <command> [<action>] [arguments] [flags]
 ```
 
-Every command, action word, command flag and `--json` support listed here
-comes from one table in the source, `WAYU_COMMAND_SPECS`
-(`src/completions.odin`), which also drives dispatch, `wayu help` and
-wayu's own shell completions. `tests/unit/test_cli_doc.odin` fails when this
-file misses a command, alias, action or flag from that table, and
-`tests/integration/exit_codes.odin` runs the [exit code
-examples](#exit-code-examples) below.
-
-The config file format is described in [config-reference.md](config-reference.md);
-behavior changes between releases in [UPGRADING.md](UPGRADING.md).
+Run `wayu help` to list commands or `wayu <command> --help` for a specific
+command. See [Configuration](config-reference.md) for file formats and
+[Upgrading](UPGRADING.md) for changes by release.
 
 - [Global flags](#global-flags)
 - [Where flags are recognised](#where-flags-are-recognised)
@@ -849,13 +842,15 @@ every mode but `--notify`) says so, for example:
 An existing run-only secret stays run-only when a moved export updates it.
 Without `--yes`, wayu shows the line ranges and the list of what moves.
 It hides startup text, values, directories and generator arguments in
-the preview, `--check`, the prompt notice and `doctor`. It
-then exits `64`; `--dry-run` prints the same and exits `0`. With `--yes` each
-changed file is backed up (`wayu backup restore .zshrc --yes` undoes it;
-entries.json is backed up too; a moved secret stays in plaintext in that rc
-backup until it is deleted or rotates out), rewritten atomically, entries.json updated
-under the config lock and the init files regenerated. A second run finds
-nothing and exits `0`.
+the preview, `--check`, the prompt notice and `doctor`. If there are changes,
+the preview exits `64` unless you use `--dry-run`, which exits `0`. An empty
+plan exits `0`.
+
+With `--yes`, Wayu backs up the affected files, rewrites each startup file
+atomically, updates entries under the config lock and regenerates the init
+files. A startup file backup can retain plaintext secrets until you delete it
+or it rotates out. To undo the move, follow the printed restore commands for
+each startup file and [restore the entries](#wayu-backup).
 
 | Flag | |
 |---|---|
