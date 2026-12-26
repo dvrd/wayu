@@ -632,8 +632,8 @@ X25519 identity (`AGE-SECRET-KEY-1…`, kept by the `[secrets]` backend), and
 `secrets.json` version 2 wraps one data key to every machine's recipient
 (`age1…`); see [config-reference.md](config-reference.md#multi-machine-secrets-experimental).
 Experimental: these actions and the version 2 format may change in a minor
-release (a format change still migrates automatically). The first use prints
-a one-time notice on stderr.
+release (a format change still migrates automatically). The first command
+that can make changes prints a one-time notice on stderr.
 
 ```bash
 wayu secrets identity                              # on the new machine B: prints age1…
@@ -653,7 +653,10 @@ wayu secrets adopt --yes                           # prints the same fingerprint
   prints the data key's fingerprint (`data key fingerprint: …`) and, for
   another machine, the `adopt` step to run there. `65`: bad or reserved recipient
   (post-quantum `age1pq1…` is reserved, not supported), bad name, duplicate
-  name or recipient. `64`: missing `--name` for another machine.
+  name or recipient, or more than 64 recipients. `64`: missing `--name` for another machine.
+  For names like `-desk` or `help`, use `--name=-desk` when adding,
+  `recipient rename -- -desk help` to rename and
+  `recipient rm --yes -- help` to remove.
 - `recipient rm <NAME> --yes` drops the machine and always rotates: a new
   data key, every value re-encrypted, re-wrapped to the remaining recipients,
   a rotation proof appended, the session cache and backup copies of
@@ -667,8 +670,10 @@ wayu secrets adopt --yes                           # prints the same fingerprint
   machine or the last recipient is refused (`65`). Without `--yes`: `64`.
   An entry that fails the stanza check is dropped before the check runs on
   the rest, so the `rm` an error names always works.
-- `recipient rename <OLD> <NEW>`, `recipient list [--json]` (marks this
-  machine; also prints the data key's fingerprint).
+- `recipient rename <OLD> <NEW>` changes the name.
+  `recipient list [--json]` marks this machine and shows the fingerprint of
+  its locally pinned key. An unadopted machine has no pin. If the file names
+  another key, Wayu warns on stderr. Listing never adopts that key.
 - `rekey` on a version 2 store makes a new data key, wraps it to every
   recipient and appends a rotation proof.
 - Each machine caches the data key it verified in the backend's existing
@@ -1039,7 +1044,7 @@ keys may be added, existing ones keep their meaning.
 | `plugin list` | `{"plugins": [{"name", "enabled": bool, "priority": int, "shell", "url", "commit", "installed_path", "conflicts": [{"kind", "name", "with"}]}], "count": int, "enabled": int}` |
 | `backup list` | `{"backups": [{"file", "count": int, "entries": [{"index": int, "timestamp", "size_bytes": int, "path", "pre_restore": bool}]}]}` |
 | `script list` | `{"scripts": [{"name", "lang", "source", "bin", "compiled": bool, "stale": bool}], "count": int}` |
-| `secrets recipient list` | `{"recipients": [{"name", "recipient", "this_machine": bool}], "key_id", "recovery": bool}` (experimental); a version 1 store has `"recipients": []` and `"key_id": ""` |
+| `secrets recipient list` | `{"recipients": [{"name", "recipient", "this_machine": bool}], "key_id", "recovery": bool}` (experimental). `key_id` is the local pin, empty on version 1 or before adoption. A version 1 store has `"recipients": []` |
 | `search QUERY` | `{"query", "results": [{"type", "name", "value", "match", "field", "score": int}], "count": int}`; `field` is always `name`; an encrypted constant adds `"secret": true` (its `value` is `""`) |
 | `doctor` | `{"checks": [{"name", "status", "message", "fixable": bool}], "summary": {"ok", "warnings", "errors", "info", "fixable"}}` |
 

@@ -8,6 +8,12 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Multi-machine secrets.** `secrets recipient list` now reports the
+  fingerprint pinned locally, or an empty JSON `key_id` before adoption.
+  Wayu accepts up to 64 recipients per store and checks all stanzas before
+  adopting a key. Use `secrets recipient rm --yes -- -desk` for a name
+  starting with a dash. List commands no longer finish interrupted rekeys.
+
 - **Encrypted constants.** Hidden terminal input now rejects multiline
   pastes. Pipe multiline values instead. New secret values and recovery
   passphrases are limited to 1 MiB, and writes that would make

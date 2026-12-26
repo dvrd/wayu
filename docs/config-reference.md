@@ -762,7 +762,7 @@ reading a newer version exits `78` naming the upgrade.
   a migrated store's data key is its 7.0 master key).
 - `key_id`: the data key's fingerprint, the first 8 bytes of
   HKDF-SHA256(key, info `wayu/secrets/key-id`) in lower-case hex.
-- `recipients` (at least one, sorted by name): `name` is 1-64 of
+- `recipients` (1–64, sorted by name): `name` is 1-64 of
   `A-Z a-z 0-9 . _ -`, unique; `recipient` an age X25519 recipient
   (bech32 `age1…`, unique; `age1pq1…` is reserved and refused); `stanza` the
   data key wrapped as in age's X25519 recipient type (HKDF-SHA256 with salt
@@ -792,14 +792,15 @@ reading a newer version exits `78` naming the upgrade.
   replace it (`recovery rm --yes`, `recovery add`) when the removed machine
   knew it.
 - Strict like version 1: unknown fields (at any level), duplicate keys,
-  names or recipients, a bad `key_id`, an empty recipient list or more than
+  names or recipients, a bad `key_id`, a recipient count outside 1–64 or more than
   16 rotations make the file malformed (`78`).
 
 What each machine verified is kept after the cached key in its master-key
 item (the backend's item, or `secret.key`), never in `secrets.json`:
 `;v=2;r=NAME:age1…,…;x=NAME:age1…,…;s=KEYID,…` — it has read version 2,
 the recipients it last verified, the ones it saw removed and the data keys
-it replaced (32 kept). From then on a version 1 `secrets.json` (a
+it replaced (32 kept). Wayu limits the encoded key and local state to
+16 KiB including the trailing newline. From then on a version 1 `secrets.json` (a
 downgrade) and a store under a replaced key (a rollback) are errors (`78`)
 naming the fix, and wayu 7.0 cannot read that item (it reads only the key
 of a one-machine item, which has no state). Not detected: an older copy of

@@ -54,6 +54,7 @@ import "core:strings"
 import "core:sys/posix"
 
 SECRETS_MAX_ROTATIONS :: 16
+SECRETS_MAX_RECIPIENTS :: 64
 SECRETS_KEY_ID_LEN :: 16 // hex digits
 SECRETS_RECIPIENT_NAME_MAX :: 64
 SECRETS_RECOVERY_KDF :: "argon2id"
@@ -482,7 +483,7 @@ stanza_equal :: proc(a, b: string) -> bool {
 	)
 }
 
-// The first recipient (or "recovery") whose stanza is not the one `key`
+// The first recipient (or RECOVERY_LABEL) whose stanza is not the one `key`
 // gives: "" when all match. A mismatch means the entry was not written by
 // wayu with this key (injected, renamed, swapped).
 secrets_recipients_check :: proc(s: ^Secrets_Store, key: [SECRETS_KEY_SIZE]byte) -> string {
@@ -499,10 +500,40 @@ secrets_recipients_check :: proc(s: ^Secrets_Store, key: [SECRETS_KEY_SIZE]byte)
 		same := ok && stanza_equal(want, s.recovery.stanza)
 		delete(want)
 		if !same {
-			return "recovery"
+			return RECOVERY_LABEL
 		}
 	}
 	return ""
+}
+
+// Keep valid names beginning with '-' (and the CLI help word) usable
+// verbatim, including in the commands suggested by diagnostics.
+@(private = "file")
+recipient_literal :: proc(name: string) -> bool {
+	return strings.has_prefix(name, "-") || name == "help"
+}
+
+@(private = "file")
+recipient_name_flag :: proc(name: string) -> string {
+	return fmt.tprintf("--name=%s" if recipient_literal(name) else "--name %s", name)
+}
+
+@(private = "file")
+recipient_rm_command :: proc(name: string) -> string {
+	if name == RECOVERY_LABEL {
+		return "wayu secrets recovery rm --yes"
+	}
+
+	if recipient_literal(name) {
+		return fmt.tprintf("wayu secrets recipient rm --yes -- %s", name)
+	}
+
+	return fmt.tprintf("wayu secrets recipient rm %s --yes", name)
+}
+
+@(private = "file")
+recipient_label :: proc(name: string) -> string {
+	return "recovery" if name == RECOVERY_LABEL else name
 }
 
 // secrets_recipients_check, exiting EXIT_CONFIG with the fix on a mismatch.
@@ -511,14 +542,11 @@ secrets_recipients_check_or_exit :: proc(s: ^Secrets_Store, key: [SECRETS_KEY_SI
 	if len(bad) == 0 {
 		return
 	}
-	fix :=
-		"wayu secrets recovery rm --yes" if \
-			bad == "recovery" else \
-			fmt.tprintf("wayu secrets recipient rm %s --yes", bad)
+	fix := recipient_rm_command(bad)
 	print_error_simple(
 		"%s: the stanza of %s was not written by wayu with data key %s (an entry added or changed by hand, or a tampered file): nothing was changed. Check the file's history; to drop the entry, run: %s",
 		secrets_store_path(),
-		bad,
+		recipient_label(bad),
 		s.key_id,
 		fix,
 	)
@@ -579,6 +607,10 @@ secrets_recipient_put :: proc(
 	key: [SECRETS_KEY_SIZE]byte,
 	name, recipient: string,
 ) -> bool {
+	if len(s.recipients) >= SECRETS_MAX_RECIPIENTS && secrets_recipient_find(s, name) < 0 {
+		return false
+	}
+
 	st, ok := secrets_stanza_make(key, name, recipient)
 	if !ok {
 		return false
@@ -795,6 +827,10 @@ secrets_store_parse_header :: proc(doc: json.Object, s: ^Secrets_Store) -> strin
 	if len(list) == 0 {
 		return "\"recipients\" is empty (a version 2 store has at least one machine)"
 	}
+	if len(list) > SECRETS_MAX_RECIPIENTS {
+		return fmt.tprintf("too many recipients (maximum %d)", SECRETS_MAX_RECIPIENTS)
+	}
+
 	for item in list {
 		obj, o_ok := item.(json.Object)
 		if !o_ok {
@@ -1107,6 +1143,10 @@ secrets_local_parse :: proc(text: string) -> (l: Secrets_Local, ok: bool) {
 			l.multi = true
 		case "r", "x":
 			list := local_recipients_parse(v) or_return
+			if len(list) > (SECRETS_MAX_RECIPIENTS if k == "r" else SECRETS_LOCAL_MAX) {
+				return {}, false
+			}
+
 			if k == "r" {
 				l.recipients = list
 			} else {
@@ -1116,7 +1156,7 @@ secrets_local_parse :: proc(text: string) -> (l: Secrets_Local, ok: bool) {
 			ids := make([dynamic]string, context.temp_allocator)
 			vr := v
 			for id in strings.split_iterator(&vr, ",") {
-				if !key_id_valid(id) {
+				if !key_id_valid(id) || len(ids) >= SECRETS_LOCAL_MAX {
 					return {}, false
 				}
 				append(&ids, id)
@@ -1177,7 +1217,10 @@ secrets_local_next :: proc(
 ) -> Secrets_Local {
 	cur := local_recipients_of(s)
 	removed := make([dynamic]Local_Recipient, context.temp_allocator)
-	for group in ([3][]Local_Recipient{prev.removed, prev.recipients, removed_now}) {
+	// A removal rotates the data key. An incomplete snapshot under the same
+	// key is insufficient evidence to record a recipient as revoked.
+	prior := prev.recipients if len(replaced) > 0 else nil
+	for group in ([3][]Local_Recipient{prev.removed, prior, removed_now}) {
 		for r in group {
 			if local_find(cur, r.recipient) < 0 && local_find(removed[:], r.recipient) < 0 {
 				append(&removed, r)
@@ -1235,6 +1278,7 @@ local_set_differs :: proc(list: []Local_Recipient, s: ^Secrets_Store) -> bool {
 // naming `adopt`, which rewrites it.
 secrets_key_load_local :: proc(
 	backend: Secrets_Backend,
+	migrate := true,
 ) -> (
 	key: [SECRETS_KEY_SIZE]byte,
 	local: Secrets_Local,
@@ -1242,7 +1286,7 @@ secrets_key_load_local :: proc(
 	msg: string,
 ) {
 	text: string
-	key, text, status, msg = secrets_key_load_item(backend)
+	key, text, status, msg = secrets_key_load_item(backend, migrate)
 	if status != .OK {
 		return
 	}
@@ -1284,6 +1328,32 @@ secrets_key_pin :: proc(
 	return
 }
 
+// A second backend read that fails or sees another key must never
+// silently discard this machine's pin or rotation history.
+@(private = "file")
+secrets_local_for_write :: proc(
+	backend: Secrets_Backend,
+	key: [SECRETS_KEY_SIZE]byte,
+) -> Secrets_Local {
+	current, local, status, msg := secrets_key_load_local(backend)
+	defer crypto.zero_explicit(&current, size_of(current))
+
+	if status == .UNAVAILABLE || status == .INVALID {
+		exit_with_secret_error(msg)
+	}
+
+	expected := key
+	defer crypto.zero_explicit(&expected, size_of(expected))
+
+	if status != .OK || crypto.compare_constant_time(current[:], expected[:]) != 1 {
+		exit_with_secret_error(
+			"the pinned data key changed during this command. Check the backend and retry",
+		)
+	}
+
+	return local
+}
+
 // The key item states (old, new) for a rotation of `s` from old_key (`s`
 // already re-wrapped to the new key).
 secrets_local_states_for_rotation :: proc(
@@ -1294,12 +1364,8 @@ secrets_local_states_for_rotation :: proc(
 ) -> (
 	old_state, new_state: string,
 ) {
-	_, text, status, _ := secrets_key_load_item(backend)
-	prev: Secrets_Local
-	if status == .OK {
-		prev, _ = secrets_local_parse(text)
-		old_state = text
-	}
+	prev := secrets_local_for_write(backend, old_key)
+	old_state = secrets_local_encode(prev)
 	return old_state, secrets_local_encode(
 		secrets_local_next(prev, s, {secrets_key_id(old_key)}, removed_now),
 	)
@@ -1315,7 +1381,7 @@ secrets_local_record :: proc(
 	if wayu.dry_run {
 		return
 	}
-	_, prev, _, _ := secrets_key_load_local(backend)
+	prev := secrets_local_for_write(backend, key)
 	if ok, err := secrets_key_pin(backend, key, secrets_local_next(prev, s, nil), true); !ok {
 		exit_with_secret_error(
 			fmt.tprintf(
@@ -1359,10 +1425,10 @@ not_recipient_error :: proc(recipient: string) -> string {
 		)
 	}
 	return fmt.tprintf(
-		"this machine is not a recipient of %s; run on a machine that is: wayu secrets recipient add %s --name %s",
+		"this machine is not a recipient of %s; run on a machine that is: wayu secrets recipient add %s %s",
 		secrets_store_path(),
 		recipient,
-		default_name_or_placeholder(),
+		recipient_name_flag(default_name_or_placeholder()),
 	)
 }
 
@@ -1395,24 +1461,24 @@ secrets_key_from_own_stanza :: proc(
 	k, uok := secrets_stanza_open(id, s.recipients[i].stanza)
 	if !uok {
 		return key, name, false, fmt.tprintf(
-			"this machine is listed in %s as %s but cannot unwrap its stanza (a tampered or corrupt file): get the file again from a machine that reads the secrets (sync it again), or on that machine run: wayu secrets recipient rm %s --yes && wayu secrets recipient add %s --name %s",
+			"this machine is listed in %s as %s but cannot unwrap its stanza (a tampered or corrupt file): get the file again from a machine that reads the secrets (sync it again), or on that machine run: %s && wayu secrets recipient add %s %s",
 			secrets_store_path(),
 			name,
-			name,
+			recipient_rm_command(name),
 			recipient,
-			name,
+			recipient_name_flag(name),
 		)
 	}
 	if got := secrets_key_id(k); got != s.key_id {
 		crypto.zero_explicit(&k, size_of(k))
 		return key, name, false, fmt.tprintf(
-			"%s: this machine's stanza holds data key %s, not key_id %s (a tampered or corrupt file): get the file again from a machine that reads the secrets (sync it again), or on that machine run: wayu secrets recipient rm %s --yes && wayu secrets recipient add %s --name %s",
+			"%s: this machine's stanza holds data key %s, not key_id %s (a tampered or corrupt file): get the file again from a machine that reads the secrets (sync it again), or on that machine run: %s && wayu secrets recipient add %s %s",
 			secrets_store_path(),
 			got,
 			s.key_id,
-			name,
+			recipient_rm_command(name),
 			s.recipients[i].recipient,
-			name,
+			recipient_name_flag(name),
 		)
 	}
 	return k, name, true, ""
@@ -1494,6 +1560,14 @@ secrets_key_multi :: proc(
 			s.key_id,
 		)
 	}
+	if bad := secrets_recipients_check(s, k); len(bad) > 0 {
+		crypto.zero_explicit(&k, size_of(k))
+		return key, false, fmt.tprintf(
+			"cannot adopt the rotation. The stanza of %s does not match the data key",
+			recipient_label(bad),
+		)
+	}
+
 	diff := secrets_local_diff(local, s)
 	if !wayu.dry_run {
 		if saved, sv := secrets_key_pin(backend, k, secrets_local_next(local, s, path), true);
@@ -1730,15 +1804,20 @@ handle_secrets_multi_command :: proc(action: Action, args: []string) {
 			print_error_simple("Usage: wayu secrets recipient list|add|rm|rename …")
 			wayu_exit(EXIT_USAGE)
 		}
+		names := args[1:]
+		if len(names) > 0 && names[0] == "--" {
+			names = names[1:]
+		}
+
 		switch args[0] {
 		case "list", "ls":
 			secrets_recipient_list(args[1:])
 		case "add":
 			secrets_recipient_add(args[1:])
 		case "rm", "remove":
-			secrets_recipient_rm(args[1:])
+			secrets_recipient_rm(names)
 		case "rename":
-			secrets_recipient_rename(args[1:])
+			secrets_recipient_rename(names)
 		case:
 			print_error_simple(
 				"Unknown recipient action '%s' (expected list, add, rm or rename)",
@@ -1817,9 +1896,9 @@ secrets_identity_command :: proc(args: []string) {
 		)
 	}
 	fmt.eprintfln(
-		"To let this machine read the secrets, run on a machine that already does, then sync secrets.json:\n  wayu secrets recipient add %s --name %s",
+		"To let this machine read the secrets, run on a machine that already does, then sync secrets.json:\n  wayu secrets recipient add %s %s",
 		recipient,
-		name,
+		recipient_name_flag(name),
 	)
 }
 
@@ -1827,13 +1906,30 @@ secrets_identity_command :: proc(args: []string) {
 @(private = "file")
 secrets_recipient_list :: proc(args: []string) {
 	no_extra_args(args, "wayu secrets recipient list [--json]")
-	secrets_multi_notice()
-	s, _ := secrets_store_load_or_exit()
+	s, _ := secrets_store_load_or_exit(recover = false)
 	defer secrets_store_destroy(&s)
+
 	multi := secrets_store_is_multi(&s)
-	self := ""
+	self, pinned := "", ""
 	if multi {
-		id, status, msg := keystore_identity_load(secrets_backend_active())
+		backend := secrets_backend_active()
+		key, _, st, err := keystore_load_item(backend)
+		defer crypto.zero_explicit(&key, size_of(key))
+
+		switch st {
+		case .OK:
+			pinned = secrets_key_id(key)
+			if pinned != s.key_id {
+				fmt.eprintln(
+					"wayu: secrets.json names a different data key from this machine's pin",
+				)
+			}
+		case .MISSING:
+		case .UNAVAILABLE, .INVALID:
+			exit_with_secret_error(err)
+		}
+
+		id, status, msg := keystore_identity_load(backend)
 		defer crypto.zero_explicit(&id, size_of(id))
 		#partial switch status {
 		case .OK:
@@ -1860,7 +1956,7 @@ secrets_recipient_list :: proc(args: []string) {
 		fmt.sbprintf(
 			&b,
 			`], "key_id": "%s", "recovery": %v}}`,
-			s.key_id,
+			pinned,
 			len(s.recovery.recipient) > 0,
 		)
 		fmt.println(strings.to_string(b))
@@ -1890,7 +1986,7 @@ secrets_recipient_list :: proc(args: []string) {
 	fmt.print(output)
 	print_list_footer(
 		count_noun(len(s.recipients), "recipient", "recipients"),
-		fmt.tprintf("data key: %s", s.key_id),
+		fmt.tprintf("pinned data key: %s", pinned if len(pinned) > 0 else "none"),
 		"recovery passphrase: set" if len(s.recovery.recipient) > 0 else "",
 	)
 }
@@ -1952,7 +2048,7 @@ secrets_recipient_add :: proc(args: []string) {
 	}
 	if i := secrets_recipient_find(&s, name); i >= 0 {
 		print_error_simple(
-			"Recipient %s already exists (%s): pick another --name, or rename it with: wayu secrets recipient rename %s NEW",
+			"Recipient %s already exists (%s): pick another --name, or rename it with: wayu secrets recipient rename -- %s NEW",
 			name,
 			s.recipients[i].recipient,
 			name,
@@ -1968,13 +2064,18 @@ secrets_recipient_add :: proc(args: []string) {
 	}
 	if i := secrets_recipient_find_key(&s, recipient); i >= 0 {
 		print_error_simple(
-			"%s is already a recipient, as %s (rename it with: wayu secrets recipient rename %s NEW)",
+			"%s is already a recipient, as %s (rename it with: wayu secrets recipient rename -- %s NEW)",
 			recipient,
 			s.recipients[i].name,
 			s.recipients[i].name,
 		)
 		wayu_exit(EXIT_DATAERR)
 	}
+	if len(s.recipients) >= SECRETS_MAX_RECIPIENTS {
+		print_error_simple("A store can have up to %d recipients", SECRETS_MAX_RECIPIENTS)
+		wayu_exit(EXIT_DATAERR)
+	}
+
 	if wayu.dry_run {
 		if migrating {
 			print_info(
@@ -2056,7 +2157,11 @@ secrets_recipient_rm :: proc(args: []string) {
 		wayu_exit(EXIT_USAGE)
 	}
 	name := args[0]
-	need_yes(fmt.tprintf("recipient rm %s", name))
+	if !wayu.yes_flag {
+		print_error_simple("This operation requires confirmation: %s", recipient_rm_command(name))
+		wayu_exit(EXIT_USAGE)
+	}
+
 	secrets_multi_notice()
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
@@ -2258,6 +2363,7 @@ secrets_adopt_command :: proc() {
 		exit_with_secret_error(err)
 	}
 	defer crypto.zero_explicit(&key, size_of(key))
+	secrets_recipients_check_or_exit(&s, key)
 	replaced: []string
 	if status == .OK && secrets_key_id(cached) != s.key_id {
 		replaced = {secrets_key_id(cached)}
@@ -2597,18 +2703,16 @@ check_secrets_multi :: proc(
 			.ERROR,
 			fmt.tprintf(
 				"the stanza of %s was not written by wayu with data key %s (tampered?): drop it with %s",
-				bad,
+				recipient_label(bad),
 				s.key_id,
-				"wayu secrets recovery rm --yes" if \
-					bad == "recovery" else \
-					fmt.tprintf("wayu secrets recipient rm %s --yes", bad),
+				recipient_rm_command(bad),
 			),
 		)
 	}
 	if len(s.recovery.recipient) > 0 && !secrets_recovery_params_ok(&s.recovery) {
 		add(results, "secrets recipients", .ERROR, secrets_recovery_params_error(&s.recovery))
 	}
-	cached, local, status, msg := secrets_key_load_local(backend)
+	cached, local, status, msg := secrets_key_load_local(backend, migrate = false)
 	defer crypto.zero_explicit(&cached, size_of(cached))
 	back := false
 	for r in s.recipients {

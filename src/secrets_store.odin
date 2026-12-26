@@ -401,9 +401,9 @@ secrets_store_format :: proc(s: ^Secrets_Store, allocator := context.allocator) 
 
 // Read <data>/secrets.json. A missing file is an empty store; an unreadable
 // or malformed one is an error (never treated as empty).
-secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string) {
+secrets_store_load :: proc(recover := true) -> (store: Secrets_Store, exists: bool, err: string) {
 	path := secrets_store_path()
-	if os.exists(secrets_rekey_pending_path()) {
+	if recover && !wayu.dry_run && os.exists(secrets_rekey_pending_path()) {
 		secrets_rekey_recover()
 	}
 	if !os.exists(path) {
@@ -422,8 +422,8 @@ secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string
 }
 
 // secrets_store_load, exiting EXIT_CONFIG on a malformed store.
-secrets_store_load_or_exit :: proc() -> (store: Secrets_Store, exists: bool) {
-	s, ex, err := secrets_store_load()
+secrets_store_load_or_exit :: proc(recover := true) -> (store: Secrets_Store, exists: bool) {
+	s, ex, err := secrets_store_load(recover)
 	if len(err) > 0 {
 		print_error_simple("%s", err)
 		wayu_exit(EXIT_CONFIG)
@@ -449,6 +449,13 @@ secrets_store_save :: proc(s: ^Secrets_Store) -> (ok: bool, err: string) {
 
 // Write the store text to `path` (atomic, 0600), creating the data dir.
 secrets_store_write_to :: proc(path: string, s: ^Secrets_Store) -> (ok: bool, err: string) {
+	if len(s.recipients) > SECRETS_MAX_RECIPIENTS {
+		return false, fmt.tprintf(
+			"secrets.json supports up to %d recipients",
+			SECRETS_MAX_RECIPIENTS,
+		)
+	}
+
 	text := secrets_store_format(s)
 	defer delete(text)
 
@@ -587,7 +594,7 @@ secrets_rekey_recover :: proc() {
 // Names in the store (sorted, temp-allocated). Empty on a missing or
 // malformed store: callers that must report errors load the store.
 secrets_names :: proc() -> []string {
-	s, _, err := secrets_store_load()
+	s, _, err := secrets_store_load(recover = false)
 	if len(err) > 0 {
 		return {}
 	}
@@ -611,6 +618,7 @@ secrets_names :: proc() -> []string {
 // (keystore_decode_item; "" for a moved 6.0 key).
 secrets_key_load_item :: proc(
 	backend: Secrets_Backend,
+	migrate := true,
 ) -> (
 	key: [SECRETS_KEY_SIZE]byte,
 	state: string,
@@ -636,6 +644,10 @@ secrets_key_load_item :: proc(
 	if len(perr) > 0 || !secrets_store_opens_with(&s, old) {
 		return
 	}
+	if !migrate || wayu.dry_run {
+		return old, "", .OK, ""
+	}
+
 	if saved, serr := keystore_save(backend, old, false); !saved {
 		return key, "", .UNAVAILABLE, fmt.tprintf(
 			"could not move the wayu 6.0 master key to account %s: %s",
@@ -1218,7 +1230,7 @@ secrets_session_count :: proc(s: ^Secrets_Store) -> (n: int) {
 // Does the store hold any value the shell exports? (Decides whether core
 // gets the loader; a store of only run-only secrets needs none.)
 secrets_store_nonempty :: proc() -> bool {
-	s, _, err := secrets_store_load()
+	s, _, err := secrets_store_load(recover = false)
 	if len(err) > 0 {
 		return false
 	}
@@ -1920,7 +1932,7 @@ secrets_store_has_name :: proc(name: string) -> (is_secret: bool, err: string) {
 handle_secrets_command :: proc(action: Action, args: []string) {
 	#partial switch action {
 	case .LIST:
-		s, _ := secrets_store_load_or_exit()
+		s, _ := secrets_store_load_or_exit(recover = false)
 		defer secrets_store_destroy(&s)
 		if len(s.entries) == 0 {
 			if !wayu.plain_output {
@@ -1961,6 +1973,10 @@ handle_secrets_command :: proc(action: Action, args: []string) {
 		secrets_run_command(args)
 	case .IDENTITY, .RECIPIENT, .ADOPT, .RECOVERY:
 		for a in args {
+			if a == "--" {
+				break
+			}
+
 			if a == "-h" || a == "--help" || a == "help" {
 				print_secrets_help()
 				return
@@ -2231,7 +2247,7 @@ check_secrets :: proc(results: ^[dynamic]CheckResult) {
 		)
 		return
 	}
-	s, exists, err := secrets_store_load()
+	s, exists, err := secrets_store_load(recover = false)
 	defer secrets_store_destroy(&s)
 	if len(err) > 0 {
 		add(results, "secrets", .ERROR, err)
@@ -2296,7 +2312,7 @@ check_secrets :: proc(results: ^[dynamic]CheckResult) {
 		check_secrets_cache_dir(results, add)
 		return
 	}
-	key, local, status, msg := secrets_key_load_local(backend)
+	key, local, status, msg := secrets_key_load_local(backend, migrate = false)
 	defer crypto.zero_explicit(&key, size_of(key))
 	if status != .OK {
 		// A MISSING message already names the account.

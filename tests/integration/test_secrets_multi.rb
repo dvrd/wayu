@@ -38,6 +38,7 @@ class SecretsMultiIntegrationTest
       test_second_machine_reads
       test_shell_start_adopts_once
       test_recipient_list_json
+      test_list_pins_and_literal_names
       test_add_errors
       test_rename
       test_rekey_adopted_with_proof
@@ -266,10 +267,13 @@ class SecretsMultiIntegrationTest
   end
 
   def test_experimental_notice_once
-    print 'Test 3: experimental notice on the first multi-machine command only... '
-    _, e1, = w('D', 'secrets recipient list')
-    _, e2, = w('D', 'secrets recipient list')
-    ok = e1.include?('multi-machine secrets are experimental') && !e2.include?('experimental')
+    print 'Test 3: recipient list is read-only. First mutation shows the notice once... '
+    m = machine('Notice')
+    w('Notice', 'secrets recipient list')
+    no_marker = Dir.glob("#{m[:data]}/run/notice-*").empty?
+    _, e1, = w('Notice', 'secrets identity')
+    _, e2, = w('Notice', 'secrets identity')
+    ok = no_marker && e1.include?('multi-machine secrets are experimental') && !e2.include?('experimental')
     check('notice not once', ok, "#{e1.inspect} #{e2.inspect}")
   end
 
@@ -352,6 +356,30 @@ class SecretsMultiIntegrationTest
          j['key_id'] == doc('A')['key_id']
     text, = w('B', 'secrets recipient list')
     check('json shape wrong', ok && text.include?('this machine') && text.include?('data key:'), out)
+  end
+
+  def test_list_pins_and_literal_names
+    print 'Test 7b: pinned fingerprint on stale and unadopted machines, literal names and read-only lists... '
+    pair('L1', 'L2')
+    machine('L3')
+    w('L1', 'secrets rekey')
+    old_id = doc('L2')['key_id']
+    sync('L1', 'L2')
+    sync('L1', 'L3')
+    FileUtils.cp(store('L2'), pending('L2'))
+    before = snapshot('L2')
+    out, err, st = w('L2', 'secrets recipient list --json')
+    fresh, _, fst = w('L3', 'secrets recipient list --json')
+    text, = w('L2', 'secrets recipient list')
+    ['secrets list', 'const list --json', 'doctor --json', 'secrets rekey --dry-run'].each { |cmd| w('L2', cmd) }
+    read_only = snapshot('L2') == before
+    _, aerr, ast = w('L1', "secrets recipient add #{recipient('L3')} --name=--yes")
+    _, rerr, rst = w('L1', 'secrets recipient rename -- --yes --help')
+    _, derr, dst = w('L1', 'secrets recipient rm --yes -- --help')
+    ok = st.success? && JSON.parse(out)['key_id'] == old_id && text.include?(old_id) && err.include?('different data key') &&
+         fst.success? && JSON.parse(fresh)['key_id'] == '' && read_only && ast.success? && rst.success? && dst.success? &&
+         doc('L1')['recipients'].none? { |r| r['name'].start_with?('-') }
+    check('recipient list or literal names', ok, "#{err} | #{text} | #{read_only} | #{aerr} | #{rerr} | #{derr}")
   end
 
   def test_add_errors
