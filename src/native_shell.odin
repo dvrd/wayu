@@ -1434,6 +1434,100 @@ native_continues :: proc(tokens: []ShellToken) -> bool {
 	return last.kind == .Op && (last.op == "|" || last.op == "&&" || last.op == "||")
 }
 
+// Probe one complete list using the ordinary parser. Only open blocks ask
+// for another logical line. The parser can discard each consumed token batch:
+// the complete source is evaluated once, with the current aliases, as before.
+// Keep input unbuffered so read and external commands see the next byte.
+Native_Stdin :: struct {
+	text:             strings.Builder,
+	line:             ^int,
+	eof, interactive: bool,
+}
+
+native_stdin_next :: proc(p: ^Native_Parser, initial := false) -> bool {
+	first := initial
+	input := p.input
+	if input == nil || input.eof {
+		return false
+	}
+
+	context.allocator = context.temp_allocator
+	b := &input.text
+	start := len(b.buf)
+	if !first {
+		start += 1
+	}
+
+	for {
+		if !first {
+			strings.write_byte(b, '\n')
+			if input.interactive {
+				fmt.eprint("> ")
+			}
+		}
+
+		for {
+			if !input.interactive && intrinsics.volatile_load(&native_interrupted) {
+				input.eof = true
+				return false
+			}
+
+			ch: u8
+			n := posix.read(posix.STDIN_FILENO, &ch, 1)
+			if n < 0 && posix.errno() == .EINTR {
+				continue
+			}
+
+			if n <= 0 {
+				input.eof = true
+				break
+			}
+
+			if ch == '\n' {
+				input.line^ += 1
+				break
+			}
+
+			strings.write_byte(b, ch)
+		}
+
+		source := strings.to_string(b^)
+		line := source[start:]
+		parts := shell_parse_statements(line, .POSIX, true)
+		if len(parts) == 0 {
+			if first || input.eof {
+				return false
+			}
+
+			start = len(source) + 1
+			continue
+		}
+
+		last := parts[len(parts) - 1]
+		if !input.eof && native_unfinished_statement(last) {
+			first = false
+			continue
+		}
+
+		next := native_parser(nil, line, parts[:])
+		p.tokens, p.i, p.source, p.err = next.tokens, 0, source, next.err
+		for &token in p.tokens {
+			token.start += start
+			token.end += start
+		}
+
+		return p.err == "" && len(p.tokens) > 0
+	}
+}
+
+native_unfinished_statement :: proc(last: ShellStatement) -> bool {
+	return(
+		strings.has_prefix(last.error, "unterminated") ||
+		last.error == "trailing backslash" ||
+		native_continues(last.tokens[:]) \
+	)
+}
+
 native_incomplete :: proc(source: string) -> bool {
 	parts := shell_parse_statements(source, .POSIX, true)
 	defer shell_statements_destroy(&parts)
@@ -1446,12 +1540,7 @@ native_incomplete :: proc(source: string) -> bool {
 	parser := native_parser(nil, source, parts[:])
 	_ = native_list(&parser)
 
-	return(
-		strings.has_prefix(last.error, "unterminated") ||
-		last.error == "trailing backslash" ||
-		native_continues(last.tokens[:]) ||
-		parser.incomplete \
-	)
+	return native_unfinished_statement(last) || parser.incomplete
 }
 
 native_eval :: proc(s: ^Native_Session, source: string) {
@@ -1682,44 +1771,31 @@ run_native_shell :: proc(
 		if interactive {
 			fmt.eprint("wayu> ")
 		}
-		b := strings.builder_make(context.temp_allocator)
 		start_line := stdin_line
-		eof := false
-		for {
-			if !interactive && intrinsics.volatile_load(&native_interrupted) {
-				break
-			}
-
-			ch: u8
-			n := posix.read(posix.STDIN_FILENO, &ch, 1)
-			if n < 0 && posix.errno() == .EINTR {
-				continue
-			}
-			if n <= 0 {
-				eof = true
-				break
-			}
-			if ch == '\n' {
-				stdin_line += 1
-				if native_incomplete(strings.to_string(b)) {
-					strings.write_byte(&b, ch)
-					if interactive {
-						fmt.eprint("> ")
-					}
-					continue
-				}
-				break
-			}
-			strings.write_byte(&b, ch)
+		input := Native_Stdin {
+			text        = strings.builder_make(context.temp_allocator),
+			line        = &stdin_line,
+			interactive = interactive,
 		}
+		probe := Native_Parser {
+			input = &input,
+		}
+		if native_stdin_next(&probe, true) {
+			_ = native_list(&probe)
+		}
+
 		if !interactive && native_stop_list(&s) {
 			break
 		}
 
 		native_reload_if_changed(&s)
-		native_eval_at(&s, strings.to_string(b), {"" if interactive else "stdin", start_line})
+		native_eval_at(
+			&s,
+			strings.to_string(input.text),
+			{"" if interactive else "stdin", start_line},
+		)
 		free_all(context.temp_allocator)
-		if eof {
+		if input.eof {
 			break
 		}
 	}

@@ -82,7 +82,7 @@ native_configure :: proc(s: ^Native_Session) {
 // /etc/zprofile and /etc/profile run. The native shell reads no host rc files,
 // so a login session does the same itself.
 native_login_path :: proc() {
-	when ODIN_OS == .Darwin {
+	if ODIN_OS == .Darwin {
 		path := native_system_path("/etc", os.get_env("PATH", context.temp_allocator))
 		_ = os.set_env("PATH", path)
 	}
