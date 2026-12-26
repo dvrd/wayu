@@ -5,6 +5,7 @@
 
 package wayu
 
+import "base:intrinsics"
 import "core:fmt"
 import "core:os"
 import "core:strconv"
@@ -169,13 +170,18 @@ hot_reload_stop :: proc() {
 	remove_watcher_pid()
 	watcher_uninstall_signal_handlers()
 
+	if sig := intrinsics.atomic_load(&_watcher_interrupt); sig != 0 {
+		posix.raise(posix.Signal(sig))
+		return
+	}
+
 	print_success("Hot reload watcher stopped")
 }
 
 // Trigger manual regeneration
 hot_reload_regenerate :: proc() {
-	if !regenerate_static() {
-		wayu_exit(EXIT_IOERR)
+	if code := regenerate_static(); code != EXIT_SUCCESS {
+		wayu_exit(code)
 	}
 }
 
@@ -237,7 +243,7 @@ handle_watch_command :: proc(action: string, args: []string) {
 
 		// Run indefinitely until interrupted
 		keep_running := true
-		for keep_running {
+		for keep_running && intrinsics.atomic_load(&_watcher_interrupt) == 0 {
 			time.sleep(100 * time.Millisecond)
 
 			sync.mutex_lock(&g_watcher.mutex)
@@ -395,7 +401,7 @@ watcher_thread_proc :: proc() {
 		should_stop := g_watcher.stop_signal
 		sync.mutex_unlock(&g_watcher.mutex)
 
-		if should_stop {
+		if should_stop || intrinsics.atomic_load(&_watcher_interrupt) != 0 {
 			break
 		}
 
@@ -434,7 +440,10 @@ watcher_thread_proc :: proc() {
 			ok, _ := run_command_passthrough_timeout(
 				{self, "reload", "regenerate", "--shell", shell_config_name(wayu.shell)},
 				0,
+				interrupt = &_watcher_interrupt,
 			)
+
+			if intrinsics.atomic_load(&_watcher_interrupt) != 0 do break
 			if !ok {
 				fmt.eprintln("wayu: refresh failed, waiting for the next change")
 			}
@@ -453,32 +462,22 @@ watcher_thread_proc :: proc() {
 // Signal handling
 // ============================================================================
 
-// PID file path as a C string, set before the handlers are installed so the
-// handler only does async-signal-safe work (unlink + re-raise).
+// Keep the lock and PID file until the refresh subprocess has stopped its
+// compiler and the watcher thread has reaped the refresh. The main thread
+// restores the default disposition and re-raises the signal after joining.
 @(private = "file")
-g_watcher_pid_cpath: cstring
+_watcher_interrupt: i32
 
 @(private = "file")
 WATCHER_SIGNALS :: [?]posix.Signal{.SIGINT, .SIGTERM, .SIGHUP}
 
 @(private = "file")
 watcher_signal_handler :: proc "c" (sig: posix.Signal) {
-	if g_watcher_pid_cpath != nil {
-		posix.unlink(g_watcher_pid_cpath)
-	}
-	// Default disposition so the exit status still reflects the signal.
-	posix.signal(sig, auto_cast posix.SIG_DFL)
-	posix.raise(sig)
+	intrinsics.atomic_store(&_watcher_interrupt, i32(sig))
 }
 
 watcher_install_signal_handlers :: proc() {
-	if g_watcher.pid_file == "" {
-		return
-	}
-	if g_watcher_pid_cpath != nil {
-		delete(g_watcher_pid_cpath)
-	}
-	g_watcher_pid_cpath = strings.clone_to_cstring(g_watcher.pid_file)
+	intrinsics.atomic_store(&_watcher_interrupt, 0)
 	for sig in WATCHER_SIGNALS {
 		posix.signal(sig, watcher_signal_handler)
 	}
@@ -487,10 +486,6 @@ watcher_install_signal_handlers :: proc() {
 watcher_uninstall_signal_handlers :: proc() {
 	for sig in WATCHER_SIGNALS {
 		posix.signal(sig, auto_cast posix.SIG_DFL)
-	}
-	if g_watcher_pid_cpath != nil {
-		delete(g_watcher_pid_cpath)
-		g_watcher_pid_cpath = nil
 	}
 }
 
@@ -542,14 +537,15 @@ check_file_changes :: proc() -> []string {
 // <data>/init.<ext> again).
 // The old implementation wrote an orphaned wayu_static.<ext> that nothing
 // sourced and crashed on missing/malformed TOML.
-regenerate_static :: proc() -> bool {
+regenerate_static :: proc() -> int {
 	print_info("Regenerating shell init files...")
 
 	toml_path := fmt.aprintf("%s/wayu.toml", wayu.config)
 	defer delete(toml_path)
+
 	if !os.exists(toml_path) {
 		print_warning("No wayu.toml found at %s - nothing to regenerate", toml_path)
-		return true
+		return EXIT_SUCCESS
 	}
 
 	// Build with the scripts lock before taking the config lock. A first
@@ -560,20 +556,24 @@ regenerate_static :: proc() -> bool {
 
 	if !config_lock_acquire() {
 		print_warning("Could not take the config lock; nothing regenerated")
-		return false
+		return EXIT_IOERR
 	}
 
-	published := regenerate_init_core_silently()
-	config_lock_release()
-	if !published {
-		print_error_simple("Correct the runtime path above and run wayu build."); return false
+	defer config_lock_release()
+
+	code := regenerate_checked_config(toml_path, EXIT_CONFIG)
+	if code == EXIT_IOERR {
+		print_error_simple("Correct the runtime path above and run wayu build.")
 	}
+
+	if code != EXIT_SUCCESS do return code
 
 	core_path := fmt.aprintf("%s/core.%s", wayu.data, get_shell_extension(wayu.shell))
 	defer delete(core_path)
+
 	print_success("Shell init files regenerated")
 	fmt.printfln("  File: %s", core_path)
-	return true
+	return EXIT_SUCCESS
 }
 
 // Default callback for file changes

@@ -324,17 +324,42 @@ regenerate_init_core_silently :: proc() -> bool {
 	if !config_lock_acquire() do return false
 	defer config_lock_release()
 
-
 	// Only makes sense when there's a wayu.toml to read from - without it
 	// the generators would just write empty files.
 	toml_path := fmt.aprintf("%s/wayu.toml", wayu.config)
 	defer delete(toml_path)
+
 	if !os.exists(toml_path) do return true
 
 	// Invalidate stale cache BEFORE generation so generators read the
 	// current wayu.toml.
 	clear_toml_content_cache()
 
+	return regenerate_cached_init_core()
+}
+
+// Both editor and watcher publish the exact TOML snapshot they validated.
+// Caller holds the config lock. Editor input errors and invalid files read
+// by reload have different exit codes.
+regenerate_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
+	clear_toml_content_cache()
+	defer clear_toml_content_cache()
+
+	content, ok := get_cached_toml_content()
+	if !ok {
+		print_error_simple("Cannot read %s", toml_path)
+		return EXIT_NOINPUT
+	}
+
+	if !validate_toml_content(toml_path, content) do return invalid_code
+	if !validate_tools_args() do return EXIT_CONFIG
+	if !regenerate_cached_init_core() do return EXIT_IOERR
+	return EXIT_SUCCESS
+}
+
+// Caller holds the lock and has either cleared or validated the cache.
+@(private = "file")
+regenerate_cached_init_core :: proc() -> bool {
 	ok := true
 	shells, n := shells_to_generate()
 	saved_shell, saved_ext := wayu.shell, wayu.shell_ext

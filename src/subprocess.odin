@@ -638,9 +638,12 @@ run_command_timeout :: proc(
 // The child leads its own process group; when timeout_ms > 0 passes, the
 // whole group is killed with SIGKILL and timed_out is true. timeout_ms <= 0
 // waits forever. ok: exited 0 before the deadline.
+// A caller handling its own signals can request a graceful stop by setting
+// interrupt. Allow the child to clean up any process groups it owns.
 run_command_passthrough_timeout :: proc(
 	args: []string,
 	timeout_ms: int,
+	interrupt: ^i32 = nil,
 ) -> (
 	ok: bool,
 	timed_out: bool,
@@ -660,13 +663,23 @@ run_command_passthrough_timeout :: proc(
 	}
 	argv[len(args)] = nil
 
-	guarded := child_guard_begin(true)
+	guarded := interrupt == nil && child_guard_begin(true)
 	pid := posix.fork()
 	if pid < 0 {
 		child_guard_end(guarded)
 		return false, false
 	}
 	if pid == 0 {
+		if interrupt != nil {
+			// Do not lose a stop between fork and exec to a copy of the
+			// caller's handler. Check the inherited flag after the reset.
+			for sig in CHILD_GUARD_SIGNALS {
+				posix.signal(sig, auto_cast posix.SIG_DFL)
+			}
+
+			if intrinsics.atomic_load(interrupt) != 0 do posix._exit(EXIT_FAILURE)
+		}
+
 		stdin_null := posix.open("/dev/null", {})
 		if stdin_null >= 0 {
 			posix.dup2(stdin_null, posix.FD(0))
@@ -681,6 +694,8 @@ run_command_passthrough_timeout :: proc(
 	posix.setpgid(pid, pid)
 
 	start := time.tick_now()
+	stopping := false
+	stop_start: time.Tick
 	status: c.int = 0
 	for {
 		r := posix.waitpid(pid, &status, {.NOHANG})
@@ -691,8 +706,15 @@ run_command_passthrough_timeout :: proc(
 			child_guard_end(guarded)
 			return false, false
 		}
-		if timeout_ms > 0 &&
-		   int(time.duration_milliseconds(time.tick_since(start))) >= timeout_ms {
+		if interrupt != nil && !stopping && intrinsics.atomic_load(interrupt) != 0 {
+			posix.kill(pid, .SIGTERM)
+			stopping = true
+			stop_start = time.tick_now()
+		}
+
+		if (timeout_ms > 0 &&
+			   int(time.duration_milliseconds(time.tick_since(start))) >= timeout_ms) ||
+		   (stopping && time.tick_since(stop_start) >= time.Second) {
 			posix.killpg(pid, .SIGKILL)
 			posix.kill(pid, .SIGKILL)
 			for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}

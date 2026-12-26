@@ -39,24 +39,12 @@ handle_config_extra_command :: proc(action: Action, args: []string) {
 		config_lock_acquire_or_exit()
 		defer config_lock_release()
 
-		data, err := read_entire_file_capped(toml_file, context.temp_allocator)
-		if err != nil {
-			print_error_simple("Cannot read %s after editing", toml_file)
-			wayu_exit(EXIT_NOINPUT)
-		}
-
-		if !validate_toml_content(toml_file, string(data)) {
-			wayu_exit(EXIT_DATAERR)
-		}
-
-		if !validate_tools_args() do wayu_exit(EXIT_CONFIG)
-
-		// Apply the edit: regenerate init files for every initialized shell
-		// (open shells pick up PATH changes at their next prompt via path_sync).
-		if !regenerate_init_core_silently() {
+		code := regenerate_checked_config(toml_file, EXIT_DATAERR)
+		if code == EXIT_IOERR {
 			print_error_simple("%s", PUBLISH_SAVED_ERROR)
-			wayu_exit(EXIT_IOERR)
 		}
+
+		if code != EXIT_SUCCESS do wayu_exit(code)
 	case .CHECK:
 		// scan/detect
 		has_fix, has_dry_run, has_yes := extract_scan_flags(args)

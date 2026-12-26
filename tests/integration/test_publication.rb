@@ -249,6 +249,53 @@ class PublicationTest
     raise "watcher did not print #{text.inspect}: #{File.read(file)}"
   end
 
+  def watch_config_edit(toml, core, err_file, pid)
+    config = File.binread(toml)
+    working = File.binread(core)
+    editor = File.join(@scratch, 'invalid-edit')
+    File.write(editor, <<~'SH')
+      #!/bin/sh
+      printf '[settings]\nlazy_compinit = 33\n[tools.rejected_tool]\nargs = "init bash"\n' > "$1"
+    SH
+    File.chmod(0o700, editor)
+    cli('config', 'edit', code: 65, env: { 'EDITOR' => editor })
+    raise 'watcher accepted a rejected edit' unless appears?(err_file, 'settings.lazy_compinit', pid, 12)
+    cli('reload', 'regenerate', code: 78)
+    raise 'invalid TOML replaced the runtime' unless File.binread(core) == working
+    File.binwrite(toml, config + "\n[tools.repaired_tool]\nargs = \"init bash\"\n")
+    raise 'no recovery after invalid TOML' unless appears?(core, 'repaired_tool', pid, 12)
+  end
+
+  # A compiler and its worker keep a shared open file locked until both
+  # exit. Stopping the watcher must stop them too, before another build can
+  # reuse the same output path. The fixture exits on its own even on failure.
+  def stop_watched_build(pid)
+    lock = File.join(@scratch, 'build.lock')
+    File.write(lock, '')
+    compiler = File.join(@scratch, 'compile.rb')
+    File.write(compiler, <<~'RUBY')
+      File.open(ARGV[0], 'a') do |f|
+        f.flock(File::LOCK_EX)
+        worker = fork do
+          f.puts 'ready'
+          f.flush
+          300.times do
+            break unless File.exist?(ARGV[0])
+            sleep 0.05
+          end
+        end
+        Process.waitpid(worker)
+      end
+    RUBY
+    FileUtils.mkdir_p(data('scripts'))
+    File.write(data('scripts/probe.sh'), "#!/bin/sh\n# wayu: build = #{RbConfig.ruby} #{compiler} #{lock} {src} {out}\n")
+    raise 'watched compiler did not start' unless appears?(lock, 'ready', pid, 12)
+    cli('watch', 'stop')
+    File.open(lock, 'r+') do |file|
+      raise 'watch stop left a compiler or worker running' unless file.flock(File::LOCK_EX | File::LOCK_NB)
+    end
+  end
+
   def watch
     out_file = File.join(@scratch, 'watch.out')
     err_file = File.join(@scratch, 'watch.err')
@@ -281,6 +328,8 @@ class PublicationTest
       raise 'new config ignored' unless appears?(core, 'WATCH_CONFIG_MARKER', pid, 12)
       cli('watch', 'stop', '--dry-run')
       raise 'dry-run stopped the watcher' if Process.waitpid(pid, Process::WNOHANG)
+      watch_config_edit(toml, core, err_file, pid)
+      stop_watched_build(pid)
     ensure
       begin
         Process.kill('TERM', pid)
