@@ -379,7 +379,7 @@ jobs:
     permissions:
       contents: read
     with:
-      ref: ${{ needs.bump.outputs.version }}
+      ref: refs/tags/${{ needs.bump.outputs.version }}
       version: ${{ needs.bump.outputs.version }}
       odin-cache: false
 
@@ -493,7 +493,7 @@ jobs:
     - name: Checkout wayu (formula generator)
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        ref: ${{ needs.bump.outputs.version }}
+        ref: refs/tags/${{ needs.bump.outputs.version }}
         path: wayu
 
     - name: Download release artifacts
