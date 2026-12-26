@@ -1542,7 +1542,7 @@ check_unregistered_plugins :: proc(results: ^[dynamic]CheckResult) {
 			name = clone_arena("plugin folders"),
 			status = .WARNING,
 			message = fmt.aprintf(
-				"%s in %s not in plugins.json, so never loaded: %s (register with 'wayu plugin add <url>' or delete the folder)",
+				"%s in %s not in plugins.json, so never loaded: %s (review and register with 'wayu plugin add <url> --adopt' or delete the folder)",
 				len(unregistered) == 1 ? "1 folder" : fmt.tprintf("%d folders", len(unregistered)),
 				doctor_tilde(plugins_dir),
 				strings.join(unregistered[:], ", ", context.temp_allocator),

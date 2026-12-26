@@ -8,6 +8,13 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Plugin registration and updates.** Adding a different URL with the same
+  plugin name now exits 65. Use `plugin add URL --adopt` to register an
+  existing checkout after reviewing its files. Unpinned plugins keep
+  following the configured branch. Wayu records full commit IDs, applies
+  `WAYU_GIT_TIMEOUT` to local Git commands too and exits 74 if it cannot
+  back up, save or regenerate plugin files.
+
 - **Plugin file order and permissions.** Glob matches now load in filename
   order within each directory. Rename files if they need a specific order.
   Plugin checkouts and their Git metadata must belong to you. Fish skips

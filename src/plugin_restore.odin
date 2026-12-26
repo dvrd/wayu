@@ -51,10 +51,14 @@ plugin_restore :: proc() -> (int, string) {
 					p.name,
 				)
 			}
-			origin := capture_command(
-				git_repo_argv(p.installed_path, "config", "--get", "remote.origin.url"),
+			origin, read_ok := git_value(
+				p.installed_path,
+				"config",
+				"--local",
+				"--get",
+				"remote.origin.url",
 			)
-			matches := origin == p.url
+			matches := read_ok && origin == p.url
 			delete(origin)
 			if !matches {
 				return EXIT_CONFIG, fmt.tprintf(
@@ -141,11 +145,17 @@ plugin_restore :: proc() -> (int, string) {
 		}
 		// Preserve branch/tag/pin and every user setting. Store the full SHA
 		// so the next reconstruction can select the same revision exactly.
+		commit, verified := git_value(p.installed_path, "rev-parse", "HEAD")
+		if !verified || !is_valid_commit_sha(commit) {
+			delete(commit)
+			return EXIT_IOERR, fmt.tprintf("Cannot verify restored commit of '%s'", p.name)
+		}
+
 		delete(p.git.commit)
-		p.git.commit = capture_command(git_repo_argv(p.installed_path, "rev-parse", "HEAD"))
+		p.git.commit = commit
 		print_success("Restored plugin '%s'", p.name)
 	}
-	if err := plugin_config_save(&config); err != "" do return EXIT_CANTCREAT, err
+	if err := plugin_config_save(&config); err != "" do return EXIT_IOERR, err
 	saved = true
 	verified, valid := read_plugin_config_json()
 	cleanup_plugin_config_json(&verified)

@@ -92,9 +92,9 @@ git_repo_argv :: proc(dir: string, args: ..string) -> []string {
 	return git_argv(..repo_args)
 }
 
-// Overall deadline for a network git command: WAYU_GIT_TIMEOUT (whole
+// Overall deadline for a git command: WAYU_GIT_TIMEOUT (whole
 // seconds, > 0) when set and valid, else `default_ms`.
-git_network_timeout_ms :: proc(default_ms: int) -> int {
+git_timeout_ms :: proc(default_ms: int) -> int {
 	raw := os.get_env("WAYU_GIT_TIMEOUT", context.temp_allocator)
 	if raw == "" {
 		return default_ms
@@ -106,33 +106,64 @@ git_network_timeout_ms :: proc(default_ms: int) -> int {
 	return secs * 1000
 }
 
+// A successful command can have empty stdout (notably a clean worktree).
+// Preserve exit status, stderr and deadline failures independently of stdout.
+git_local :: proc(args: []string) -> Command_Result {
+	r := run_command_timeout(args, git_timeout_ms(CAPTURE_COMMAND_TIMEOUT_MS))
+	if r.timed_out {
+		delete(r.stderr)
+		r.stderr = strings.clone("local git command timed out")
+	}
+
+	return r
+}
+
+// A single nonempty value, owned by the caller. No partial result on error.
+git_value :: proc(dir: string, args: ..string) -> (string, bool) {
+	r := git_local(git_repo_argv(dir, ..args))
+	delete(r.stderr)
+	if !r.ok || r.stdout == "" {
+		delete(r.stdout)
+		return "", false
+	}
+
+	return r.stdout, true
+}
+
+git_local_change :: proc(args: []string) -> (bool, string) {
+	return run_command_capture_stderr(args, git_timeout_ms(CAPTURE_COMMAND_TIMEOUT_MS))
+}
+
 // Child-env defaults for network git (each applied only when the user's
 // environment does not set it). GIT_SSH_COMMAND would also override a
 // configured core.sshCommand (or GIT_SSH), so it is only added when neither
 // is set — the user's ssh setup always wins; without a terminal it still
 // cannot prompt. `repo_dir` ("" = none) is where repo-local config is read.
-git_network_env :: proc(repo_dir: string) -> []Env_Default {
+git_network_env :: proc(repo_dir: string) -> ([]Env_Default, bool) {
 	env := make([dynamic]Env_Default, context.temp_allocator)
 	append(&env, Env_Default{"GIT_HTTP_LOW_SPEED_LIMIT", GIT_HTTP_LOW_SPEED_LIMIT})
 	append(&env, Env_Default{"GIT_HTTP_LOW_SPEED_TIME", GIT_HTTP_LOW_SPEED_TIME})
 
-	if os.get_env("GIT_SSH", context.temp_allocator) == "" {
-		configured: string
-		if repo_dir == "" {
-			// From / (not the caller's cwd): run inside a hostile repository,
-			// `git config` would read that repo's .git/config.
-			configured = capture_command(git_argv("-C", "/", "config", "--get", "core.sshCommand"))
-		} else {
-			configured = capture_command(
-				git_repo_argv(repo_dir, "config", "--get", "core.sshCommand"),
-			)
-		}
-		defer delete(configured)
-		if configured == "" {
+	if os.get_env("GIT_SSH", context.temp_allocator) == "" &&
+	   os.get_env("GIT_SSH_COMMAND", context.temp_allocator) == "" {
+		// Read global config from / rather than a caller's unrelated repository.
+		args :=
+			git_argv("-C", "/", "config", "--get", "core.sshCommand") if \
+				repo_dir == "" else \
+				git_repo_argv(repo_dir, "config", "--get", "core.sshCommand")
+		configured := git_local(args)
+		defer command_result_destroy(&configured)
+
+		// Only exit 1 means the key was absent. Other errors must not
+		// cause a silently different SSH command to be used.
+		if configured.exit_code == 1 && !configured.timed_out {
 			append(&env, Env_Default{"GIT_SSH_COMMAND", GIT_SSH_BATCH_COMMAND})
+		} else if !configured.ok {
+			return nil, false
 		}
 	}
-	return env[:]
+
+	return env[:], true
 }
 
 // Run a git command that contacts a remote (see the section comment above).
@@ -143,8 +174,16 @@ run_git_network :: proc(
 	default_timeout_ms: int,
 	repo_dir := "",
 ) -> Command_Result {
-	timeout_ms := git_network_timeout_ms(default_timeout_ms)
-	result := run_command_timeout(args, timeout_ms, git_network_env(repo_dir))
+	timeout_ms := git_timeout_ms(default_timeout_ms)
+	env, ok := git_network_env(repo_dir)
+	if !ok {
+		return Command_Result {
+			exit_code = -1,
+			stderr = strings.clone("Cannot read git core.sshCommand"),
+		}
+	}
+
+	result := run_command_timeout(args, timeout_ms, env)
 	if result.timed_out {
 		delete(result.stderr)
 		result.stderr = fmt.aprintf(
@@ -238,7 +277,7 @@ git_clone_at_commit :: proc(
 	}
 	delete(cloned.stderr)
 
-	checked_out, co_err := run_command_capture_stderr(
+	checked_out, co_err := git_local_change(
 		git_repo_argv(dest, "checkout", "--quiet", "--detach", commit),
 	)
 	if !checked_out {
@@ -246,7 +285,10 @@ git_clone_at_commit :: proc(
 	}
 	delete(co_err)
 
-	head := capture_command(git_repo_argv(dest, "rev-parse", "HEAD"))
+	head, head_ok := git_value(dest, "rev-parse", "HEAD")
+	if !head_ok {
+		return false, strings.clone("cannot verify the checked out commit")
+	}
 	defer delete(head)
 	if !strings.has_prefix(head, strings.to_lower(commit, context.temp_allocator)) {
 		return false, fmt.aprintf("checked out %s, expected %s", head, commit)
@@ -273,7 +315,7 @@ plugin_clone_for_restore :: proc(p: ^PluginMetadata) -> (bool, string) {
 		delete(r.stdout)
 		if !r.ok do return false, r.stderr
 		delete(r.stderr)
-		ok, err := run_command_capture_stderr(
+		ok, err := git_local_change(
 			git_repo_argv(p.installed_path, "checkout", "--quiet", "--detach", revision),
 		)
 		if !ok do return false, err
@@ -283,7 +325,7 @@ plugin_clone_for_restore :: proc(p: ^PluginMetadata) -> (bool, string) {
 	   p.git.pinned_ref == "" &&
 	   p.git.branch != "" &&
 	   p.git.branch != "HEAD" {
-		return run_command_capture_stderr(
+		return git_local_change(
 			git_repo_argv(p.installed_path, "checkout", "--quiet", "-B", p.git.branch, "HEAD"),
 		)
 	}
@@ -361,6 +403,7 @@ git_update :: proc(
 		ref == "HEAD" ? "refs/remotes/origin/HEAD" : fmt.tprintf("refs/remotes/origin/%s", ref)
 	head_on_remote := run_command(
 		git_repo_argv(plugin_dir, "merge-base", "--is-ancestor", "HEAD", tracking),
+		git_timeout_ms(CAPTURE_COMMAND_TIMEOUT_MS),
 	)
 
 	fetched := run_git_network(
@@ -374,25 +417,39 @@ git_update :: proc(
 	}
 	delete(fetched.stderr)
 
-	merged, merge_err := run_command_capture_stderr(
-		git_repo_argv(plugin_dir, "merge", "--ff-only", "--quiet", "FETCH_HEAD"),
-	)
-	if merged {
-		delete(merge_err)
+	merge := git_local(git_repo_argv(plugin_dir, "merge", "--ff-only", "--quiet", "FETCH_HEAD"))
+	defer command_result_destroy(&merge)
+
+	if merge.ok {
 		return .Updated, strings.clone("")
 	}
-	delete(merge_err)
+
+	// A merge can fail for reasons other than divergence (including a
+	// timeout). Reset only when Git has confirmed the non-ancestor case.
+	if merge.timed_out {
+		return .Failed, strings.clone(merge.stderr)
+	}
+
+	ff := git_local(git_repo_argv(plugin_dir, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"))
+	defer command_result_destroy(&ff)
+
+	if ff.timed_out || ff.exit_code != 1 {
+		return .Failed, strings.clone(merge.stderr)
+	}
 
 	if is_symlink(plugin_dir) {
 		return .Failed, strings.clone(
 			"upstream history diverged from this symlinked checkout; update it manually",
 		)
 	}
-	dirty := capture_command(
-		git_repo_argv(plugin_dir, "status", "--porcelain", "--untracked-files=no"),
-	)
-	defer delete(dirty)
-	if len(dirty) > 0 {
+	status := git_local(git_repo_argv(plugin_dir, "status", "--porcelain", "--untracked-files=no"))
+	defer command_result_destroy(&status)
+
+	if !status.ok {
+		return .Failed, strings.clone("cannot verify checkout status; refusing to reset")
+	}
+
+	if len(status.stdout) > 0 {
 		return .Failed, strings.clone(
 			"checkout has local modifications and cannot be fast-forwarded; commit/discard them or reinstall the plugin",
 		)
@@ -403,7 +460,7 @@ git_update :: proc(
 		)
 	}
 
-	reset, reset_err := run_command_capture_stderr(
+	reset, reset_err := git_local_change(
 		git_repo_argv(plugin_dir, "reset", "--hard", "--quiet", "FETCH_HEAD"),
 	)
 	if !reset {

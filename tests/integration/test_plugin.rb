@@ -121,6 +121,9 @@ class PluginIntegrationTest
       test_update_refuses_checkout_without_git_dir
       test_update_refuses_entry_without_checkout
       test_private_plugin_directories
+      test_adopt_checkout_and_url_collision
+      test_unpin_follows_branch
+      test_local_git_failure
     ensure
       teardown_test_env
     end
@@ -1409,7 +1412,7 @@ class PluginIntegrationTest
     FileUtils.rm_f("#{@data_dir}/plugins.json")
 
     out1, st1 = run_wayu("--dry-run plugin add syntax-highlighting")
-    out2, st2 = run_wayu("--dry-run plugin add https://github.com/user/custom-plugin.git")
+    out2, st2 = run_wayu("--dry-run plugin add https://github.com/user/dry-run-plugin.git")
     ok = st1.exitstatus == 0 && st2.exitstatus == 0 &&
          !File.exist?("#{@data_dir}/plugins.json") &&
          !Dir.exist?("#{@plugins_dir}/zsh-syntax-highlighting")
@@ -1686,6 +1689,79 @@ class PluginIntegrationTest
   def reset_plugins
     seed_plugins([])
     FileUtils.rm_rf(Dir.glob("#{@plugins_dir}/*"))
+  end
+
+  def test_adopt_checkout_and_url_collision
+    print "Adoption requires a matching origin and keeps existing files... "
+    reset_plugins
+    fixture_repo("adopted")
+    dir = "#{@plugins_dir}/adopted"
+    url = fixture_url("adopted")
+    other = "https://example.test/other/adopted.git"
+    git!("clone", "-q", url, dir)
+    File.write("#{dir}/notes", "local")
+    _, no_opt_in = run_wayu("plugin add #{url}")
+    _, wrong_origin = run_wayu("plugin add #{other} --adopt")
+    _, dry = run_wayu("plugin add #{url} --adopt --dry-run")
+    before = plugin_names_in_config
+    out, st = run_wayu("plugin add #{url} --adopt")
+    _, duplicate = run_wayu("plugin add #{url}")
+    _, collision = run_wayu("plugin add #{other}")
+    ok = no_opt_in.exitstatus == 65 && wrong_origin.exitstatus == 78 && dry.success? &&
+         before.empty? && st.success? && duplicate.success? && collision.exitstatus == 65 &&
+         config_plugin("adopted").dig("git", "commit") == head_of(dir) &&
+         File.read("#{dir}/notes") == "local" && plugins_loader.include?("adopted.plugin.zsh")
+    check("adopting an existing checkout", ok, out, st)
+  end
+
+  def test_unpin_follows_branch
+    print "Unpinning a detached checkout follows the selected branch on repeated updates... "
+    reset_plugins
+    repo = fixture_repo("follow")
+    _, added = run_wayu("plugin add #{fixture_url('follow')}@#{head_of(repo)}")
+    entry = config_plugin("follow")
+    entry["git"].merge!("ref_type" => "Branch", "branch" => "main", "pinned_ref" => "")
+    seed_plugins([entry])
+    ok = added.success? && [2, 3].all? do |n|
+      fixture_commit(repo, "follow.plugin.zsh", "# v#{n}")
+      _, st = run_wayu("plugin update follow")
+      git = config_plugin("follow")["git"]
+      st.success? && git["branch"] == "main" && git["commit"] == head_of(repo)
+    end
+    check("followed branch after unpinning", ok, config_plugin("follow").inspect, added)
+  end
+
+  def test_local_git_failure
+    print "Local Git failures keep metadata and never reset a checkout of unknown status... "
+    reset_plugins
+    repo = fixture_repo("readfail")
+    url = fixture_url("readfail")
+    dir = "#{@plugins_dir}/readfail"
+    _, added = run_wayu("plugin add #{url}")
+    before = head_of(dir)
+    fixture_commit(repo, "readfail.plugin.zsh", "# upstream", amend: true)
+    wrapper = "#{@tmp_home}/failed-git"
+    FileUtils.mkdir_p(wrapper)
+    real_git = `which git`.strip
+    File.write("#{wrapper}/git", <<~SH)
+      #!/bin/sh
+      case " $* " in
+        *" status "*) exit 2 ;;
+        *" rev-parse "*) sleep 15 ;;
+      esac
+      exec "#{real_git}" "$@"
+    SH
+    File.chmod(0o755, "#{wrapper}/git")
+    env = {"PATH" => "#{wrapper}:#{ENV['PATH']}", "WAYU_GIT_TIMEOUT" => "1"}
+    out, status = run_wayu_in(@tmp_home, "plugin", "update", "readfail", env: env)
+    ok = added.success? && status.exitstatus == 74 && head_of(dir) == before &&
+         config_plugin("readfail").dig("git", "commit") == before && out.include?("checkout status")
+    fixture_repo("timed")
+    Timeout.timeout(10) do
+      _, timeout = run_wayu_in(@tmp_home, "plugin", "add", fixture_url("timed"), env: env)
+      ok &&= timeout.exitstatus == 74 && !File.exist?("#{@plugins_dir}/timed") && !config_plugin("timed")
+    end
+    check("Git failure or timeout", ok, out, status)
   end
 
   def test_private_plugin_directories

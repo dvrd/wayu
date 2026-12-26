@@ -269,6 +269,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 			{"--category", "Filter 'plugin search' by category"},
 			{"-c", ""},
 			{"--category=", ""},
+			{"--adopt", "Register a reviewed local checkout (plugin add)"},
 			{"--use", "Glob of files to load (plugin add)"},
 			{"--use=", ""},
 		},

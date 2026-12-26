@@ -242,7 +242,7 @@ class PluginRestoreTest
     File.write(data(home) + '/backup', 'blocked')
     before = File.binread(data(home) + '/plugins.json')
     out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
-    check('backup failure rolls back new checkouts before changing metadata', st.exitstatus == 73 &&
+    check('backup failure rolls back new checkouts before changing metadata', st.exitstatus == 74 &&
           !File.exist?(checkout(home)) && File.binread(data(home) + '/plugins.json') == before, out)
   end
 

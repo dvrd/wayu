@@ -284,6 +284,7 @@ Default action: `list`. `<name>` must match an installed plugin exactly.
 |---|---|
 | `--all`, `-a` | `update`: every plugin |
 | `--category <c>`, `-c <c>`, `--category=<c>` | `search`: filter by category |
+| `--adopt` | `add`: register an existing checkout after reviewing its contents |
 | `--use <glob>`, `--use=<glob>` | `add`: file(s) to load from the repository root (repeatable) |
 
 `wayu plugin restore` is the replay step after copying `plugins.json` to a
@@ -299,12 +300,21 @@ Existing checkouts are kept, including local edits. A symlink, a non-Git
 destination, or a checkout with a different origin is an error (`78`);
 restore never resets or replaces it. Invalid metadata exits `78`, a clone
 or checkout failure exits `74`, and a plugin with nothing to load exits `65`.
-Before saving local paths, restore backs up plugins.json (failure: `73`).
+Before saving local paths, restore backs up plugins.json (failure exits `74`).
 A failure before that save removes only checkouts created by this run and
 keeps the original metadata. It then verifies the saved metadata and
 regenerates plugin loaders and initialized shells' runtime files. If loader
 generation fails, it exits `74`; the restored checkouts are kept for
 `wayu build` to retry. `--dry-run` does not clone or save anything.
+
+To register a local checkout under `<data>/plugins/<name>`, review its
+contents first, then run `wayu plugin add URL --adopt`. It must have a
+matching `origin` and be a real directory owned by you. Adoption keeps your
+local edits and loads those files in new shells. A name registered to
+another URL is an error (`65`). To unpin a detached checkout, set
+`git.ref_type` to `"Branch"`, `git.pinned_ref` to `""` and `git.branch`
+to the desired branch name in `plugins.json`. Plugin backup, save and
+loader publication failures exit `74`.
 
 `plugin add` exits `66` when the named plugin is registered but its checkout
 is missing, and names `wayu plugin restore` as the recovery command. So
@@ -1218,5 +1228,5 @@ Tested by `tests/integration/exit_codes.odin` and
 | `VISUAL`, `EDITOR` | Editor for `config edit|extend`, `hooks edit`, `function add`, `script new|edit` (may carry arguments, e.g. `code --wait`); default `vi` |
 | `COLUMNS` | Table width when not writing to a terminal |
 | `XDG_CACHE_HOME` | Base of the `[tools]` evalcache |
-| `WAYU_GIT_TIMEOUT` | Seconds before a plugin clone/fetch/check is killed |
+| `WAYU_GIT_TIMEOUT` | Seconds per plugin Git command (1–86400). Default 600 for clones and fetches, 60 for remote checks, 30 for local commands |
 | `ESCDELAY` | Warp editor: milliseconds that separate `Esc` from an Alt+key chord (default 100) |
