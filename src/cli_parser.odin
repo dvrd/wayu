@@ -527,13 +527,13 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	}
 	if limit := operand_limit(parsed.command, parsed.action, parsed.args);
 	   limit >= 0 && len(parsed.args) > limit {
-		extra := parsed.args[limit]
-		parsed.extra_arg = extra if extra != "" else "\"\""
-		for a in parsed.args {
-			if is_help_word(a) && limit == 0 {
-				parsed.extra_arg = ""
-				break
-			}
+		// A lone help word after an action with no operands selects the
+		// help handler. It must never authorize the original action.
+		if limit == 0 && len(parsed.args) == 1 && is_help_word(parsed.args[0]) {
+			parsed.action = .HELP
+		} else {
+			extra := parsed.args[limit]
+			parsed.extra_arg = extra if extra != "" else "\"\""
 		}
 	}
 

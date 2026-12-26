@@ -21,6 +21,7 @@ class DryRunIntegrationTest
       build_project
       initialize_wayu
 
+      test_read_only_flags
       test_path_dry_run_add
       test_path_dry_run_remove
       test_path_dry_run_remove_missing
@@ -64,6 +65,38 @@ class DryRunIntegrationTest
   # File content, or nil while it does not exist.
   def snap(path)
     File.exist?(path) ? File.read(path) : nil
+  end
+
+  def test_read_only_flags
+    missing = "#{@tmp_home}/missing"
+    Dir.mkdir(missing)
+    _, st = run_wayu("path add #{missing}")
+    raise 'could not seed missing path' unless st.success?
+    Dir.rmdir(missing)
+    before = snap(@entries_file)
+    out, st = run_wayu('path clean extra --help --yes')
+    check('Help does not hide an extra operand or permit a clean',
+          st.exitstatus == 64 && snap(@entries_file) == before, out)
+    out, st = run_wayu('path clean --help --yes')
+    check('Action help displays usage without applying the action',
+          st.success? && out.include?('wayu path') && snap(@entries_file) == before, out)
+    marker = "#{@tmp_home}/editor-opened"
+    editor = "#{@tmp_home}/editor"
+    File.write(editor, "#!/bin/sh\ntouch '#{marker}'\n")
+    File.chmod(0o755, editor)
+    _, err, st = TestCommand.capture3({'HOME' => @tmp_home, 'EDITOR' => editor, 'VISUAL' => nil},
+                                     @wayu_bin, 'config', 'edit', 'extra', '-h')
+    check('Invalid edit operands never launch the editor', st.exitstatus == 64 && !File.exist?(marker), err)
+    completion = "#{@data_dir}/completions/_wayu"
+    FileUtils.mkdir_p(File.dirname(completion))
+    File.write(completion, '# existing completion')
+    out, st = run_wayu('completions generate --help')
+    check('Generating completions with --help preserves the existing file',
+          st.success? && out.include?('wayu completions') && snap(completion) == '# existing completion', out)
+    out, st = run_wayu('doctor --profile --dry-run')
+    check('Profiler preview leaves the script absent',
+          st.success? && out.include?('Would') && !File.exist?("#{@data_dir}/startup_profile.zsh"), out)
+    run_wayu("path rm #{missing}")
   end
 
   # OKAMI-231: a typo in a safety flag must fail, never perform the write.

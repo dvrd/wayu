@@ -65,6 +65,7 @@ class OptimizeIntegrationTest
       test_fish_apply_equivalent_and_restore
       test_bash_generator_and_alias
       test_prompt_notice_once
+      test_notify_read_only
       test_auto_optimize
       test_doctor_check_and_fix
       test_config_scan_zdotdir_and_markers
@@ -466,6 +467,22 @@ class OptimizeIntegrationTest
             err2.include?('wayu: ~/.zshrc changed: 2 lines can be optimized (wayu optimize)') &&
             !err3.include?('can be optimized') && File.read("#{home}/.zshrc").include?('alias newer=yes'),
           "err1=#{err1[0, 300]}\nerr2=#{err2[0, 300]}\nerr3=#{err3[0, 300]}")
+  end
+
+  def test_notify_read_only
+    {'--dry-run' => 0, '--check' => 1}.each do |flag, status|
+      home, env = make_home("preview_#{flag}")
+      File.open("#{home}/.config/wayu/wayu.toml", 'a') { |f| f.puts "\n[settings]\nauto_optimize = true" }
+      rc = "#{home}/.zshrc"
+      File.write(rc, "alias auto_one=yes\n")
+      data = "#{home}/.local/share/wayu"
+      files = [rc, "#{data}/entries.json", "#{data}/rc_check.stamp"]
+      snapshot = -> { files.map { |path| File.binread(path) if File.exist?(path) } }
+      before = snapshot.call
+      out, st = wayu(env, 'optimize', '--notify', flag)
+      check("Test: #{flag} takes precedence over auto_optimize and --notify",
+            st.exitstatus == status && before == snapshot.call, out)
+    end
   end
 
   def test_auto_optimize

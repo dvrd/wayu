@@ -78,6 +78,11 @@ handle_doctor_command :: proc(
 		wayu_exit(EXIT_USAGE)
 	}
 	if profile_mode {
+		if wayu.dry_run {
+			print_dry_run_lines(fmt.tprintf("Would write %s/startup_profile.zsh", wayu.data))
+			return
+		}
+
 		run_shell_profile()
 		return
 	}
