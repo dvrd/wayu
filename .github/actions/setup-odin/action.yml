@@ -78,7 +78,7 @@ runs:
       run: |
         set -euo pipefail
         if ! brew list --versions "llvm@${LLVM_MAJOR}" >/dev/null 2>&1; then
-          brew install "llvm@${LLVM_MAJOR}" || HOMEBREW_NO_AUTO_UPDATE= brew install "llvm@${LLVM_MAJOR}"
+          brew install "llvm@${LLVM_MAJOR}" || HOMEBREW_NO_AUTO_UPDATE="" brew install "llvm@${LLVM_MAJOR}"
         fi
         "$(brew --prefix "llvm@${LLVM_MAJOR}")/bin/llvm-config" --version
 
@@ -92,6 +92,7 @@ runs:
         LLVM_APT_KEY: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
       run: |
         set -euo pipefail
+        # shellcheck source=/dev/null
         codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
         work=$(mktemp -d)
         curl -sSfL --proto '=https' --retry 3 -o "$work/llvm.asc" \

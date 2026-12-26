@@ -220,12 +220,28 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+    - name: Check workflows and shell scripts
+      shell: bash
+      env:
+        ACTIONLINT_VERSION: 1.7.12
+        ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      run: |
+        .github/scripts/apt-install.sh zsh shellcheck
+        archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+        curl -fsSL --retry 3 --proto '=https' -o "$RUNNER_TEMP/$archive" \
+          "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/$archive"
+        echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+        "$RUNNER_TEMP/actionlint"
+        .github/scripts/lint-shell.sh
+
     - name: Setup Odin
       uses: ./.github/actions/setup-odin
 
     - name: Build with warnings as errors
       run: |
         mkdir -p bin
+        odin check build -vet -warnings-as-errors
         odin build src -out:bin/wayu -vet -warnings-as-errors -o:speed
 
   release-check:
@@ -319,10 +335,6 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-
-    - name: Lint install.sh
-      if: runner.os == 'Linux'
-      run: shellcheck -s sh docs/install.sh
 
     - name: Install the latest release in an empty HOME
       env:

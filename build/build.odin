@@ -752,8 +752,8 @@ remove_previous_default_install :: proc(install_path: string) {
 		return
 	}
 
-	fi, err := os.lstat(old, context.temp_allocator)
-	if err != nil || fi.type != .Regular {
+	fi, stat_err := os.lstat(old, context.temp_allocator)
+	if stat_err != nil || fi.type != .Regular {
 		return
 	}
 
