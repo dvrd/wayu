@@ -40,31 +40,7 @@ import "core:strings"
 // WAYU.TOML BOOTSTRAP
 // ============================================================================
 
-// ensure_wayu_toml_exists creates a minimal wayu.toml scaffold if the file is
-// absent (path/alias/const dispatchers call it so a deleted wayu.toml doesn't
-// read as "not initialized"). If the wayu config directory
-// itself doesn't exist we leave things untouched so downstream code can
-// report the standard "wayu not initialized" error.
-ensure_wayu_toml_exists :: proc() -> bool {
-	if !os.exists(wayu.config) {
-		return true
-	}
-
-	toml_file := fmt.aprintf("%s/wayu.toml", wayu.config)
-	defer delete(toml_file)
-
-	if os.exists(toml_file) {
-		return true
-	}
-
-	scaffold := wayu_toml_scaffold(wayu.shell)
-	defer delete(scaffold)
-
-	return init_config_file(toml_file, scaffold)
-}
-
-// The one wayu.toml scaffold (ensure_wayu_toml_exists, `wayu init`,
-// `wayu config edit`). Caller owns the returned string.
+// Shared scaffold for init and config edit. The caller owns the result.
 wayu_toml_scaffold :: proc(shell: ShellType) -> string {
 	return fmt.aprintf(`[shell]
 type = "%s"

@@ -5,6 +5,7 @@
 # constructs $HOME/.config/wayu and $HOME/.local/share/wayu — so setting
 # HOME=/tmp/wayu_test_XXXX (and dropping the dir overrides below) is enough.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'tmpdir'
@@ -61,7 +62,7 @@ module WayuTestHelper
     return if ENV['WAYU_BIN']
     print "Building wayu..."
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3('./build_it build', chdir: project_root)
+    stdout, stderr, status = TestCommand.capture3('./build_it build', chdir: project_root)
     if status.success?
       puts " ✓"
     else
@@ -127,7 +128,7 @@ module WayuTestHelper
     # entirely, so we must start from ENV and override only HOME.
     env = ENV.to_h.merge('HOME' => @tmp_home)
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    stdout, stderr, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     stdout = stdout.force_encoding('UTF-8')
     stderr = stderr.force_encoding('UTF-8')
     [stdout + stderr, status]

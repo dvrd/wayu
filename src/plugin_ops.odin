@@ -479,15 +479,6 @@ is_symlink :: proc(path: string) -> bool {
 	return fi.type == .Symlink
 }
 
-// Check if directory is git repo
-@(require) // used only by the unit tests
-is_git_repo :: proc(dir: string) -> bool {
-	git_dir := fmt.aprintf("%s/.git", dir)
-	defer delete(git_dir)
-
-	return os.exists(git_dir)
-}
-
 // The shells whose plugin loader would source at least one file of the
 // checkout at `dir` (see get_plugin_files_to_source). With `use` globs the
 // matched files' extensions decide: .fish → fish, .zsh/.zsh-theme → zsh,
@@ -878,25 +869,6 @@ exit_plugin_not_found :: proc(config: ^PluginConfigJSON, query: string) -> ! {
 	}
 	fmt.eprintln("Run 'wayu plugin list' to see installed plugins")
 	wayu_exit(EXIT_DATAERR)
-}
-
-// Validate that all of a plugin's dependencies are installed
-// Returns array of missing dependency names
-@(require) // used only by the unit tests
-validate_plugin_dependencies :: proc(
-	plugin: ^PluginMetadata,
-	config: ^PluginConfigJSON,
-) -> [dynamic]string {
-	missing := make([dynamic]string)
-
-	for dep_name in plugin.dependencies {
-		_, found := find_plugin_json(config, dep_name)
-		if !found {
-			append(&missing, strings.clone(dep_name))
-		}
-	}
-
-	return missing
 }
 
 // Check if any other plugins depend on the given plugin

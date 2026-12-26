@@ -1828,7 +1828,6 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 	)
 }
 
-// Check: the entry store (<data>/entries.json) parses and is private.
 has_restore_point :: proc(path: string) -> bool {
 	backups := list_backups_for_file(path)
 	defer free_backup_infos(backups)
@@ -1836,6 +1835,7 @@ has_restore_point :: proc(path: string) -> bool {
 	return select_backup(backups, "") >= 0
 }
 
+// Check: the entry store (<data>/entries.json) parses and is private.
 check_entries_store :: proc(results: ^[dynamic]CheckResult) {
 	ensure_arena_initialized()
 	name :: "entries"

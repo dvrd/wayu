@@ -330,12 +330,8 @@ test_dependency_check_is_exact :: proc(t: ^testing.T) {
 	append(&config.plugins, make_owned_plugin("forgit", "/tmp/x/forgit"))
 	append(&config.plugins, make_owned_plugin("needs-git", "/tmp/x/ng", {"git"}))
 
-	missing := wayu.validate_plugin_dependencies(&config.plugins[1], &config)
-	defer {
-		for m in missing {delete(m)}
-		delete(missing)
-	}
-	testing.expect_value(t, len(missing), 1)
+    _, found := wayu.find_plugin_json(&config,config.plugins[1].dependencies[0])
+    testing.expect(t, !found,"forgit cannot satisfy the dependency on git")
 }
 
 // ---------------------------------------------------------------------------

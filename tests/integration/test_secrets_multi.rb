@@ -6,6 +6,7 @@
 # (the keychain case uses a fake `security` through a WAYU_TEST_KEYSTORE
 # build). Every value and key here is fake.
 
+require_relative 'command'
 require 'open3'
 require 'json'
 require 'fileutils'
@@ -93,7 +94,7 @@ class SecretsMultiIntegrationTest
 
   def w(name, args, stdin: nil, bin: nil, extra: {})
     argv = args.is_a?(Array) ? args : args.split(' ')
-    out, err, st = Open3.capture3(env_for(name, extra), bin || @wayu_bin, *argv,
+    out, err, st = TestCommand.capture3(env_for(name, extra), bin || @wayu_bin, *argv,
                                   stdin_data: stdin || '', unsetenv_others: true)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
   end
@@ -327,7 +328,7 @@ class SecretsMultiIntegrationTest
     sync('A', 'E')
     w('E', 'build')
     zsh = lambda do
-      Open3.capture3(env_for('E'), 'zsh', '-fc', "source #{@machines['E'][:data]}/init.zsh; print -r -- \"<${FAKE_A1-unset}>\"",
+      TestCommand.capture3(env_for('E'), 'zsh', '-fc', "source #{@machines['E'][:data]}/init.zsh; print -r -- \"<${FAKE_A1-unset}>\"",
                      unsetenv_others: true)
     end
     out, err, = zsh.call
@@ -586,7 +587,7 @@ class SecretsMultiIntegrationTest
     _, err, ast = first_add('F', @rb, 'boxb')
     d = doc('F')
     backup_ok = companions('F').any? { |f| File.binread(f) == fixture }
-    run_out, = Open3.capture3(env_for('F'), @wayu_bin, 'secrets', 'run', 'FAKE_V1_RUN', '--', 'sh', '-c', 'printf %s "$FAKE_V1_RUN"',
+    run_out, = TestCommand.capture3(env_for('F'), @wayu_bin, 'secrets', 'run', 'FAKE_V1_RUN', '--', 'sh', '-c', 'printf %s "$FAKE_V1_RUN"',
                               unsetenv_others: true)
     # Restore the entries.json backup taken just before the upgrade: its
     # secrets.json copy is version 1, the live store version 2: the result
@@ -617,7 +618,7 @@ class SecretsMultiIntegrationTest
       return
     end
     cfg = @machines['A'][:config]
-    Open3.capture3('git', 'init', '-q', cfg)
+    TestCommand.capture3('git', 'init', '-q', cfg)
     rows = doctor_rows('A')
     warns = rows.select { |r| r['name'] == 'secrets key files' && r['status'] == 'warning' }
     File.write("#{cfg}/.gitignore", "secret.key\nidentity.key\n")
@@ -659,7 +660,7 @@ class SecretsMultiIntegrationTest
     return nil if `command -v odin 2>/dev/null`.strip.empty?
     out = "#{@tmp_home}/wayu-keystore-test"
     root = File.expand_path('../..', __dir__)
-    _, err, st = Open3.capture3('odin', 'build', 'src', '-define:WAYU_TEST_KEYSTORE=true', "-out:#{out}", chdir: root)
+    _, err, st = TestCommand.capture3('odin', 'build', 'src', '-define:WAYU_TEST_KEYSTORE=true', "-out:#{out}", chdir: root)
     raise "keystore test build failed: #{err}" unless st.success?
     out
   end
@@ -942,7 +943,7 @@ class SecretsMultiIntegrationTest
     restore('Z1', s2.merge(stale.transform_values { |v| [v[0], old] }))
     have_stale = !stale.empty? && stale.keys.all? { |f| File.exist?(f) }
     ok, detail = recovered('Z1', 'Z2')
-    zout, zerr, = Open3.capture3(env_for('Z1'), 'zsh', '-fc',
+    zout, zerr, = TestCommand.capture3(env_for('Z1'), 'zsh', '-fc',
                                  "source #{@machines['Z1'][:data]}/init.zsh; print -r -- \"<${FAKE_T-unset}>\"",
                                  unsetenv_others: true)
     fresh = stale.keys.all? { |f| File.exist?(f) && File.mtime(f) > File.mtime(store('Z1')) }

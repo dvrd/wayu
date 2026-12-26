@@ -7,15 +7,11 @@ import "core:unicode/utf8"
 RESET_CODE :: "\x1b[0m"
 BOLD_CODE :: "\x1b[1m"
 DIM_CODE :: "\x1b[2m"
-ITALIC_CODE :: "\x1b[3m"
-UNDERLINE_CODE :: "\x1b[4m"
 
 // Runtime variables (modified by init_colors())
 RESET: string = RESET_CODE
 BOLD: string = BOLD_CODE
 DIM: string = DIM_CODE
-ITALIC: string = ITALIC_CODE
-UNDERLINE: string = UNDERLINE_CODE
 
 // Color Profile for terminal capability detection
 ColorProfile :: enum {
@@ -33,10 +29,7 @@ ColorProfile :: enum {
 BLACK: string = "\x1b[30m"
 RED: string = "\x1b[31m"
 GREEN: string = "\x1b[32m"
-YELLOW: string = "\x1b[33m"
 BLUE: string = "\x1b[34m"
-MAGENTA: string = "\x1b[35m"
-CYAN: string = "\x1b[36m"
 WHITE: string = "\x1b[37m"
 
 // Bright colors
@@ -44,29 +37,15 @@ BRIGHT_BLACK: string = "\x1b[90m"
 BRIGHT_RED: string = "\x1b[91m"
 BRIGHT_GREEN: string = "\x1b[92m"
 BRIGHT_YELLOW: string = "\x1b[93m"
-BRIGHT_BLUE: string = "\x1b[94m"
 BRIGHT_MAGENTA: string = "\x1b[95m"
 BRIGHT_CYAN: string = "\x1b[96m"
-BRIGHT_WHITE: string = "\x1b[97m"
 
-// Background colors
-BG_BLACK: string = "\x1b[40m"
-BG_RED: string = "\x1b[41m"
-BG_GREEN: string = "\x1b[42m"
-BG_YELLOW: string = "\x1b[43m"
-BG_BLUE: string = "\x1b[44m"
-BG_MAGENTA: string = "\x1b[45m"
-BG_CYAN: string = "\x1b[46m"
-BG_WHITE: string = "\x1b[47m"
 
 // Common gum-style colors (LEGACY - for backward compatibility)
-PRIMARY: string = "\x1b[96m" // BRIGHT_CYAN
-SECONDARY: string = "\x1b[95m" // BRIGHT_MAGENTA
 SUCCESS: string = "\x1b[92m" // BRIGHT_GREEN
 WARNING: string = "\x1b[93m" // BRIGHT_YELLOW
 ERROR: string = "\x1b[91m" // BRIGHT_RED
 MUTED: string = "\x1b[90m" // BRIGHT_BLACK
-ACCENT: string = "\x1b[35m" // MAGENTA
 
 // ============================================================================
 // VIBRANT COLOR PALETTE (Phase 1 - PRP-09)
@@ -76,7 +55,6 @@ ACCENT: string = "\x1b[35m" // MAGENTA
 // Primary Colors (From Zellij dvrd theme)
 VIBRANT_PRIMARY: string = "\x1b[38;2;228;0;80m" // Hot pink #E40050 (emphasis_2)
 VIBRANT_SECONDARY: string = "\x1b[38;2;14;116;144m" // Teal-cyan #0E7490 (emphasis_1)
-VIBRANT_ACCENT: string = "\x1b[38;2;194;65;12m" // Orange-red #C2410C (emphasis_0)
 
 // Semantic Colors (Zellij-inspired)
 VIBRANT_SUCCESS: string = "\x1b[38;2;14;116;144m" // Teal (reusing emphasis_1)
@@ -85,18 +63,9 @@ VIBRANT_WARNING: string = "\x1b[38;2;217;119;6m" // Orange #D97706
 VIBRANT_INFO: string = "\x1b[38;2;14;116;144m" // Teal-cyan #0E7490
 
 // UI Elements
-VIBRANT_HIGHLIGHT: string = "\x1b[38;2;228;0;80m" // Hot pink (primary)
-VIBRANT_SELECTED_BG: string = "\x1b[48;2;9;9;11m" // Almost black background
 VIBRANT_MUTED: string = "\x1b[38;2;208;208;208m" // Light gray (base text)
-VIBRANT_DIM: string = "\x1b[38;2;100;100;100m" // Dimmer gray
 
-// Background colors (Zellij backgrounds)
-BG_DARK: string = "\x1b[48;2;24;24;37m" // Dark purple-blue
-BG_DARKER: string = "\x1b[48;2;9;9;11m" // Almost black
 
-// Gradient colors (using Zellij theme colors)
-GRADIENT_START: string = "\x1b[38;2;194;65;12m" // Orange-red
-GRADIENT_END: string = "\x1b[38;2;228;0;80m" // Hot pink
 
 // ANSI 256 fallback colors (closest matches to Zellij theme)
 ANSI256_PRIMARY :: "\x1b[38;5;197m" // Hot pink
@@ -197,60 +166,30 @@ set_plain_output :: proc() {
 		&RESET,
 		&BOLD,
 		&DIM,
-		&ITALIC,
-		&UNDERLINE,
 		&BLACK,
 		&RED,
 		&GREEN,
-		&YELLOW,
 		&BLUE,
-		&MAGENTA,
-		&CYAN,
 		&WHITE,
 		&BRIGHT_BLACK,
 		&BRIGHT_RED,
 		&BRIGHT_GREEN,
 		&BRIGHT_YELLOW,
-		&BRIGHT_BLUE,
 		&BRIGHT_MAGENTA,
 		&BRIGHT_CYAN,
-		&BRIGHT_WHITE,
-		&BG_BLACK,
-		&BG_RED,
-		&BG_GREEN,
-		&BG_YELLOW,
-		&BG_BLUE,
-		&BG_MAGENTA,
-		&BG_CYAN,
-		&BG_WHITE,
-		&PRIMARY,
-		&SECONDARY,
 		&SUCCESS,
 		&WARNING,
 		&ERROR,
 		&MUTED,
-		&ACCENT,
 		&VIBRANT_PRIMARY,
 		&VIBRANT_SECONDARY,
-		&VIBRANT_ACCENT,
 		&VIBRANT_SUCCESS,
 		&VIBRANT_ERROR,
 		&VIBRANT_WARNING,
 		&VIBRANT_INFO,
-		&VIBRANT_HIGHLIGHT,
-		&VIBRANT_SELECTED_BG,
 		&VIBRANT_MUTED,
-		&VIBRANT_DIM,
-		&BG_DARK,
-		&BG_DARKER,
-		&GRADIENT_START,
-		&GRADIENT_END,
 	}
 	for t in tokens {t^ = ""}
-	SYMBOL_CHECK_SUCCESS = "✓"
-	SYMBOL_CHECK_ERROR = "✗"
-	SYMBOL_CHECK_MISSING = "○"
-	SYMBOL_CHECK_WARN = "⚠"
 }
 
 // fmt.eprintf that strips escape codes unless stderr_color is set.
@@ -365,11 +304,6 @@ strip_ansi_codes :: proc(
 	return strings.clone(string(buf[:]), allocator)
 }
 
-// Colored Status Symbols (using Zellij theme colors)
-SYMBOL_CHECK_SUCCESS: string = "\x1b[38;2;14;116;144m✓\x1b[0m" // Teal checkmark
-SYMBOL_CHECK_ERROR: string = "\x1b[38;2;153;27;27m✗\x1b[0m" // Red X
-SYMBOL_CHECK_MISSING: string = "\x1b[38;2;217;119;6m○\x1b[0m" // Orange circle
-SYMBOL_CHECK_WARN: string = "\x1b[38;2;217;119;6m⚠\x1b[0m" // Orange warning
 
 // ============================================================================
 // ENHANCED PRINT FUNCTIONS (PRP-09 Phase 1)

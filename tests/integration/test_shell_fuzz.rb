@@ -15,6 +15,7 @@
 # Default seed is fixed; WAYU_FUZZ_SEED=random explores, WAYU_FUZZ_SEED=<n> reproduces;
 # WAYU_FUZZ_ROUNDS sets the number of rounds (default 4).
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require_relative 'test_helper'
@@ -80,7 +81,7 @@ class ShellFuzzTest
            .compact.find { |f| File.executable?(f) }
     found << { name: 'fish', ext: 'fish', exe: fish, args: ['--no-config'] } if fish
     found.each do |s|
-      out, = Open3.capture2e(s[:exe], '--version')
+      out, = TestCommand.capture2e(s[:exe], '--version')
       s[:version] = out[/\d+\.\d+(\.\d+)?/]
     end
     found
@@ -138,7 +139,7 @@ class ShellFuzzTest
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/p"])
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh', 'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin', 'ZDOTDIR' => nil,
             'WAYU_CONFIG' => nil, 'XDG_CONFIG_HOME' => nil, 'XDG_DATA_HOME' => nil, 'FZ_REF' => nil }
-    @shells.map { |s| s[:name] }.uniq.each { |s| Open3.capture3(env, @wayu_bin, 'init', '--shell', s) }
+    @shells.map { |s| s[:name] }.uniq.each { |s| TestCommand.capture3(env, @wayu_bin, 'init', '--shell', s) }
     cfg = "#{home}/.local/share/wayu"
 
     # Alias bodies are stored verbatim (`$` included: it expands when the
@@ -157,7 +158,7 @@ class ShellFuzzTest
     env_entries = { 'FZ_REF' => REF_VALUE }.merge(HOSTILE_WANT)
     envs.each { |k, v, _, _| env_entries[k] = v }
     write_entries(paths: paths.to_h, aliases: aliases.to_h, env: env_entries, data: cfg)
-    _, berr, bst = Open3.capture3(env, @wayu_bin, 'build')
+    _, berr, bst = TestCommand.capture3(env, @wayu_bin, 'build')
     unless bst.success?
       check("round #{r} build", false, "build failed: #{berr[0, 400]}")
       return
@@ -165,8 +166,8 @@ class ShellFuzzTest
 
     @shells.each do |sh|
       print "Test: round #{r}: random aliases/env/paths round-trip in #{sh[:name]} #{sh[:version]}... "
-      syntax = Dir.glob("#{cfg}/*.#{sh[:ext]}").reject { |f| Open3.capture3(sh[:exe], '-n', f)[2].success? }
-      out, err, st = Open3.capture3(env, sh[:exe], *sh[:args], '-c', probe(sh, cfg, envs, aliases))
+      syntax = Dir.glob("#{cfg}/*.#{sh[:ext]}").reject { |f| TestCommand.capture3(sh[:exe], '-n', f)[2].success? }
+      out, err, st = TestCommand.capture3(env, sh[:exe], *sh[:args], '-c', probe(sh, cfg, envs, aliases))
       fields = out.b.split("\0", -1).map { |f| f.force_encoding('UTF-8') }
       problems = []
       problems << "syntax errors in #{syntax.map { |f| File.basename(f) }}" unless syntax.empty?

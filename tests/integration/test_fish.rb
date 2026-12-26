@@ -2,6 +2,7 @@
 # Integration tests exercising the fish-specific code paths.
 # Overrides SHELL=fish so wayu's DETECTED_SHELL resolves to .FISH.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require_relative 'test_helper'
@@ -68,7 +69,7 @@ class FishIntegrationTest
   def run_fish(args)
     env = ENV.to_h.merge('HOME' => @tmp_home, 'SHELL' => '/usr/bin/fish')
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    stdout, stderr, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     [stdout.force_encoding('UTF-8') + stderr.force_encoding('UTF-8'), status]
   end
 
@@ -144,12 +145,12 @@ class FishIntegrationTest
     # A template never overrides a constant already set in the environment:
     # unset the ones it adds (nil unsets in an Open3 env hash).
     env = ENV.to_h.merge('HOME' => scratch, 'SHELL' => '/usr/bin/fish', 'EDITOR' => nil, 'GOPATH' => nil)
-    Open3.capture3(env, "#{@wayu_bin} init --shell fish")
+    TestCommand.capture3(env, "#{@wayu_bin} init --shell fish")
     # Templates add only directories that exist here, like `path add`
     # (OKAMI-332): ~/.cargo/bin does, ~/.npm-global/bin does not.
     FileUtils.mkdir_p("#{scratch}/.cargo/bin")
-    tpl_out, = Open3.capture3(env, "#{@wayu_bin} template apply developer")
-    Open3.capture3(env, "#{@wayu_bin} build")
+    tpl_out, = TestCommand.capture3(env, "#{@wayu_bin} template apply developer")
+    TestCommand.capture3(env, "#{@wayu_bin} build")
     store = File.read("#{scratch}/.local/share/wayu/entries.json")
     init = File.read("#{scratch}/.local/share/wayu/core.fish")
     toml_ok = store.include?('{"name": "g", "value": "git"}') && store.include?('{"name": "EDITOR", "value": "code --wait"}') &&
@@ -192,12 +193,12 @@ class FishIntegrationTest
     scratch = "#{@tmp_home}/scratch_auto"
     FileUtils.mkdir_p("#{scratch}/.config")
     env = ENV.to_h.merge('HOME' => scratch, 'SHELL' => '/usr/bin/fish')
-    Open3.capture3(env, "#{@wayu_bin} init --shell fish")
+    TestCommand.capture3(env, "#{@wayu_bin} init --shell fish")
     core = "#{scratch}/.local/share/wayu/core.fish"
     # After fresh init, core.fish is generated but empty of user config.
     baseline_has_alias = File.exist?(core) && File.read(core).include?("alias gg")
-    Open3.capture3(env, "#{@wayu_bin} alias add gg 'git status'")
-    Open3.capture3(env, "#{@wayu_bin} constants add MY_VAR xyz")
+    TestCommand.capture3(env, "#{@wayu_bin} alias add gg 'git status'")
+    TestCommand.capture3(env, "#{@wayu_bin} constants add MY_VAR xyz")
     # No explicit 'build' run — core must reflect changes already.
     body = File.exist?(core) ? File.read(core) : ''
     ok = !baseline_has_alias &&
@@ -274,10 +275,10 @@ class FishIntegrationTest
     run_ok = true
     out = ''
     if system('command -v fish >/dev/null 2>&1')
-      _, _, st = Open3.capture3('fish', '-n', @init_core)
+      _, _, st = TestCommand.capture3('fish', '-n', @init_core)
       syntax_ok = st.success?
       env = ENV.to_h.merge('HOME' => @tmp_home)
-      out, = Open3.capture3(env, 'fish', '--no-config', '-c',
+      out, = TestCommand.capture3(env, 'fish', '--no-config', '-c',
                             "source #{@data_dir}/init.fish; sq; pre 'a  b' '$(id)' '*'; alias | string match -e 'alias pre'")
       run_ok = out == "it a\b\npre a  b $(id) *\nalias pre 'echo pre'\n" && !File.exist?(marker)
     end
@@ -301,9 +302,9 @@ class FishIntegrationTest
       return
     end
     files = Dir.glob("#{@config_dir}/**/*.fish") + Dir.glob("#{@data_dir}/**/*.fish")
-    bad = files.reject { |f| Open3.capture3('fish', '-n', f)[2].success? }
+    bad = files.reject { |f| TestCommand.capture3('fish', '-n', f)[2].success? }
     env = ENV.to_h.merge('HOME' => @tmp_home)
-    _, err, st = Open3.capture3(env, 'fish', '-c', "source #{@data_dir}/init.fish")
+    _, err, st = TestCommand.capture3(env, 'fish', '-c', "source #{@data_dir}/init.fish")
     if !files.empty? && bad.empty? && st.success? && err.strip.empty?
       puts "✓"; @passed += 1
     else
@@ -332,7 +333,7 @@ class FishIntegrationTest
       File.chmod(0o755, "#{fb}/faketool")
       env = { 'HOME' => home, 'SHELL' => '/usr/bin/fish', 'XDG_CACHE_HOME' => nil,
               'PATH' => "#{fb}:/usr/bin:/bin:/usr/sbin:/sbin" }
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', 'fish')
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'fish')
       cfg = "#{home}/.config/wayu"
       data = "#{home}/.local/share/wayu"
       File.open("#{cfg}/wayu.toml", 'a') do |f|
@@ -347,7 +348,7 @@ class FishIntegrationTest
       File.write("#{data}/functions/myfn.fish", "function myfn; echo myfn; end\n")
       File.write("#{cfg}/tools.fish", "set -g ORDER tools\n")
       File.write("#{cfg}/extra.fish", "set -a ORDER extra\n")
-      _, berr, bst = Open3.capture3(env, @wayu_bin, 'build')
+      _, berr, bst = TestCommand.capture3(env, @wayu_bin, 'build')
       script = <<~FISH
         source #{data}/init.fish
         source #{data}/init.fish
@@ -360,7 +361,7 @@ class FishIntegrationTest
         emit fish_prompt
         echo "synced="(contains -i -- #{home}/p3 $PATH)
       FISH
-      out, err, st = Open3.capture3(env, fish, '--no-config', '-c', script)
+      out, err, st = TestCommand.capture3(env, fish, '--no-config', '-c', script)
       cache = Dir.glob("#{home}/.cache/wayu/evalcache/fish__faketool*")
       ok = bst.success? && st.success? && err.strip.empty? &&
            out.include?("path=#{home}/p1:#{home}/p2:/bin\n") &&
@@ -390,9 +391,9 @@ class FishIntegrationTest
     env = { 'HOME' => home, 'SHELL' => '/usr/bin/fish', 'XDG_CACHE_HOME' => nil, 'XDG_DATA_HOME' => nil,
             'XDG_CONFIG_HOME' => nil, 'WAYU_CONFIG_DIR' => nil, 'WAYU_DATA_DIR' => nil,
             'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin' }
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'fish')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'fish')
     File.open("#{home}/.config/wayu/wayu.toml", 'a') { |f| f.puts toml }
-    _o, berr, bst = Open3.capture3(env, @wayu_bin, 'build')
+    _o, berr, bst = TestCommand.capture3(env, @wayu_bin, 'build')
     [home, env, bst.success? ? '' : berr]
   end
 
@@ -422,7 +423,7 @@ class FishIntegrationTest
       data = "#{home}/.local/share/wayu"
       repo = "#{home}/repo"
       FileUtils.mkdir_p("#{repo}/sub")
-      Open3.capture3(env.merge('GIT_CONFIG_NOSYSTEM' => '1'), 'git', 'init', '-q', '-b', 'fbr%n', repo)
+      TestCommand.capture3(env.merge('GIT_CONFIG_NOSYSTEM' => '1'), 'git', 'init', '-q', '-b', 'fbr%n', repo)
       File.write("#{repo}/sub/a.kt", "x\n")
       script = <<~FISH
         source #{data}/init.fish
@@ -441,7 +442,7 @@ class FishIntegrationTest
         echo "[3]ctx=$_wayu_context data=[$_wayu_async_data]"
       FISH
       # fish -i warns on stderr without TERM (CI has none).
-      out, err, st = Open3.capture3(env.merge('PATH' => "#{File.dirname(fish)}:/usr/bin:/bin", 'TERM' => 'dumb'), fish, '-i', '--no-config', '-c', script)
+      out, err, st = TestCommand.capture3(env.merge('PATH' => "#{File.dirname(fish)}:/usr/bin:/bin", 'TERM' => 'dumb'), fish, '-i', '--no-config', '-c', script)
       err = err.lines.reject { |l| l.match?(/\Awarning: (TERM|Using fallback|Could not set up terminal)/) }.join
       plain = out.gsub(/\e\[[0-9;]*m/, '')
       ok = berr.empty? && st.success? && err.strip.empty? &&
@@ -484,7 +485,7 @@ class FishIntegrationTest
         cd #{home}/sub
         emit fish_prompt
       FISH
-      out, err, st = Open3.capture3(env.merge('PATH' => "#{home}/bin:#{File.dirname(fish)}:/usr/bin:/bin", 'TERM' => 'dumb'),
+      out, err, st = TestCommand.capture3(env.merge('PATH' => "#{home}/bin:#{File.dirname(fish)}:/usr/bin:/bin", 'TERM' => 'dumb'),
                                     fish, '-i', '--no-config', '-c', script)
       err = err.lines.reject { |l| l.match?(/\Awarning: (TERM|Using fallback|Could not set up terminal)/) }.join
       calls = File.exist?("#{home}/ipcalls") ? File.read("#{home}/ipcalls").lines.size : 0
@@ -516,24 +517,24 @@ class FishIntegrationTest
       cfg = "#{home}/.config/wayu"
       FileUtils.mkdir_p("#{home}/p1")
       File.write("#{cfg}/extra.fish", "set -g EXTRA_RAN yes\n")
-      Open3.capture3(env, @wayu_bin, 'path', 'add', "#{home}/p1")
-      Open3.capture3(env, @wayu_bin, 'const', 'add', 'TURBO_K', 'v1')
-      Open3.capture3(env, @wayu_bin, 'alias', 'add', 'tl', 'echo turbo-alias')
-      _o, _e, miss = Open3.capture3(env, @wayu_bin, "export", "--check")
-      _o, gen_err, gen = Open3.capture3(env, @wayu_bin, 'export', '--turbo')
-      _o, _e, cur = Open3.capture3(env, @wayu_bin, 'export', '--check')
-      Open3.capture3(env, @wayu_bin, 'const', 'add', 'TURBO_K2', 'v2') # regenerates turbo.fish
-      _o, _e, cur2 = Open3.capture3(env, @wayu_bin, 'export', '--check')
+      TestCommand.capture3(env, @wayu_bin, 'path', 'add', "#{home}/p1")
+      TestCommand.capture3(env, @wayu_bin, 'const', 'add', 'TURBO_K', 'v1')
+      TestCommand.capture3(env, @wayu_bin, 'alias', 'add', 'tl', 'echo turbo-alias')
+      _o, _e, miss = TestCommand.capture3(env, @wayu_bin, "export", "--check")
+      _o, gen_err, gen = TestCommand.capture3(env, @wayu_bin, 'export', '--turbo')
+      _o, _e, cur = TestCommand.capture3(env, @wayu_bin, 'export', '--check')
+      TestCommand.capture3(env, @wayu_bin, 'const', 'add', 'TURBO_K2', 'v2') # regenerates turbo.fish
+      _o, _e, cur2 = TestCommand.capture3(env, @wayu_bin, 'export', '--check')
       File.write("#{cfg}/config.fish", "set -g CFG_RAN yes\n")
-      _o, _e, stale = Open3.capture3(env, @wayu_bin, 'export', '--check')
+      _o, _e, stale = TestCommand.capture3(env, @wayu_bin, 'export', '--check')
       File.delete("#{cfg}/config.fish")
-      evald, _e, evst = Open3.capture3(env, @wayu_bin, 'export', '--eval')
+      evald, _e, evst = TestCommand.capture3(env, @wayu_bin, 'export', '--eval')
       script = <<~FISH
         source #{data}/turbo.fish
         echo "t=$TURBO_K2 extra=$EXTRA_RAN p=$PATH[1]"; tl
       FISH
-      out, err, st = Open3.capture3(env, fish, '--no-config', '-c', script)
-      ev_out, ev_err, _s = Open3.capture3(env, fish, '--no-config', '-c',
+      out, err, st = TestCommand.capture3(env, fish, '--no-config', '-c', script)
+      ev_out, ev_err, _s = TestCommand.capture3(env, fish, '--no-config', '-c',
                                           "#{@wayu_bin} export --eval | source; echo \"e=$TURBO_K p=$PATH[1]\"; tl")
       ok = berr.empty? && miss.exitstatus == 78 && gen.success? && cur.exitstatus.zero? &&
            cur2.exitstatus.zero? && stale.exitstatus == 78 && evst.success? &&

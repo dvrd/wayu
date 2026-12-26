@@ -40,18 +40,11 @@ ConfigEntrySpec :: struct {
 	field_labels:       []string, // Argument names for usage errors
 	field_placeholders: []string, // Field placeholders
 
-	// --------------------------------------------------------------------
-	// TOML-first operations (code review D3, 2026-04-24).
-	//
-	// Non-nil on specs that use the generic `handle_toml_entry_command`
-	// dispatcher. Currently wired for ALIAS + CONSTANTS; PATH keeps its own
-	// handler because it needs CLEAN/DEDUP, filesystem-aware validation,
-	// and post-mutation reload messaging.
-	// --------------------------------------------------------------------
-	toml_add:           proc(entry: ConfigEntry) -> (ok: bool, err: string),
-	toml_remove:        proc(name: string) -> (ok: bool, err: string),
-	toml_list:          proc(),
-	toml_get:           proc(name: string),
+    // Store operations for alias and const. PATH handles its own actions.
+	store_add:           proc(entry: ConfigEntry) -> (ok: bool, err: string),
+	store_remove:        proc(name: string) -> (ok: bool, err: string),
+	store_list:          proc(),
+	store_get:           proc(name: string),
 
 	// Optional hooks executed around each mutation. Nil-safe.
 	// `value` is the alias command / constant value ("" on remove).
@@ -60,22 +53,21 @@ ConfigEntrySpec :: struct {
 	hook_pre_remove:    proc(name: string, value: string),
 	hook_post_remove:   proc(name: string, value: string),
 
-	// Optional callback run after toml_list (used by ALIAS to print external
+	// Optional callback run after store_list (used by ALIAS to print external
 	// alias sources below the native list).
 	list_epilogue:      proc(),
 }
 
 // Generic dispatcher for the entry-store commands. Used by
 // `handle_alias_command` and `handle_constants_command`. Assumes the spec has
-// all four `toml_*` fields set; falls back to `handle_config_command` for
+// all four `store_*` fields set; falls back to `handle_config_command` for
 // actions outside ADD/REMOVE/LIST/GET (e.g. HELP, UNKNOWN).
-handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) {
+handle_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) {
 	if action == .REMOVE && len(args)>0 && !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
-	if spec.toml_add != nil {
-		#partial switch action {
+	#partial switch action {
 		case .ADD:
 			if len(args) == 0 {
 				print_cli_usage_error(spec, "add")
@@ -92,7 +84,7 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 				wayu_exit(EXIT_USAGE)
 			}
 			if spec.hook_pre_add != nil && entry_add_is_valid(spec, entry) do spec.hook_pre_add(entry.name, entry.value)
-			ok, err := spec.toml_add(entry)
+			ok, err := spec.store_add(entry)
 			if entry_change_saved(ok, err) && spec.hook_post_add != nil {
 				spec.hook_post_add(entry.name, entry.value)
 			}
@@ -109,7 +101,7 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 			}
 			value, found := entry_store_value(spec, args[0])
 			if spec.hook_pre_remove != nil && found do spec.hook_pre_remove(args[0], value)
-			ok, err := spec.toml_remove(args[0])
+			ok, err := spec.store_remove(args[0])
 			if entry_change_saved(ok, err) && spec.hook_post_remove != nil {
 				spec.hook_post_remove(args[0], value)
 			}
@@ -120,7 +112,7 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 
 			return
 		case .LIST:
-			spec.toml_list()
+			spec.store_list()
 			if !wayu.json_output && spec.list_epilogue != nil do spec.list_epilogue()
 			return
 		case .GET:
@@ -128,20 +120,14 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 				print_cli_usage_error(spec, "get")
 				wayu_exit(EXIT_USAGE)
 			}
-			spec.toml_get(args[0])
+			spec.store_get(args[0])
 			return
 		}
-	}
 
-	// HELP, UNKNOWN and unsupported actions (CLEAN/DEDUP).
-	handle_config_command(spec, action, args)
-
-	if action == .LIST && spec.list_epilogue != nil {
-		spec.list_epilogue()
-	}
+	handle_config_command(spec,action)
 }
 
-// Silent preview of spec.toml_add's validation, so pre_*_add hooks fire only
+// Silent preview of spec.store_add's validation, so pre_*_add hooks fire only
 // for adds that pass it (OKAMI-230). The writer validates again and reports.
 entry_add_is_valid :: proc(spec: ^ConfigEntrySpec, entry: ConfigEntry) -> bool {
 	v: ValidationResult
@@ -258,24 +244,9 @@ print_cli_usage_error :: proc(spec: ^ConfigEntrySpec, action: string) {
 	help_examples("Example", []Help_Example{{"", example}})
 }
 
-// Actions the path/alias/const handlers leave to the shared code: HELP,
-// UNKNOWN, and CLEAN/DEDUP on a spec that has no such action.
-handle_config_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) {
-	#partial switch action {
-	case .CLEAN:
-		if !spec.has_clean {
-			print_error("%s command does not support clean action", spec.display_name)
-			wayu_exit(EXIT_GENERAL)
-		}
-	// Command-specific clean implementation
-	// This will be called from command files (e.g., clean_missing_paths)
-	case .DEDUP:
-		if !spec.has_dedup {
-			print_error("%s command does not support dedup action", spec.display_name)
-			wayu_exit(EXIT_GENERAL)
-		}
-	// Command-specific dedup implementation
-	// This will be called from command files (e.g., remove_duplicate_paths)
+// The path, alias and constant handlers share help and usage errors.
+handle_config_command :: proc(spec: ^ConfigEntrySpec, action: Action) {
+    #partial switch action {
 	case .HELP:
 		print_config_help(spec)
 	case .UNKNOWN:

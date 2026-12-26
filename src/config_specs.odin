@@ -32,18 +32,18 @@ ALIAS_SPEC := ConfigEntrySpec {
 	field_labels       = []string{"Alias Name", "Command"},
 	field_placeholders = []string{"ll", "'ls -lah'"},
 
-	// TOML-first ops wired for the generic handle_toml_entry_command dispatcher.
-	toml_add           = toml_alias_add,
-	toml_remove        = toml_alias_remove,
-	toml_list          = list_toml_aliases,
-	toml_get           = get_toml_alias_value,
+	// Entry store operations wired for the generic handle_entry_command dispatcher.
+	store_add           = store_alias_add,
+	store_remove        = store_alias_remove,
+	store_list          = list_stored_aliases,
+	store_get           = get_store_alias_value,
 	hook_pre_add       = hook_pre_alias_add,
 	hook_post_add      = hook_post_alias_add,
 	hook_pre_remove    = hook_pre_alias_remove,
 	hook_post_remove   = hook_post_alias_remove,
 
 	// Aliases also display external source files (e.g. /etc/shell-aliases.sh)
-	// underneath the native list output — run that epilogue after toml_list.
+	// underneath the native list output — run that epilogue after store_list.
 	list_epilogue      = print_external_alias_sources,
 }
 
@@ -59,11 +59,11 @@ CONSTANTS_SPEC := ConfigEntrySpec {
 	field_labels       = []string{"Variable Name", "Value"},
 	field_placeholders = []string{"MY_VAR", "my_value"},
 
-	// TOML-first ops wired for the generic handle_toml_entry_command dispatcher.
-	toml_add           = toml_constant_add,
-	toml_remove        = toml_constant_remove,
-	toml_list          = list_toml_constants,
-	toml_get           = get_toml_constant_value,
+	// Entry store operations wired for the generic handle_entry_command dispatcher.
+	store_add           = store_constant_add,
+	store_remove        = store_constant_remove,
+	store_list          = list_stored_constants,
+	store_get           = get_store_constant_value,
 	hook_pre_add       = hook_pre_constant_add,
 	hook_post_add      = hook_post_constant_add,
 	hook_pre_remove    = hook_pre_constant_remove,

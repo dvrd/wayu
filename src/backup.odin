@@ -1140,16 +1140,6 @@ backup_table_add :: proc(table: ^Table, file_name: string, backups: []BackupInfo
 	}
 }
 
-// Helper functions for file path manipulation
-@(require) // used only by the unit tests
-get_directory_path :: proc(file_path: string) -> string {
-	last_slash := strings.last_index(file_path, "/")
-	if last_slash == -1 {
-		return "."
-	}
-	return file_path[:last_slash]
-}
-
 get_base_name :: proc(file_path: string) -> string {
 	last_slash := strings.last_index(file_path, "/")
 	if last_slash == -1 {

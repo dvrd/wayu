@@ -681,7 +681,7 @@ entries_read :: proc(doctor := false) -> (store: EntryStore, err: string, ok: bo
 	defer delete(data)
 	newer := false
 	s, perr, pok := entries_parse_versioned(string(data), &newer)
-	if newer || (doctor && !has_restore_point(file)) {
+	if !pok && (newer || (doctor && !has_restore_point(file))) {
 		return {}, fmt.tprintf("%s: %s", file, perr), false
 	}
 

@@ -6,6 +6,7 @@
 # private TMPDIR for the cache: the real keychain, HOME and /tmp are never
 # touched. Every value below is fake.
 
+require_relative 'command'
 require 'open3'
 require 'json'
 require 'fileutils'
@@ -106,12 +107,12 @@ class SecretsStoreIntegrationTest
   # `args`: a string split on spaces, or an argv array (values with spaces/quotes).
   def w(args, stdin: nil)
     argv = args.is_a?(Array) ? args : args.split(' ')
-    out, err, st = Open3.capture3(env, @wayu_bin, *argv, stdin_data: stdin || '', unsetenv_others: true)
+    out, err, st = TestCommand.capture3(env, @wayu_bin, *argv, stdin_data: stdin || '', unsetenv_others: true)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
   end
 
   def sh(cmd)
-    out, err, st = Open3.capture3(env, *cmd, unsetenv_others: true)
+    out, err, st = TestCommand.capture3(env, *cmd, unsetenv_others: true)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
   end
 
@@ -236,12 +237,12 @@ class SecretsStoreIntegrationTest
     lbin = "#{@tmp_home}/lbin"
     FileUtils.mkdir_p(lbin)
     FileUtils.cp(@wayu_bin, "#{lbin}/wayu")
-    _, err, st = Open3.capture3(env.merge('PATH' => "#{lbin}:/usr/bin:/bin"), 'wayu', 'build', unsetenv_others: true)
+    _, err, st = TestCommand.capture3(env.merge('PATH' => "#{lbin}:/usr/bin:/bin"), 'wayu', 'build', unsetenv_others: true)
     core = File.read("#{@data_dir}/core.zsh")
     sec = core.index('# === Secrets')
     apply = core.index("\n\\_wayu_paths_apply ")
     caches.each { |f| File.delete(f) }
-    out, err2, = Open3.capture3(env.merge('PATH' => '/usr/bin:/bin'), 'zsh', '-fc',
+    out, err2, = TestCommand.capture3(env.merge('PATH' => '/usr/bin:/bin'), 'zsh', '-fc',
                                 "source #{@data_dir}/init.zsh; print -r -- \"$FAKE_TOKEN\"", unsetenv_others: true)
     ok = st.success? && sec && apply && apply < sec && core.include?("'#{lbin}/wayu' secrets cache") &&
          out.chomp == TOKEN
@@ -556,9 +557,9 @@ class SecretsStoreIntegrationTest
     bases = %w[t1 t2 t3].map { |n| "#{@tmp_home}/#{n}" }
     bases.each { |b| FileUtils.mkdir_p(b) }
     bases.each do |b|
-      Open3.capture3(env.merge('TMPDIR' => b), 'zsh', '-fc', "source #{@data_dir}/init.zsh", unsetenv_others: true)
+      TestCommand.capture3(env.merge('TMPDIR' => b), 'zsh', '-fc', "source #{@data_dir}/init.zsh", unsetenv_others: true)
     end
-    Open3.capture3(env.reject { |k, _| k == 'TMPDIR' }, 'zsh', '-fc', "source #{@data_dir}/init.zsh",
+    TestCommand.capture3(env.reject { |k, _| k == 'TMPDIR' }, 'zsh', '-fc', "source #{@data_dir}/init.zsh",
                    unsetenv_others: true)
     found = lambda do
       bases.flat_map { |b| Dir.glob("#{b}/wayu-#{Process.uid}/secrets-*") } +
@@ -567,7 +568,7 @@ class SecretsStoreIntegrationTest
     had = found.call.size
     other = "#{@tmp_home}/t4"
     FileUtils.mkdir_p(other)
-    _, err, st = Open3.capture3(env.merge('TMPDIR' => other), @wayu_bin, 'secrets', 'lock', unsetenv_others: true)
+    _, err, st = TestCommand.capture3(env.merge('TMPDIR' => other), @wayu_bin, 'secrets', 'lock', unsetenv_others: true)
     left = found.call
     rec = "#{@data_dir}/run/cache-dirs"
     check('caches left behind', had == 4 && st.success? && left.empty? && mode(rec) == 0o600,
@@ -579,7 +580,7 @@ class SecretsStoreIntegrationTest
   PLANTED = "export FAKE_TOKEN=planted; export FAKE_PLANTED=1\n".freeze
 
   def zsh_secret_probe(extra_env = {})
-    out, err, = Open3.capture3(env.merge(extra_env), 'zsh', '-fc',
+    out, err, = TestCommand.capture3(env.merge(extra_env), 'zsh', '-fc',
                                "source #{@data_dir}/init.zsh; print -r -- \"[${FAKE_PLANTED-unset}] $FAKE_TOKEN\"",
                                unsetenv_others: true)
     [out.force_encoding('UTF-8'), err]
@@ -617,7 +618,7 @@ class SecretsStoreIntegrationTest
     print 'Test 19c: no XDG_RUNTIME_DIR / TMPDIR: cache in <data>/run, never /tmp (OKAMI-300)... '
     FileUtils.rm_rf("#{@data_dir}/run")
     no_tmp = env.reject { |k, _| k == 'TMPDIR' }
-    out, err, = Open3.capture3(no_tmp, 'zsh', '-fc', "source #{@data_dir}/init.zsh; print -r -- \"$FAKE_TOKEN\"",
+    out, err, = TestCommand.capture3(no_tmp, 'zsh', '-fc', "source #{@data_dir}/init.zsh; print -r -- \"$FAKE_TOKEN\"",
                                unsetenv_others: true)
     files = Dir.glob("#{@data_dir}/run/wayu-#{Process.uid}/secrets-*.zsh")
     in_tmp = File.exist?("/tmp/wayu-#{Process.uid}") && Dir.glob("/tmp/wayu-#{Process.uid}/secrets-*").any? { |f| File.mtime(f) > Time.now - 30 }
@@ -646,7 +647,7 @@ class SecretsStoreIntegrationTest
       planted = "#{cache_dir}/secrets-#{id}.#{sh}"
       File.write(planted, sh == 'fish' ? "set -gx FAKE_TOKEN planted; set -gx FAKE_PLANTED 1\n" : PLANTED, perm: 0o600)
       File.utime(future, future, planted)
-      out, err, = Open3.capture3(env, *argv, "source #{@data_dir}/init.#{sh}; printf '%s\\n' \"[$FAKE_PLANTED] $FAKE_TOKEN\"",
+      out, err, = TestCommand.capture3(env, *argv, "source #{@data_dir}/init.#{sh}; printf '%s\\n' \"[$FAKE_PLANTED] $FAKE_TOKEN\"",
                                  unsetenv_others: true)
       bad << "#{sh}: #{out.inspect} #{err}" unless out.force_encoding('UTF-8') == "[] #{TOKEN}\n"
     end
@@ -728,7 +729,7 @@ class SecretsStoreIntegrationTest
     return nil if `command -v odin 2>/dev/null`.strip.empty?
     out = "#{@tmp_home}/wayu-keystore-test"
     root = File.expand_path('../..', __dir__)
-    _, err, st = Open3.capture3('odin', 'build', 'src', '-define:WAYU_TEST_KEYSTORE=true', "-out:#{out}", chdir: root)
+    _, err, st = TestCommand.capture3('odin', 'build', 'src', '-define:WAYU_TEST_KEYSTORE=true', "-out:#{out}", chdir: root)
     raise "keystore test build failed: #{err}" unless st.success?
     @keystore_test_bin = out
   end
@@ -747,7 +748,7 @@ class SecretsStoreIntegrationTest
     File.write(path, saved.sub('backend = "file"', 'backend = "keychain"'))
     kenv = env.merge('WAYU_TEST_SECURITY_BIN' => "#{kc}/bin/security")
     get = lambda do
-      out, err, st = Open3.capture3(kenv, bin, 'const', 'get', 'FAKE_TOKEN', unsetenv_others: true)
+      out, err, st = TestCommand.capture3(kenv, bin, 'const', 'get', 'FAKE_TOKEN', unsetenv_others: true)
       [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
     end
     new_items = -> { Dir.children(kc).reject { |n| %w[bin wayu argv.log].include?(n) } }

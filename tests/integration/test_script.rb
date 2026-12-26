@@ -4,6 +4,7 @@
 # A fake `swiftc` (and `swift`) on PATH writes an executable shell stub, so
 # the compiled path runs on CI without Swift; a real swiftc is never used.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -99,7 +100,7 @@ class ScriptIntegrationTest
 
   def run_s(args, extra = {})
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3(env(extra), "#{@wayu_bin} #{args}", chdir: project_root, stdin_data: '')
+    stdout, stderr, status = TestCommand.capture3(env(extra), "#{@wayu_bin} #{args}", chdir: project_root, stdin_data: '')
     [(stdout + stderr).force_encoding('UTF-8'), status]
   end
 
@@ -136,7 +137,7 @@ class ScriptIntegrationTest
     shebang = File.exist?(src) ? File.readlines(src).first.strip : ''
     mode = File.exist?(src) ? File.stat(src).mode & 0o777 : 0
     link = File.symlink?("#{bin_dir}/hello") ? File.readlink("#{bin_dir}/hello") : nil
-    run_out, = Open3.capture2e("#{bin_dir}/hello")
+    run_out, = TestCommand.capture2e("#{bin_dir}/hello")
     check('new --lang sh: source 0755 with absolute shebang, relative bin symlink, runs',
           st.success? && shebang.match?(%r{\A#!/\S*/sh\z}) && mode == 0o755 &&
           link == '../scripts/hello.sh' && run_out.strip == 'hello',
@@ -147,7 +148,7 @@ class ScriptIntegrationTest
     out, st = run_s('script new sw')
     src = "#{scripts_dir}/sw.swift"
     shebang = File.exist?(src) ? File.readlines(src).first.strip : ''
-    run_out, = Open3.capture2e("#{bin_dir}/sw")
+    run_out, = TestCommand.capture2e("#{bin_dir}/sw")
     info = list_json['sw'] || {}
     check('new (default swift): compiled with swiftc into bin/, shebang = swift on PATH',
           st.success? && shebang == "#!#{@fakebin}/swift" && File.file?("#{bin_dir}/sw") &&
@@ -190,7 +191,7 @@ class ScriptIntegrationTest
 
   def test_edit_rebuilds
     _, st = run_s('script edit sw', 'EDITOR' => @append_editor)
-    run_out, = Open3.capture2e("#{bin_dir}/sw")
+    run_out, = TestCommand.capture2e("#{bin_dir}/sw")
     _, missing = run_s('script edit nope')
     check('edit opens $EDITOR and rebuilds; unknown name exits 65',
           st.success? && File.read("#{scripts_dir}/sw.swift").include?('// edited') &&
@@ -202,11 +203,11 @@ class ScriptIntegrationTest
     File.write("#{scripts_dir}/sw.swift", "print(1)\nprint(2)\nprint(3)\nprint(4)\nprint(5)\n")
     stale = list_json.dig('sw', 'stale')
     _, st = run_s('build')
-    run_out, = Open3.capture2e("#{bin_dir}/sw")
+    run_out, = TestCommand.capture2e("#{bin_dir}/sw")
     after = list_json.dig('sw', 'stale')
     File.write("#{scripts_dir}/sw.swift", "print(1)\n")
     _, bst = run_s('script build')
-    run2, = Open3.capture2e("#{bin_dir}/sw")
+    run2, = TestCommand.capture2e("#{bin_dir}/sw")
     check('a changed source is stale; `wayu build` and `script build` rebuild it',
           stale == true && st.success? && run_out.include?('lines=5') && after == false &&
           bst.success? && run2.include?('lines=1'),
@@ -216,7 +217,7 @@ class ScriptIntegrationTest
   def test_failed_build_keeps_binary
     File.write("#{scripts_dir}/sw.swift", "COMPILE_ERROR\n")
     out, st = run_s('script build sw')
-    run_out, = Open3.capture2e("#{bin_dir}/sw")
+    run_out, = TestCommand.capture2e("#{bin_dir}/sw")
     File.write("#{scripts_dir}/sw.swift", "print(1)\n")
     run_s('script build sw')
     check('a failed compile prints the compiler error, exits 1, keeps the old binary',
@@ -277,7 +278,7 @@ class ScriptIntegrationTest
       break if (built = list_json.dig('sw', 'stale') == false)
       sleep 0.25
     end
-    run_out, = Open3.capture2e("#{bin_dir}/sw")
+    run_out, = TestCommand.capture2e("#{bin_dir}/sw")
     core = File.read("#{@data_dir}/core.zsh")
     check('the prompt hook build returns before the compile; it runs in the background',
           st.success? && elapsed < 2.5 && stale_after == true && built && run_out.include?('lines=3') &&
@@ -335,8 +336,8 @@ class ScriptIntegrationTest
     shebangs_ok = File.readlines("#{scripts_dir}/rb.rb").first.strip == '#!/usr/bin/ruby' &&
                   File.readlines("#{scripts_dir}/zz.zsh").first.strip == '#!/usr/bin/env zsh' &&
                   File.readlines("#{scripts_dir}/tsy.ts").first.strip == '#!/Users/someone/.bun/bin/bun'
-    run_ba, = Open3.capture2e("#{bin_dir}/ba")
-    run_greet, = Open3.capture2e("#{bin_dir}/greet")
+    run_ba, = TestCommand.capture2e("#{bin_dir}/ba")
+    run_greet, = TestCommand.capture2e("#{bin_dir}/greet")
     langs = list_json
     check('import moves scripts in (shebang kept, swift compiled) and skips launchers/binaries/symlinks/dupes',
           st.success? && out.include?('Imported 5, skipped 7') && files_ok && moved_ok && reasons_ok &&
@@ -423,7 +424,7 @@ class ScriptIntegrationTest
     File.binwrite("#{dir}/crl.sh", "#!/bin/sh\r\necho crlf-ok\r\n")
     out, st = run_s("script import #{dir}/crl.sh")
     content = File.binread("#{scripts_dir}/crl.sh") rescue ''
-    run_out, = Open3.capture2e("#{bin_dir}/crl")
+    run_out, = TestCommand.capture2e("#{bin_dir}/crl")
     File.binwrite("#{scripts_dir}/hand.sh", "#!/bin/sh\r\necho hand\r\n")
     bout, bst = run_s('script build hand')
     doc, = run_s('doctor --json')
@@ -447,7 +448,7 @@ class ScriptIntegrationTest
     FileUtils.chmod(0o755, "#{@fakebin}/fakecc")
     File.write("#{scripts_dir}/hdr.c", "// wayu: build = fakecc -o {out} {src}\nint main(void) { return 0; }\n")
     _, st = run_s('script build')
-    run_out, = Open3.capture2e("#{bin_dir}/hdr")
+    run_out, = TestCommand.capture2e("#{bin_dir}/hdr")
     info = list_json['hdr']
     File.write("#{scripts_dir}/hdr.c", "// wayu: build = fakecc -o {out} {src}\nint main(void) { return 1; }\n")
     stale = list_json.dig('hdr', 'stale')
@@ -464,7 +465,7 @@ class ScriptIntegrationTest
       next [sh, true] if shell.empty?
       run_s("init --shell #{sh}")
       first = sh == 'fish' ? 'echo $PATH[1]' : 'echo "${PATH%%:*}"'
-      out, = Open3.capture2e({ 'HOME' => @tmp_home, 'PATH' => '/usr/bin:/bin' }, shell, '-c',
+      out, = TestCommand.capture2e({ 'HOME' => @tmp_home, 'PATH' => '/usr/bin:/bin' }, shell, '-c',
                              %(source "#{@data_dir}/init.#{sh}" >/dev/null 2>&1; #{first}; hello))
       [sh, out.lines.map(&:strip) == [bin_dir, 'hello'], out]
     end
@@ -483,13 +484,13 @@ class ScriptIntegrationTest
     home = "#{@scratch}/live"
     FileUtils.mkdir_p(home)
     e = env('HOME' => home)
-    Open3.capture2e(e, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
+    TestCommand.capture2e(e, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
     script = %(source "#{home}/.local/share/wayu/init.zsh" >/dev/null 2>&1
       before=$(command -v live1 || echo none)
       "#{@wayu_bin}" script new live1 --lang sh </dev/null >/dev/null 2>&1
       _wayu_paths_sync
       echo "$before $(command -v live1 || echo none)")
-    out, = Open3.capture2e(e.merge('PATH' => "#{@fakebin}:/usr/bin:/bin"), 'zsh', '-c', script)
+    out, = TestCommand.capture2e(e.merge('PATH' => "#{@fakebin}:/usr/bin:/bin"), 'zsh', '-c', script)
     check('an open zsh gets <data>/bin on PATH at the next prompt after the first script',
           out.strip == "none #{home}/.local/share/wayu/bin/live1", "out=#{out}")
   end
@@ -516,7 +517,7 @@ class ScriptIntegrationTest
     FileUtils.chmod(0o755, "#{@fakebin}/fakepwd")
     File.write("#{scripts_dir}/cwdt.c", "// wayu: build = fakepwd -o {out} {src}\n")
     _, st = run_s('script build cwdt')
-    run_out, = Open3.capture2e("#{bin_dir}/cwdt")
+    run_out, = TestCommand.capture2e("#{bin_dir}/cwdt")
     run_s('script rm cwdt --yes')
     check('build commands run with cwd = <data>/scripts',
           st.success? && run_out.strip == File.realpath(scripts_dir), "build=#{st.exitstatus} run=#{run_out}")
@@ -540,7 +541,7 @@ class ScriptIntegrationTest
     imported_without = File.exist?("#{scripts_dir}/evil.c") || File.exist?("#{scripts_dir}/pre.swift")
     pre_out, pre_st = run_s("script import --copy #{dir}/pre.swift")
     ok_out, ok_st = run_s("script import --copy --allow-build #{dir}/evil.c")
-    run_out, = Open3.capture2e("#{bin_dir}/evil")
+    run_out, = TestCommand.capture2e("#{bin_dir}/evil")
     run_s('script rm evil --yes')
     run_s('script rm pre --yes')
     check('import: build header needs --allow-build (64, nothing run); dry-run and summary show the command',
@@ -566,7 +567,7 @@ class ScriptIntegrationTest
     dry, dst = run_s("--dry-run script import --copy #{dir}/late.sh")
     out, st = run_s("script import --copy #{dir}/late.sh")
     ran_import = File.exist?(marker)
-    run_out = File.exist?("#{bin_dir}/late") ? Open3.capture2e("#{bin_dir}/late").first : 'no bin/late'
+    run_out = File.exist?("#{bin_dir}/late") ? TestCommand.capture2e("#{bin_dir}/late").first : 'no bin/late'
     build_out, build_st = run_s('script build late')
     ran_build = File.exist?(marker)
     run_s('script rm late --yes')

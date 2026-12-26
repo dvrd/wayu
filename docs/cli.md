@@ -44,11 +44,12 @@ behavior changes between releases in [UPGRADING.md](UPGRADING.md).
 | `--version`, `-v`, `version` | Print `wayu vX.Y.Z` |
 | `--` | End of flags: every later word is a literal argument |
 
-`--yes` is required by `path clean`, `path dedup`, `backup restore`,
-`backup remove`, `plugin remove`, `function remove`, `script remove` and
-`config scan --fix`
-whenever they would change something, and always by `doctor --fix` (unless
-`--dry-run`); without it they print what would happen and exit `64`.
+Confirm a change with `--yes` for `path clean`, `path dedup`, `backup restore`,
+`backup remove`, `plugin remove`, `function remove`, `script remove`,
+`config scan --fix`, `doctor --fix`, `optimize`, `secrets recipient rm`,
+`secrets adopt`, `secrets recovery rm` and `secrets recovery unlock`.
+A missing confirmation exits `64` when required. Use `--dry-run` to
+preview a change. A preview never opens an editor or writes files.
 
 Human-readable output never prints a control character from your data raw:
 in `path`/`alias`/`const list`, `plugin list`/`get`/`search`, `script list`,
@@ -58,7 +59,14 @@ C1 controls (U+0080-U+009F) as `\u00HH`. `--json` output and `const get`,
 `alias get`, `path get` print values exactly as stored.
 
 An action that takes no arguments (`list`, `secrets lock`, `toml validate`,
-every `export` mode, ...) exits `64` on an extra word after it.
+every `export` mode, ...) exits `64` on an extra word after it. The same
+applies to extra arguments after a single name or path. Commands that
+take a list of files or the rest of a command line keep all their arguments.
+
+You can add PATH entries, aliases and constants for the native shell before
+running `wayu init`. The first add creates the store. With neither a store
+nor an initialized config, listing, getting or removing an entry exits `78`.
+Run `wayu init` to set up a host shell.
 
 ## Where flags are recognised
 
@@ -223,6 +231,15 @@ Completion scripts in the data dir's `completions/`. Default action: `list`.
 | `fpath` | `[list]`, `add <dir>`, `rm <dir>` | zsh: completion dirs wayu puts on `fpath` before `compinit` (entries.json `fpath`; `wayu optimize` fills it). `add` puts the dir first; a dir with `:`, a newline or a glob character (`* ? [ ] ( ) < > \| # ^ ~`, except a leading `~`) is refused |
 | `help` | | |
 
+For `add` and `rm`, supply one UTF-8 filename as the completion name.
+An empty name, `.`, `..`, a slash or an ASCII control character exits `65`.
+Give the path to the source file separately, as in `wayu completions add jj ./_jj`.
+
+`fpath add` resolves a relative directory against the current directory.
+It keeps a leading `~` or `~/` for expansion at startup. To remove an old
+relative entry, use `fpath rm` with the exact spelling from `fpath list`,
+then add it again from the intended directory.
+
 wayu's own completions parse the line rather than count positions: global
 flags (with their values) may come anywhere, command flags complete at any
 position after the command, and `--` ends the flags. Besides commands,
@@ -335,12 +352,20 @@ supported, including ones that consume input after the foreground helper exits.
 `wayu init [--template <name>]`: create the config dir
 (`~/.config/wayu`) and the data dir (`${XDG_DATA_HOME:-~/.local/share}/wayu`),
 a `wayu.toml` scaffold and `init.<ext>`, and generate the init files. Then
-look for a line that loads wayu in every startup file of the shell (zsh:
-`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, under `$ZDOTDIR` when set; bash:
-`.bash_profile`, `.bash_login`, `.profile`, `.bashrc`; fish: `config.fish` and
-`conf.d/*.fish`, under `$XDG_CONFIG_HOME/fish` when set), and only when none
-has it offer to add this line to your rc file (only when stdin is a terminal;
-otherwise it prints the line). `y`, `yes` or Enter accept:
+wayu checks where the shell loads its startup files.
+
+- Zsh checks `.zshenv`, `.zprofile`, `.zshrc` and `.zlogin` under
+  `$ZDOTDIR` or your home directory. If none loads wayu, it offers `.zshrc`.
+- Bash checks `.bashrc` for interactive shells and the first existing login
+  file in Bash's order, `.bash_profile`, `.bash_login`, then `.profile`.
+  If none exists, wayu offers to create `.bash_profile`. The login line
+  checks that Bash is running and skips an already loaded wayu.
+- Fish checks `config.fish` and `conf.d/*.fish` under `$XDG_CONFIG_HOME/fish`
+  when the variable is an absolute path, otherwise under `~/.config/fish`.
+
+At a terminal, accept each missing line with `y`, `yes` or Enter. With
+redirected input, wayu prints the line for you to install. For example,
+the Zsh line uses the configured data directory.
 
 ```sh
 source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"
@@ -357,11 +382,16 @@ written exits `74`.
 
 ### `wayu config`
 
+Before starting an editor on an existing file, wayu backs up its contents.
+This also applies to hooks, functions and scripts. Set `EDITOR` or `VISUAL`
+to choose the editor. With neither set, wayu runs `vi` at a terminal or
+prints the file path when the input is redirected.
+
 Without an action it prints its help.
 
 | Action | |
 |---|---|
-| `edit` | Open wayu.toml in `$VISUAL` / `$EDITOR` (else `vi`), then regenerate |
+| `edit` | Open wayu.toml in the editor, then regenerate |
 | `extend` | Open `extra.<ext>` (shell code sourced at the end of init) |
 | `scan` | Find tool-init blocks in the current shell's rc file (zsh: `$ZDOTDIR/.zshrc` when set) that could move to `extra.<ext>`, including `# >>> … # <<<` installer blocks |
 | `help` | |
@@ -578,6 +608,10 @@ wayu script new hello --lang python
 wayu script import ~/bin/* --dry-run
 wayu script list --json
 ```
+
+If the original changes while the import is running, wayu keeps the
+changed file. Compare it with the imported copy before removing it.
+Relative compiler paths in build headers start in the scripts directory.
 
 ### `wayu secrets` (`secret`)
 
@@ -951,6 +985,12 @@ that. When total rank exceeds 10,000, Wayu scales it back to 9,000 and drops
 entries below 1. `z` goes home and `z -` returns to the previous directory.
 All keyword lookups use Wayu’s history.
 
+If `[tools] zoxide` uses `evalcache` with `init` outside a login-only
+section, its arguments also configure native jumps. `--cmd NAME` renames
+`z`, `--no-cmd` disables it and `--hook` selects when visits are recorded
+(`pwd` on directory changes, `prompt` at the prompt, `none` to disable).
+Set `_ZO_ECHO=1` to print the destination.
+
 Use `wayu warp edit` to browse or edit this history.
 
 Managed functions in Bash, zsh, or Fish run in the corresponding interpreter
@@ -1213,7 +1253,11 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu plugin rm no-such-plugin` | 65 |
 | `wayu template apply no-such-template` | 65 |
 | `wayu path add /no/such/dir` | 66 |
+| `wayu completions add ../x /etc/hosts` | 65 |
+| `wayu completions rm ../x` | 65 |
 | `wayu completions add jj /no/such/_jj` | 66 |
+| `wayu config edit unexpected` | 64 |
+| `wayu completions zsh unexpected` | 64 |
 | `wayu function rm no_such_function` | 66 |
 | `wayu script rm no_such_script --yes` | 65 |
 | `wayu script new x --lang cobol` | 64 |
@@ -1240,7 +1284,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu plugin search -c=dev` | 64 |
 | `wayu export check` | 78 |
 
-Also tested: `path`, `alias` and `const` exit `78` before `wayu init`;
+With no entry store or initialization, `path`, `alias` and `const` exit `78` when listing entries.
 `wayu doctor` exits `78` and `wayu toml validate` `65` when wayu.toml does
 not parse; every command that reads entries.json exits `78` when it does not
 parse, except a native shell session (interactive, `-c` or a script), which
@@ -1291,10 +1335,12 @@ Tested by `tests/integration/exit_codes.odin` and
 | `WAYU_DEBUG` | Set to `1` to print debug-build diagnostics to stderr. |
 | `WAYU_DATA_DIR` | Data dir (entries.json, functions/, scripts/, bin/, plugins, generated init files, completions, backups); default `${XDG_DATA_HOME:-~/.local/share}/wayu`. Must be absolute (else exit `78`) |
 | `XDG_DATA_HOME` | Base of the default data dir (ignored when relative) |
-| `SHELL` | Shell detection (override with `--shell`) |
+| `SHELL` | Zsh, Bash or Fish. If the login shell is wayu or unknown, manager commands use `[shell] type`, then an existing init file (Zsh, Bash, Fish in that order), then Zsh. `--shell` takes precedence. |
+| `WAYU_PLAIN` | Any nonempty value disables colors. Use `--plain` to remove the table frame and headings too. |
+| `WAYU_LOCK_WAIT` | Seconds to wait for another wayu command, 60 by default. Use `0` to wait indefinitely. Invalid values outside the whole numbers 0–86400 warn and use 60. A waiting command reports the wait after one second and exits `74` at the limit. |
 | `NO_COLOR` | Disable colors (wins over `FORCE_COLOR`) |
 | `FORCE_COLOR`, `CLICOLOR_FORCE` | Keep colors when stdout is not a terminal |
-| `VISUAL`, `EDITOR` | Editor for `config edit|extend`, `hooks edit`, `function add`, `script new|edit` (may carry arguments, e.g. `code --wait`); default `vi` |
+| `EDITOR`, then `VISUAL` | Editor for config, hooks, functions and scripts. Arguments such as `code --wait` are allowed. |
 | `COLUMNS` | Table width when not writing to a terminal |
 | `XDG_CACHE_HOME` | Base of the `[tools]` evalcache |
 | `WAYU_GIT_TIMEOUT` | Seconds per plugin Git command (1–86400). Default 600 for clones and fetches, 60 for remote checks, 30 for local commands |

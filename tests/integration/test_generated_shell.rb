@@ -5,6 +5,7 @@
 # .nvmrc resolution (OKAMI-222); completion loading and compinit cache
 # invalidation (OKAMI-234).
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require_relative 'test_helper'
@@ -99,7 +100,7 @@ class GeneratedShellTest
     File.write("#{home}/.nvm/alias/default", "#{nvm_default}\n")
     env = { 'HOME' => home, 'SHELL' => "/bin/#{shell}", 'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin', 'ZDOTDIR' => nil,
             'NVM_DIR' => nil, 'WAYU_CONFIG' => nil, 'XDG_CONFIG_HOME' => nil, 'XDG_DATA_HOME' => nil }
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', shell)
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', shell)
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", TOML)
@@ -107,8 +108,8 @@ class GeneratedShellTest
     FileUtils.mkdir_p("#{data}/functions")
     File.write("#{data}/functions/myfn.#{shell}", "myfn() { echo myfn-ok; }\n")
     File.write("#{cfg}/extra.#{shell}", "EXTRA_LOADED=1\n")
-    Open3.capture3(env, @wayu_bin, 'completions', 'generate')
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'completions', 'generate')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     [home, data, env, cfg]
   end
 
@@ -140,7 +141,7 @@ class GeneratedShellTest
     pres.each do |name, pre|
       print "Test: zsh init sources cleanly under #{name}... "
       script = "#{pre}\nsource '#{data}/init.zsh'\n#{ZSH_PROBE}"
-      out, err, st = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+      out, err, st = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', script)
       want_node = pre.include?('node=false') ? '' : 'v20.18.0'
       want = "node=#{want_node} myfn=myfn-ok extra=1 nvm=1 sdk=1 conda=1 comp=_wayu"
       check(name, bad.empty? && st.success? && err.strip.empty? && out.strip == want,
@@ -162,7 +163,7 @@ class GeneratedShellTest
         source '#{data}/init.bash'
         echo "node=$(command node 2>&1) myfn=$(myfn 2>&1) extra=${EXTRA_LOADED-} nvm=$(declare -F nvm) sdk=$(declare -F sdk) conda=$(declare -F conda) comp=$(complete -p wayu 2>&1)"
       SH
-      out, err, st = Open3.capture3(env, 'bash', '-c', script)
+      out, err, st = TestCommand.capture3(env, 'bash', '-c', script)
       want = 'node=v20.18.0 myfn=myfn-ok extra=1 nvm=nvm sdk=sdk conda=conda comp=complete -F _wayu_completion wayu'
       check(name, bad.empty? && st.success? && err.strip.empty? && out.strip == want,
             "syntax=#{bad.map { |f| File.basename(f) }} out=#{out.strip.inspect} err=#{err.strip[0, 400]}")
@@ -179,7 +180,7 @@ class GeneratedShellTest
       print "Test: bash init with #{name}: functions and completions load, options kept... "
       script = "#{pre}\nsource '#{data}/init.bash'\n" \
                'echo "myfn=$(myfn) comp=$(complete -p wayu 2>&1) fg=$(shopt -q failglob && echo 1) ng=$(shopt -q nullglob && echo 1) f=${-//[^f]/} leak=${_wayu_files+x}${f+x}"'
-      out, err, st = Open3.capture3(env, '/bin/bash', '--norc', '--noprofile', '-c', script)
+      out, err, st = TestCommand.capture3(env, '/bin/bash', '--norc', '--noprofile', '-c', script)
       want = "myfn=myfn-ok comp=complete -F _wayu_completion wayu fg=#{pre.include?('failglob') ? 1 : ''} " \
              "ng=#{pre.include?('nullglob') ? 1 : ''} f=#{pre.include?('set -f') ? 'f' : ''} leak="
       check(name, st.success? && err.strip.empty? && out.strip == want,
@@ -201,7 +202,7 @@ class GeneratedShellTest
         _, data, env = setup_home("nvm_#{sh}", sh, nvm_default: spec)
         probe = sh == 'zsh' ? "source '#{data}/init.zsh'; command node 2>/dev/null" :
                               "source '#{data}/init.bash'; command node 2>/dev/null"
-        out, = Open3.capture3(env, sh, *(sh == 'zsh' ? ['-f'] : []), '-c', probe)
+        out, = TestCommand.capture3(env, sh, *(sh == 'zsh' ? ['-f'] : []), '-c', probe)
         fails << "#{spec}=>#{out.strip.inspect} (want #{want.inspect})" unless out.strip == want
       end
       check("nvm #{sh}", fails.empty?, fails.join(', '))
@@ -220,7 +221,7 @@ class GeneratedShellTest
       source '#{data}/init.zsh'
       for d in p20 p201 plts p18; do cd "$HOME/$d"; print -n "$(command node) "; done
     SH
-    out, err, = Open3.capture3(env, 'zsh', '-f', '-c', script)
+    out, err, = TestCommand.capture3(env, 'zsh', '-f', '-c', script)
     check('nvmrc', out.strip == 'v20.18.0 v20.1.0 v20.18.0 v18.2.0' && err.strip.empty?,
           "out=#{out.strip.inspect} err=#{err.strip[0, 300]}")
   end
@@ -235,13 +236,13 @@ class GeneratedShellTest
     FileUtils.mkdir_p("#{home}/.config")
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh', 'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin', 'ZDOTDIR' => home,
             'WAYU_CONFIG' => nil, 'WAYU_DATA_DIR' => nil, 'WAYU_CONFIG_DIR' => nil, 'XDG_CONFIG_HOME' => nil }
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
     File.write("#{home}/.config/wayu/wayu.toml", "[prompt]\nenabled = true\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     File.write("#{home}/.zshenv", "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n")
     File.write("#{home}/.zshrc", "PS1=\"%n@%m %1~ %# \"\n")
     probe = 'for f in $precmd_functions; do $f; done; print -r -- "$PROMPT"; print -r -- "${(j: :)precmd_functions}"'
-    out, err, = Open3.capture3(env, 'zsh', '-i', '-c', probe)
+    out, err, = TestCommand.capture3(env, 'zsh', '-i', '-c', probe)
     lines = out.lines.map(&:chomp)
     hooks = lines.last.to_s
     check('prompt_reset', out.include?('${_WAYU_PS1}') && !hooks.include?('_wayu_prompt_reassert'),
@@ -260,9 +261,9 @@ class GeneratedShellTest
     FileUtils.mkdir_p(%w[a/bin b/bin pre/bin .config].map { |d| "#{home}/#{d}" })
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh', 'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin', 'ZDOTDIR' => home,
             'WAYU_CONFIG' => nil, 'WAYU_DATA_DIR' => nil, 'WAYU_CONFIG_DIR' => nil, 'XDG_CONFIG_HOME' => nil }
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
     write_entries(paths: { 'a' => "#{home}/a/bin", 'b' => "#{home}/b/bin" }, data: "#{home}/.local/share/wayu")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     # A TRAPDEBUG of the user's: wayu then leaves the -c restore to the first
     # prompt (simulated by running the precmd hooks), the path tested here.
     File.write("#{home}/.zshenv", "TRAPDEBUG() { : }\n" \
@@ -270,7 +271,7 @@ class GeneratedShellTest
     File.write("#{home}/.zprofile", "path=( /usr/sbin /bin ${path:#(/usr/sbin|/bin)} )\n")
     File.write("#{home}/.zshrc", "path=( $HOME/pre/bin $path )\n")
     probe = 'print -r -- "${(j.:.)path[1,4]}"; for f in $precmd_functions; do $f; done; print -r -- "${(j.:.)path[1,5]}"'
-    out, err, = Open3.capture3(env, 'zsh', '-l', '-i', '-c', probe)
+    out, err, = TestCommand.capture3(env, 'zsh', '-l', '-i', '-c', probe)
     before, after = out.lines.map(&:strip).last(2)
     want = ["#{home}/pre/bin", "#{home}/a/bin", "#{home}/b/bin", '/usr/sbin', '/bin'].join(':')
     check('login_reorder', before.to_s.start_with?("#{home}/pre/bin:/usr/sbin:/bin") && after == want,
@@ -286,16 +287,16 @@ class GeneratedShellTest
     FileUtils.mkdir_p(%w[a/bin b/bin pre/bin .config].map { |d| "#{home}/#{d}" })
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh', 'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin', 'ZDOTDIR' => home,
             'WAYU_CONFIG' => nil, 'WAYU_DATA_DIR' => nil, 'WAYU_CONFIG_DIR' => nil, 'XDG_CONFIG_HOME' => nil }
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh', stdin_data: '')
     write_entries(paths: { 'a' => "#{home}/a/bin", 'b' => "#{home}/b/bin" }, data: "#{home}/.local/share/wayu")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     File.write("#{home}/.zshenv", "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n")
     File.write("#{home}/.zprofile", "path=( /usr/sbin /bin ${path:#(/usr/sbin|/bin)} )\n")
     File.write("#{home}/.zshrc", "path=( $HOME/pre/bin $path )\n")
     probe = 'false; print -r -- "$? ${(j.:.)path[1,5]} trap=${+functions[TRAPDEBUG]}"'
-    nonint, err1, = Open3.capture3(env, 'zsh', '-l', '-c', probe)
-    inter, err2, = Open3.capture3(env, 'zsh', '-l', '-i', '-c', probe)
-    plain, = Open3.capture3(env, 'zsh', '-c', 'print -r -- "trap=${+functions[TRAPDEBUG]}"')
+    nonint, err1, = TestCommand.capture3(env, 'zsh', '-l', '-c', probe)
+    inter, err2, = TestCommand.capture3(env, 'zsh', '-l', '-i', '-c', probe)
+    plain, = TestCommand.capture3(env, 'zsh', '-c', 'print -r -- "trap=${+functions[TRAPDEBUG]}"')
     want_n = "1 #{home}/a/bin:#{home}/b/bin:/usr/sbin:/bin:" # 5th: whatever the system zprofile adds
     want_i = "1 #{["#{home}/pre/bin", "#{home}/a/bin", "#{home}/b/bin", '/usr/sbin', '/bin'].join(':')} trap=0"
     check('login_c', nonint.start_with?(want_n) && nonint.strip.end_with?(" trap=0") && inter.lines.last.to_s.strip == want_i && plain.strip == 'trap=0' &&
@@ -309,17 +310,17 @@ class GeneratedShellTest
     print "Test: completions added by wayu reach the next zsh (dump refreshed)... "
     home, data, env = setup_home('compdump', 'zsh')
     probe = "source '#{data}/init.zsh'; print -r -- \"${_comps[foocmd]-none}\""
-    first, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', probe)
+    first, = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', probe)
     dump_ok = File.exist?("#{home}/.zcompdump")
     src = "#{home}/_foocmd"
     File.write(src, "#compdef foocmd\n_foocmd() { _files }\n")
-    Open3.capture3(env, @wayu_bin, 'completions', 'add', 'foocmd', src)
+    TestCommand.capture3(env, @wayu_bin, 'completions', 'add', 'foocmd', src)
     # Same second as the dump (OKAMI-283): zsh's `-nt` compares whole
     # seconds, so pin both mtimes to one second; the listing must still win.
     t = File.mtime("#{home}/.zcompdump")
     File.utime(t, t, "#{data}/completions")
-    second, err, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', probe)
-    third, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', probe)
+    second, err, = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', probe)
+    third, = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', probe)
     check('compdump', dump_ok && first.strip == 'none' && second.strip == '_foocmd' && third.strip == '_foocmd',
           "dump=#{dump_ok} first=#{first.strip} second=#{second.strip} third=#{third.strip} err=#{err.strip[0, 200]}")
   end
@@ -344,7 +345,7 @@ class GeneratedShellTest
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/go/bin"])
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh', 'PATH' => '/usr/bin:/bin:/usr/sbin:/sbin', 'ZDOTDIR' => nil,
             'WAYU_CONFIG' => nil, 'XDG_CONFIG_HOME' => nil, 'XDG_DATA_HOME' => nil }
-    shells.each { |s| Open3.capture3(env, @wayu_bin, 'init', '--shell', s) }
+    shells.each { |s| TestCommand.capture3(env, @wayu_bin, 'init', '--shell', s) }
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     write_entries(paths: ENV_PATHS, env: ENV_VALUES, data: data)
@@ -353,14 +354,14 @@ class GeneratedShellTest
     File.write("#{data}/functions/fzfn.bash", "fzfn() { echo fn-bash; }\n")
     File.write("#{data}/functions/fzfn.fish", "function fzfn; echo fn-fish; end\n")
     File.write("#{data}/functions/fzfn_noext", "fzfn() { echo fn-noext; }\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     want_env = "FZ_GO=#{home}/go FZ_PW=pa${ss FZ_EFLAG=${(e):-$(echo PWNED)} FZ_POS=a$1$ " \
                "FZ_MOD=#{home}:hello FZ_PCT=a$%b FZ_LAST=ok"
     vars = %w[FZ_GO FZ_PW FZ_EFLAG FZ_POS FZ_MOD FZ_PCT FZ_LAST]
     shells.each do |sh|
       print "Test: tricky [env] values + functions/ load cleanly in #{sh}... "
       exe = sh == 'fish' ? fish : sh
-      syntax = Dir.glob("#{data}/*.#{sh}").reject { |f| Open3.capture3(exe, '-n', f)[2].success? }
+      syntax = Dir.glob("#{data}/*.#{sh}").reject { |f| TestCommand.capture3(exe, '-n', f)[2].success? }
       probe = if sh == 'fish'
                 "source '#{data}/init.fish'; for v in #{vars.join(' ')}; printf '%s=%s ' $v \"$$v\"; end; " \
                 "echo; fzfn; contains -- '#{home}/go/bin' $PATH; and echo path-ok"
@@ -369,7 +370,7 @@ class GeneratedShellTest
                 "echo; fzfn; case \":$PATH:\" in *':#{home}/go/bin:'*) echo path-ok ;; esac"
               end
       args = { 'zsh' => ['-f', '-c'], 'bash' => ['--norc', '-c'], 'fish' => ['--no-config', '-c'] }[sh]
-      out, err, st = Open3.capture3(env, exe, *args, probe)
+      out, err, st = TestCommand.capture3(env, exe, *args, probe)
       lines = out.lines.map(&:strip)
       ok = syntax.empty? && st.success? && err.strip.empty? &&
            lines == [want_env, "fn-#{sh}", 'path-ok']
@@ -388,18 +389,18 @@ class GeneratedShellTest
       env = clean_env(home, 'SHELL' => "/bin/#{sh}")
       env['PATH'] = "#{home}/bin:#{File.dirname(FISH_BIN)}:#{env['PATH']}" if sh == 'fish'
       env['PATH'] = "#{home}/bin:#{env['PATH']}" unless sh == 'fish'
-      Open3.capture3(env, exe, 'init', '--shell', sh)
-      version = Open3.capture3(env, exe, '--version')[0][/wayu v([0-9.]+)/, 1]
+      TestCommand.capture3(env, exe, 'init', '--shell', sh)
+      version = TestCommand.capture3(env, exe, '--version')[0][/wayu v([0-9.]+)/, 1]
       marked = %w[init core path_sync].all? do |base|
         File.readlines("#{data}/#{base}.#{sh}")[1].chomp == "# wayu version #{version}"
       end
       core = "#{data}/core.#{sh}"
       File.write(core, File.read(core).sub("# wayu version #{version}", '# wayu version 0.0.1'))
-      report = JSON.parse(Open3.capture3(env, exe, 'doctor', '--json', '--shell', sh)[0])
+      report = JSON.parse(TestCommand.capture3(env, exe, 'doctor', '--json', '--shell', sh)[0])
       row = report['checks'].find { |c| c['name'] == 'startup syntax' }
       args = { 'zsh' => %w[-fi -c], 'bash' => %w[--norc -i -c], 'fish' => %w[--no-config -i -c] }[sh]
       probe = "source '#{data}/init.#{sh}'\ncommand mv '#{exe}' '#{home}/bin/wayu'\nwayu --version"
-      out, err, status = Open3.capture3(env, sh == 'fish' ? FISH_BIN : sh, *args, probe)
+      out, err, status = TestCommand.capture3(env, sh == 'fish' ? FISH_BIN : sh, *args, probe)
       check(sh, version && marked && row && row['status'] == 'warning' && row['message'].include?("core.#{sh}") &&
             status.success? && out.include?("wayu v#{version}"), "#{row.inspect} #{out} #{err[0, 240]}")
     end
@@ -413,9 +414,9 @@ class GeneratedShellTest
       data = "#{home}/.local/share/wayu"
       env = clean_env(home, 'SHELL' => "/bin/#{sh}")
       env['PATH'] = "#{File.dirname(FISH_BIN)}:#{env['PATH']}" if sh == 'fish'
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', sh)
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', sh)
       doctor = lambda do
-        out, err, st = Open3.capture3(env, @wayu_bin, 'doctor', '--shell', sh, '--json')
+        out, err, st = TestCommand.capture3(env, @wayu_bin, 'doctor', '--shell', sh, '--json')
         row = JSON.parse(out)['checks'].find { |c| c['name'] == 'startup syntax' }
         [row, st.exitstatus, out + err]
       end
@@ -437,7 +438,7 @@ class GeneratedShellTest
     FileUtils.mkdir_p(home)
     data = "#{home}/.local/share/wayu"
     env = clean_env(home, 'UE_UNSET' => nil)
-    %w[zsh bash].each { |sh| Open3.capture3(env, @wayu_bin, 'init', '--shell', sh) }
+    %w[zsh bash].each { |sh| TestCommand.capture3(env, @wayu_bin, 'init', '--shell', sh) }
     values = {
       'UE_SRC' => "a'b(c[d", 'UE_DEF' => "${UE_UNSET:-it's}", 'UE_ALT' => "${UE_SRC:+y'z}",
       'UE_DQ' => "${UE_UNSET:-a\"b'c}", 'UE_PFX' => "${UE_SRC#a'}", 'UE_PAR' => '${UE_SRC%(c[d}',
@@ -446,7 +447,7 @@ class GeneratedShellTest
       'UE_NUM' => '${UE_SRC#<1-9>}', 'UE_REPQ' => "${UE_SRC/b/x'y}", 'UE_LAST' => 'ok'
     }
     write_entries(env: values, data: data)
-    _, build_err, build = Open3.capture3(env, @wayu_bin, 'build')
+    _, build_err, build = TestCommand.capture3(env, @wayu_bin, 'build')
     wanted = ["a'b(c[d", "it's", "y'z", "a\"b'c", "b(c[d", "a'b", "a'b(c", "a'b_c[d", "a_b(c[d",
               "__b(c[d", "c[d", "p'a'b(c", "a'b(c[d", "${UE_SRC/b/x'y}", 'ok']
     bashes = %w[/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash]
@@ -455,9 +456,9 @@ class GeneratedShellTest
     shells.each do |exe, options|
       print "Test: quoted defaults and glob patterns in #{exe} #{options}... "
       sh = File.basename(exe)
-      syntax = Open3.capture3(env, exe, '-n', "#{data}/core.#{sh}")[2]
+      syntax = TestCommand.capture3(env, exe, '-n', "#{data}/core.#{sh}")[2]
       probe = "#{options}\nsource '#{data}/init.#{sh}'\nprintf '%s\\n' #{values.keys.map { |k| "\"$#{k}\"" }.join(' ')}"
-      out, err, st = Open3.capture3(env, exe, *SHELL_ARGS[sh], probe)
+      out, err, st = TestCommand.capture3(env, exe, *SHELL_ARGS[sh], probe)
       check(exe, build.success? && syntax.success? && st.success? && err.empty? && out.lines.map(&:chomp) == wanted,
             "build=#{build_err} out=#{out.inspect} err=#{err.strip[0, 400]}")
     end
@@ -468,11 +469,11 @@ class GeneratedShellTest
       print "Test: alias starting with + in #{sh}... "
       _, data, env = setup_home("plus_#{sh}", sh)
       write_entries(aliases: { '+x' => 'echo plus-x', 'ok1' => 'echo ok' }, data: data)
-      Open3.capture3(env, @wayu_bin, 'build')
+      TestCommand.capture3(env, @wayu_bin, 'build')
       probe = "source '#{data}/init.#{sh}'\nalias -- +x >/dev/null && alias ok1 >/dev/null"
       # bash -i without a tty emits job-control warnings. Enable alias expansion explicitly.
       args = sh == 'zsh' ? %w[-fi -c] : %w[--norc -O expand_aliases -c]
-      _, err, st = Open3.capture3(env, sh, *args, probe)
+      _, err, st = TestCommand.capture3(env, sh, *args, probe)
       check(sh, st.success? && err.empty?, "err=#{err.strip[0, 400]}")
     end
   end
@@ -483,9 +484,9 @@ class GeneratedShellTest
       _, data, env = setup_home("export_skip_#{sh}", sh)
       write_entries(env: { 'BEFORE_ONE' => '1', 'PROMPT_COMMAND' => 'true', 'AFTER_ONE' => '2' },
                     aliases: { 'myal' => 'echo al' }, data: data)
-      code, error, export = Open3.capture3(env, @wayu_bin, 'export', '--eval', '--shell', sh)
+      code, error, export = TestCommand.capture3(env, @wayu_bin, 'export', '--eval', '--shell', sh)
       probe = 'unset PROMPT_COMMAND AFTER_ONE; eval "$1"; [ "$AFTER_ONE" = 2 ] && [ -z "${PROMPT_COMMAND+x}" ] && alias myal >/dev/null'
-      _, err, st = Open3.capture3(env, sh, *SHELL_ARGS[sh], probe, 'test', code)
+      _, err, st = TestCommand.capture3(env, sh, *SHELL_ARGS[sh], probe, 'test', code)
       check(sh, export.success? && !code.include?('#') && st.success? && err.empty?, "#{error} #{err.strip} #{code}")
     end
   end
@@ -502,7 +503,7 @@ class GeneratedShellTest
       FileUtils.rm_rf(home)
       FileUtils.mkdir_p(["#{home}/.config", "#{home}/newbin"])
       env = clean_env(home, 'SHELL' => "/bin/#{sh}", 'PATH' => "#{File.dirname(@wayu_bin)}:/usr/bin:/bin")
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', sh)
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', sh)
       data = "#{home}/.local/share/wayu"
       entries = "#{data}/entries.json"
       good = JSON.generate('version' => 1, 'paths' => [{ 'key' => 'nb', 'dir' => "#{home}/newbin" }])
@@ -516,7 +517,7 @@ class GeneratedShellTest
                 "[ -e \"$_WAYU_PATHS_FILE.regen-failed\" ] && echo marker; sleep 1.1; cp '#{home}/good.json' '#{entries}'; " \
                 "_wayu_paths_sync; case \":$PATH:\" in *':#{home}/newbin:'*) echo synced ;; esac"
               end
-      out, err, = Open3.capture3(env, exe, *SHELL_ARGS[sh], probe)
+      out, err, = TestCommand.capture3(env, exe, *SHELL_ARGS[sh], probe)
       # The failed rebuild's error reaches the terminal once (OKAMI-333).
       errs = err.lines.map(&:strip).reject(&:empty?)
       check("retry #{sh}", out.lines.map(&:strip) == %w[marker synced] &&
@@ -543,7 +544,7 @@ class GeneratedShellTest
         _wayu_paths_sync
         case ":$PATH:" in *':#{dir}:'*) echo still-there ;; esac
       SH
-      out, err, = Open3.capture3(env, sh, *(sh == 'zsh' ? ['-f'] : ['--norc']), '-c', script)
+      out, err, = TestCommand.capture3(env, sh, *(sh == 'zsh' ? ['-f'] : ['--norc']), '-c', script)
       check("script sync #{sh}", out.strip == 'synced' && err.strip.empty?,
             "out=#{out.strip.inspect} err=#{err.strip[0, 300]}")
     end
@@ -575,9 +576,9 @@ class GeneratedShellTest
       FileUtils.mkdir_p(["#{home}/.config", "#{home}/mybin"])
       over = mk.call(home)
       wenv = clean_env(home, over)
-      shells.each { |s| Open3.capture3(wenv, @wayu_bin, 'init', '--shell', s) }
-      Open3.capture3(wenv, @wayu_bin, 'path', 'add', "#{home}/mybin")
-      Open3.capture3(wenv, @wayu_bin, 'const', 'add', 'DIRS_PROBE', name)
+      shells.each { |s| TestCommand.capture3(wenv, @wayu_bin, 'init', '--shell', s) }
+      TestCommand.capture3(wenv, @wayu_bin, 'path', 'add', "#{home}/mybin")
+      TestCommand.capture3(wenv, @wayu_bin, 'const', 'add', 'DIRS_PROBE', name)
       data = over['WAYU_DATA_DIR'] || "#{home}/.local/share/wayu"
       shells.each do |sh|
         print "Test: init.#{sh} works with #{over.keys.join('+')} not exported... "
@@ -590,7 +591,7 @@ class GeneratedShellTest
                   "source '#{init}'; echo \"$DIRS_PROBE\"; case \":$PATH:\" in *':#{home}/mybin:'*) echo path-ok ;; esac; " \
                   "echo \"cfg=${WAYU_CONFIG_DIR-} data=${WAYU_DATA_DIR-}\""
                 end
-        out, err, st = Open3.capture3(clean_env(home), exe, *SHELL_ARGS[sh], probe)
+        out, err, st = TestCommand.capture3(clean_env(home), exe, *SHELL_ARGS[sh], probe)
         lines = out.lines.map(&:strip)
         cfg = over['WAYU_CONFIG_DIR'] || "#{home}/.config/wayu"
         ok = File.exist?(init) && st.success? && err.strip.empty? && lines[0] == name && lines[1] == 'path-ok' &&
@@ -614,11 +615,11 @@ class GeneratedShellTest
       FileUtils.rm_rf(home)
       FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin", "#{home}/s1", "#{home}/s2"])
       env = clean_env(home, 'SHELL' => "/bin/#{sh}")
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', sh)
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', sh)
       cfg = "#{home}/.config/wayu"
       data = "#{home}/.local/share/wayu"
       File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + "\n[tools]\nfaketool = { args = \"init #{sh}\" }\n")
-      Open3.capture3(env, @wayu_bin, 'build')
+      TestCommand.capture3(env, @wayu_bin, 'build')
       tool = "#{home}/bin/faketool"
       stamp = Time.at(1_577_836_800)
       # Install like a package manager: write a new file, then rename it over
@@ -632,7 +633,7 @@ class GeneratedShellTest
         File.rename(tmp, path)
       end
       run = lambda do
-        out, err, = Open3.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), sh, *SHELL_ARGS[sh],
+        out, err, = TestCommand.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), sh, *SHELL_ARGS[sh],
                                    "source '#{data}/init.#{sh}'; echo \"$TOOLV\"")
         [out.strip, err.strip]
       end
@@ -649,7 +650,7 @@ class GeneratedShellTest
       File.symlink("#{home}/s2/faketool", tool)
       seen << run.call
       seen << run.call # cache hit
-      _, _, clean_st = Open3.capture3(env, @wayu_bin, 'build', 'clean')
+      _, _, clean_st = TestCommand.capture3(env, @wayu_bin, 'build', 'clean')
       gone = !Dir.exist?("#{home}/.cache/wayu/evalcache")
       want = %w[1 2 A B B]
       check("evalcache #{sh}", seen.map(&:first) == want && seen.all? { |s| s[1].empty? } && clean_st.success? && gone,
@@ -669,19 +670,19 @@ class GeneratedShellTest
       FileUtils.rm_rf(home)
       FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin"])
       env = clean_env(home, 'SHELL' => '/bin/bash')
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', 'bash')
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'bash')
       cfg = "#{home}/.config/wayu"
       data = "#{home}/.local/share/wayu"
       File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
         "\n[tools]\nnosuchtool = { args = \"init bash\" }\nbadtool = { args = \"init bash\" }\n" \
         "goodtool = { args = \"init zsh\" }\n")
-      Open3.capture3(env, @wayu_bin, 'build')
+      TestCommand.capture3(env, @wayu_bin, 'build')
       File.write("#{home}/bin/goodtool", "#!/bin/sh\necho \"export TOOLV=$2\"\n")
       File.write("#{home}/bin/badtool", "#!/bin/sh\nexit 1\n")
       FileUtils.chmod(0o755, ["#{home}/bin/goodtool", "#{home}/bin/badtool"])
       run_env = clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin")
       outs = 2.times.map do
-        out, err, st = Open3.capture3(run_env, bash, '--norc', '--noprofile', '-e', '-c',
+        out, err, st = TestCommand.capture3(run_env, bash, '--norc', '--noprofile', '-e', '-c',
                                       "source '#{data}/init.bash'; echo \"ok=$TOOLV\"")
         [out.strip, err.strip, st.exitstatus]
       end
@@ -699,7 +700,7 @@ class GeneratedShellTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin"])
     env = clean_env(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     base = File.read("#{cfg}/wayu.toml")
@@ -709,8 +710,8 @@ class GeneratedShellTest
 
     print "Test: [tools] args with quotes reach the tool as argv words... "
     File.write("#{cfg}/wayu.toml", base + "\n[tools]\nargtool = { args = \"init 'a b' --x=$HOME\" }\n")
-    _, berr, bst = Open3.capture3(env, @wayu_bin, 'build')
-    out, err, = Open3.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-c',
+    _, berr, bst = TestCommand.capture3(env, @wayu_bin, 'build')
+    out, err, = TestCommand.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-c',
                                "source '#{data}/init.zsh'; echo \"$ARGS\"")
     check('args quoted', bst.success? && berr.strip.empty? && out.strip == "<init><a b><--x=#{home}>" && err.strip.empty?,
           "build=#{bst.exitstatus} berr=#{berr.strip} out=#{out.inspect} err=#{err.strip[0, 300]}")
@@ -718,15 +719,15 @@ class GeneratedShellTest
     ["init; touch #{pwn}", "init\ntouch #{pwn}", "init $(touch #{pwn})", 'init *'].each do |args|
       print "Test: [tools] args #{args.inspect} refused... "
       File.write("#{cfg}/wayu.toml", base + "\n[tools]\nargtool = { args = #{args.inspect} }\n")
-      bout, berr, bst = Open3.capture3(env, @wayu_bin, 'build')
+      bout, berr, bst = TestCommand.capture3(env, @wayu_bin, 'build')
       bout += berr
-      Open3.capture3(env, @wayu_bin, 'const', 'add', 'ARGS_PROBE', '1') # silent regeneration
+      TestCommand.capture3(env, @wayu_bin, 'const', 'add', 'ARGS_PROBE', '1') # silent regeneration
       lazy = File.read("#{data}/core.zsh")
-      Open3.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-c', "source '#{data}/init.zsh'")
+      TestCommand.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-c', "source '#{data}/init.zsh'")
       ok = bst.exitstatus == 78 && bout.include?('argtool') && !lazy.include?('_wayu_evalcache argtool') && !File.exist?(pwn)
       check("args refused #{args.inspect}", ok,
             "exit=#{bst.exitstatus} out=#{bout.strip[0, 200]} lazy_call=#{lazy.include?('_wayu_evalcache argtool')} pwned=#{File.exist?(pwn)}")
-      Open3.capture3(env, @wayu_bin, 'const', 'rm', 'ARGS_PROBE')
+      TestCommand.capture3(env, @wayu_bin, 'const', 'rm', 'ARGS_PROBE')
     end
   end
 
@@ -741,7 +742,7 @@ class GeneratedShellTest
     env = clean_env(home)
     fish = ENV['PATH'].split(':').map { |d| "#{d}/fish" }.find { |f| File.executable?(f) }
     shells = %w[zsh bash] + (fish ? %w[fish] : [])
-    shells.each { |sh| Open3.capture3(env.merge('SHELL' => "/bin/#{sh}"), @wayu_bin, 'init', '--shell', sh) }
+    shells.each { |sh| TestCommand.capture3(env.merge('SHELL' => "/bin/#{sh}"), @wayu_bin, 'init', '--shell', sh) }
     marker = "#{home}/PWNED"
     cfg = "#{home}/.config/wayu"
     toml = %w[lazy nvm conda evalcache].map.with_index do |k, i|
@@ -749,13 +750,13 @@ class GeneratedShellTest
       %(\n"t#{i}\\ntouch #{marker}\\n" = { kind = "#{k}"#{extra}#{i.odd? ? ', login_only = true' : ''} }\n)
     end.join
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + "\n[tools]" + toml)
-    _, berr, = Open3.capture3(env, @wayu_bin, 'build')
+    _, berr, = TestCommand.capture3(env, @wayu_bin, 'build')
     data = "#{home}/.local/share/wayu"
     errs = []
     shells.each do |sh|
       exe = sh == 'bash' ? '/bin/bash' : (sh == 'fish' ? fish : 'zsh')
       args = sh == 'fish' ? ['--no-config', '-l', '-c'] : ['-l', '-c']
-      _, e, = Open3.capture3(env, exe, *args, "source '#{data}/init.#{sh}'")
+      _, e, = TestCommand.capture3(env, exe, *args, "source '#{data}/init.#{sh}'")
       errs << "#{sh}: #{e.strip[0, 120]}" unless e.strip.empty?
     end
     ok = !File.exist?(marker) && berr.include?('invalid tool name') && errs.empty?
@@ -775,18 +776,18 @@ class GeneratedShellTest
     errs = []
     %w[zsh bash].each do |sh|
       e = env.merge('SHELL' => "/bin/#{sh}")
-      Open3.capture3(e, @wayu_bin, 'init', '--shell', sh)
-      Open3.capture3(e, @wayu_bin, 'path', 'add', "#{home}/bin")
+      TestCommand.capture3(e, @wayu_bin, 'init', '--shell', sh)
+      TestCommand.capture3(e, @wayu_bin, 'path', 'add', "#{home}/bin")
       data = "#{home}/.local/share/wayu"
       opt = sh == 'bash' ? 'shopt -s expand_aliases; ' : ''
-      out, err, = Open3.capture3(e, "/bin/#{sh}", '-c',
+      out, err, = TestCommand.capture3(e, "/bin/#{sh}", '-c',
                                  "#{opt}source '#{data}/init.#{sh}'; alias _wayu_paths_apply='touch #{marker}; :'\n" \
                                  "source '#{data}/path_sync.#{sh}'\necho \"$PATH\"")
       errs << "#{sh}: out=#{out.strip[0, 80]} err=#{err.strip[0, 120]}" unless out.include?("#{home}/bin") && !File.exist?(marker)
       FileUtils.rm_f(marker)
     end
-    _, _, st = Open3.capture3(env, @wayu_bin, 'alias', 'add', '_wayu_paths_apply', 'echo hi')
-    _, _, st2 = Open3.capture3(env, @wayu_bin, 'alias', 'add', '_wayu', 'echo hi')
+    _, _, st = TestCommand.capture3(env, @wayu_bin, 'alias', 'add', '_wayu_paths_apply', 'echo hi')
+    _, _, st2 = TestCommand.capture3(env, @wayu_bin, 'alias', 'add', '_wayu', 'echo hi')
     check('path_sync aliases', errs.empty? && st.exitstatus == 65 && st2.exitstatus == 65,
           "errs=#{errs} alias_add=#{st.exitstatus},#{st2.exitstatus}")
   end
@@ -801,8 +802,8 @@ class GeneratedShellTest
     File.write("#{home}/victim/keep", "x\n")
     File.symlink("#{home}/victim", "#{home}/.cache/wayu/evalcache")
     env = clean_env(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
-    _, err, st = Open3.capture3(env, @wayu_bin, 'build', 'clean')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    _, err, st = TestCommand.capture3(env, @wayu_bin, 'build', 'clean')
     ok = st.success? && File.exist?("#{home}/victim/keep") && !File.symlink?("#{home}/.cache/wayu/evalcache")
     check('build clean symlink', ok, "exit=#{st.exitstatus} keep=#{File.exist?("#{home}/victim/keep")} err=#{err.strip[0, 200]}")
   end
@@ -817,13 +818,13 @@ class GeneratedShellTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/repo", "#{home}/plain"])
     env = clean_env(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + "\n[prompt]\nenabled = true\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     git_env = clean_env(home, 'GIT_CONFIG_NOSYSTEM' => '1')
-    Open3.capture3(git_env, 'git', 'init', '-q', "#{home}/repo")
+    TestCommand.capture3(git_env, 'git', 'init', '-q', "#{home}/repo")
     File.write("#{home}/repo/untracked", "x\n")
     script = <<~SH
       zmodload zsh/zselect
@@ -838,7 +839,7 @@ class GeneratedShellTest
       print -r -- "repo data=$_WAYU_ASYNC_DATA left=$(ls -A $_WAYU_ASYNC_DIR | wc -l | tr -d ' ')"
       cd '#{home}/plain'; run; print -r -- "back data=[${_WAYU_ASYNC_DATA}]"
     SH
-    out, err, st = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+    out, err, st = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', script)
     ok = st.success? && out.include?('plain bang=1 dir=none') && out =~ /repo data=\S*1\S* left=0/ &&
          out.include?('back data=[]')
     check('prompt async forks', ok, "out=#{out.inspect} err=#{err.strip[0, 400]}")
@@ -857,13 +858,13 @@ class GeneratedShellTest
     env = clean_env(home)
     fish = ENV['PATH'].split(':').map { |d| "#{d}/fish" }.find { |f| File.executable?(f) }
     shells = fish ? %w[zsh fish] : %w[zsh]
-    shells.each { |sh| Open3.capture3(env.merge('SHELL' => "/bin/#{sh}"), @wayu_bin, 'init', '--shell', sh) }
+    shells.each { |sh| TestCommand.capture3(env.merge('SHELL' => "/bin/#{sh}"), @wayu_bin, 'init', '--shell', sh) }
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + "\n[prompt]\nenabled = true\n")
-    shells.each { |sh| Open3.capture3(env, @wayu_bin, 'build', '--shell', sh) }
+    shells.each { |sh| TestCommand.capture3(env, @wayu_bin, 'build', '--shell', sh) }
     git_env = clean_env(home, 'GIT_CONFIG_NOSYSTEM' => '1')
-    g = ->(*a) { Open3.capture3(git_env, 'git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', *a) }
+    g = ->(*a) { TestCommand.capture3(git_env, 'git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', *a) }
     marker = "#{home}/PWNED"
     mk = lambda do |name, attr|
       repo = "#{home}/#{name}"
@@ -894,12 +895,12 @@ class GeneratedShellTest
         FileUtils.mkdir_p(adir)
         out, err, =
           if sh == 'zsh'
-            Open3.capture3(env, 'zsh', '-f', '-i', '-c',
+            TestCommand.capture3(env, 'zsh', '-f', '-i', '-c',
                            "source '#{data}/init.zsh'; cd '#{repo}'; _wayu_update_git_info; " \
                            "_WAYU_ASYNC_DIR='#{adir}'; trap '' USR1; _wayu_async_worker; " \
                            "print -r -- \"$_WAYU_GIT_BRANCH $(head -1 '#{adir}/data')\"")
           else
-            Open3.capture3(env.merge('TERM' => 'dumb', 'PATH' => "#{File.dirname(fish)}:/usr/bin:/bin"), fish, '-i', '--no-config', '-c',
+            TestCommand.capture3(env.merge('TERM' => 'dumb', 'PATH' => "#{File.dirname(fish)}:/usr/bin:/bin"), fish, '-i', '--no-config', '-c',
                            "source '#{data}/init.fish'; cd '#{repo}'; _wayu_update_git_info; set -l fb (status fish-path); " \
                            "command $fb --no-config -c $_wayu_async_script -- '#{adir}' $_wayu_git_branch default 99999999 2>/dev/null; " \
                            "echo $_wayu_git_branch (head -1 '#{adir}/data')")
@@ -923,20 +924,20 @@ class GeneratedShellTest
     env = clean_env(home)
     fish = ENV['PATH'].split(':').map { |d| "#{d}/fish" }.find { |f| File.executable?(f) }
     shells = fish ? %w[zsh fish] : %w[zsh]
-    shells.each { |sh| Open3.capture3(env.merge('SHELL' => "/bin/#{sh}"), @wayu_bin, 'init', '--shell', sh) }
+    shells.each { |sh| TestCommand.capture3(env.merge('SHELL' => "/bin/#{sh}"), @wayu_bin, 'init', '--shell', sh) }
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + "\n[prompt]\nenabled = true\n")
-    shells.each { |sh| Open3.capture3(env, @wayu_bin, 'build', '--shell', sh) }
+    shells.each { |sh| TestCommand.capture3(env, @wayu_bin, 'build', '--shell', sh) }
     File.write("#{home}/repo/.git/HEAD", "ref: refs/heads/a\e]0;x\ab\r\x7fc\n")
     bad = []
     shells.each do |sh|
       out, =
         if sh == 'zsh'
-          Open3.capture3(env, 'zsh', '-f', '-i', '-c',
+          TestCommand.capture3(env, 'zsh', '-f', '-i', '-c',
                          "source '#{data}/init.zsh'; cd '#{home}/repo'; _wayu_update_git_info; print -r -- \"[$_WAYU_GIT_BRANCH]\"")
         else
-          Open3.capture3(env.merge('TERM' => 'dumb'), fish, '-i', '--no-config', '-c',
+          TestCommand.capture3(env.merge('TERM' => 'dumb'), fish, '-i', '--no-config', '-c',
                          "source '#{data}/init.fish'; cd '#{home}/repo'; _wayu_update_git_info; echo \"[$_wayu_git_branch]\"")
         end
       bad << "#{sh}: #{out.inspect}" unless out.strip == '[a?]0;x?b??c]'
@@ -953,15 +954,15 @@ class GeneratedShellTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/repo", "#{home}/bin"])
     env = clean_env(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
                "\n[prompt]\nenabled = true\nformat = \"{dir}{git_branch}\"\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     git_env = clean_env(home, 'GIT_CONFIG_NOSYSTEM' => '1')
-    Open3.capture3(git_env, 'git', 'init', '-q', '-b', 'hostile-br', "#{home}/repo")
-    Open3.capture3(git_env, 'git', '-C', "#{home}/repo", '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
+    TestCommand.capture3(git_env, 'git', 'init', '-q', '-b', 'hostile-br', "#{home}/repo")
+    TestCommand.capture3(git_env, 'git', '-C', "#{home}/repo", '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
                    'commit', '-q', '--allow-empty', '-m', 'init')
     File.write("#{home}/bin/go", "#!/bin/sh\necho 'go version go1.23.4 darwin/arm64'\n")
     File.chmod(0o755, "#{home}/bin/go")
@@ -969,7 +970,7 @@ class GeneratedShellTest
     funcs = 'git() { echo HIJACK; }; awk() { echo HIJACK; }; sed() { echo HIJACK; }'
     script = "#{hostile}\nsource '#{data}/init.zsh'\n#{funcs}\ncd '#{home}/repo'\n_wayu_update_git_info\n" \
              "_wayu_prompt_full; print -r -- \"$REPLY\"\nprint -r -- \"ver=$(_wayu_version_cmd golang)\""
-    out, err, st = Open3.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-i', '-c', script)
+    out, err, st = TestCommand.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-i', '-c', script)
     lines = out.lines.map(&:strip)
     ok = st.success? && err.strip.empty? && lines[0].to_s.include?('hostile-br') && !out.include?('HIJACK') &&
          lines[1] == 'ver=1.23.4'
@@ -988,12 +989,12 @@ class GeneratedShellTest
       FileUtils.mkdir_p("#{home}/.config")
       # zsh picks the vi keymap itself when $EDITOR/$VISUAL mention vi.
       env = clean_env(home, 'EDITOR' => nil, 'VISUAL' => nil, 'KEYTIMEOUT' => nil)
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
       cfg = "#{home}/.config/wayu"
       data = "#{home}/.local/share/wayu"
       File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
                  "\n[prompt]\nenabled = true\n#{vi ? "vi_mode = true\n" : ''}")
-      Open3.capture3(env, @wayu_bin, 'build')
+      TestCommand.capture3(env, @wayu_bin, 'build')
       script = <<~SH
         my_line_init() { MY_INIT=1; }
         zle -N zle-line-init my_line_init
@@ -1001,7 +1002,7 @@ class GeneratedShellTest
         source '#{data}/init.zsh'
         print -r -- "map=$(bindkey -lL main) kt=${(t)KEYTIMEOUT}:$KEYTIMEOUT li=${widgets[zle-line-init]} prev=${widgets[_wayu_prev_zle-line-init]-none} prevprev=${widgets[_wayu_prev__wayu_prev_zle-line-init]-none}"
       SH
-      out, err, st = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+      out, err, st = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', script)
       want = if vi
                "map=bindkey -A viins main kt=integer:1 li=user:_wayu_zle_line_init prev=user:my_line_init prevprev=none"
              else
@@ -1021,13 +1022,13 @@ class GeneratedShellTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin"])
     env = clean_env(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + "\n[prompt]\nenabled = true\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     git_env = clean_env(home, 'GIT_CONFIG_NOSYSTEM' => '1')
-    g = ->(*a) { Open3.capture3(git_env, 'git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', *a) }
+    g = ->(*a) { TestCommand.capture3(git_env, 'git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', *a) }
     g.call('init', '-q', '-b', 'main-br', "#{home}/repo")
     g.call('-C', "#{home}/repo", 'commit', '-q', '--allow-empty', '-m', 'one')
     FileUtils.mkdir_p("#{home}/repo/sub/deep")
@@ -1041,7 +1042,7 @@ class GeneratedShellTest
       print -r -- '#{sha.strip}' > "$HOME/repo/.git/HEAD"
       cd "$HOME/repo"; _wayu_update_git_info; print -r -- "[$_WAYU_GIT_BRANCH]"
     SH
-    out, err, = Open3.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-i', '-c', script)
+    out, err, = TestCommand.capture3(clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin"), 'zsh', '-f', '-i', '-c', script)
     want = "[main-br|repo][wt-br|wt][|][#{sha.strip[0, 7]}]"
     check('git branch', out.strip == want && !err.include?('GIT-RAN'),
           "out=#{out.strip.inspect} want=#{want.inspect} err=#{err.strip[0, 300]}")
@@ -1055,20 +1056,20 @@ class GeneratedShellTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p("#{home}/.config")
     env = clean_env(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
       "\n[prompt]\nenabled = true\nformat = \"<{git_branch}|{language_context}>\"\n" \
       "[prompt.git_branch]\nformat = \"$branch\"\n[prompt.contexts]\nrust = { format = \"v$version\", detect = [\"Cargo.toml\"] }\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     script = <<~'SH'
       source "$HOME/.local/share/wayu/init.zsh"
       _WAYU_GIT_BRANCH='feat%n-%D{%Y}' _WAYU_CONTEXT=rust _WAYU_CONTEXT_VER='1%m'
       _wayu_prompt_full; print -rP -- "$REPLY"
       _WAYU_CONTEXT=default SHELL=/bin/z%n; _wayu_prompt_full; print -rP -- "$REPLY"
     SH
-    out, err, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+    out, err, = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', script)
     want = ['<feat%n-%D{%Y}|v1%m>', '<feat%n-%D{%Y}|z%n>']
     check('prompt %', out.lines.map(&:strip) == want && err.strip.empty?,
           "out=#{out.inspect} want=#{want.inspect} err=#{err.strip[0, 300]}")
@@ -1085,13 +1086,13 @@ class GeneratedShellTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin"])
     env = clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin")
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
       "\n[prompt]\nenabled = true\nformat = \"<{language_context}>\"\n" \
       "[prompt.contexts]\nrust = { format = \"v$version\", detect = [\"Cargo.toml\"] }\n")
-    Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'build')
     results = []
     [['pinned', '.', 'rustc 9.9.9'], ['parent', '..', 'rustc 9.9.9'], ['plain', nil, 'rustc 9.9.9'],
      ['osc', nil, "rustc 1.0.0\\033]0;pwned\\007"]].each do |name, pin, says|
@@ -1114,7 +1115,7 @@ class GeneratedShellTest
         n=0; while (( ! got && n++ < 500 )); do zselect -t 1; done
         _wayu_prompt_full; print -r -- "got=$got ctx=$_WAYU_CONTEXT prompt=$REPLY"
       SH
-      out, err, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+      out, err, = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', script)
       ran = File.exist?("#{home}/ran")
       ok = case name
            when 'pinned', 'parent' then !ran && out.include?('got=1 ctx=rust prompt=<v>')
@@ -1136,14 +1137,14 @@ class GeneratedShellTest
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/bin", "#{home}/repo", "#{home}/proj", "#{home}/other"])
     real_git = ENV['PATH'].split(':').map { |d| "#{d}/git" }.find { |f| File.executable?(f) }
     env = clean_env(home, 'PATH' => "#{home}/bin:/usr/bin:/bin:/usr/sbin:/sbin", 'GIT_CONFIG_NOSYSTEM' => '1')
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") +
       "\n[prompt]\nenabled = true\nformat = \"{localip}<{language_context}>\"\n" \
       "[prompt.contexts]\nrust = { format = \"v$version\", detect = [\"Cargo.toml\"] }\n")
-    Open3.capture3(env, @wayu_bin, 'build')
-    Open3.capture3(env, real_git, 'init', '-q', "#{home}/repo")
+    TestCommand.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, real_git, 'init', '-q', "#{home}/repo")
     File.write("#{home}/repo/untracked", "x\n")
     # git status stalls so a second worker would overlap the first.
     File.write("#{home}/bin/git", "#!/bin/sh\ncase \"$*\" in\n  *status*) sleep 4 ;;\n  *config*) exit 1 ;;\n" \
@@ -1173,7 +1174,7 @@ class GeneratedShellTest
       cd '#{home}/proj'; _wayu_detect_context; run
       print -r -- "ver=$_WAYU_CONTEXT_VER"
     SH
-    out, err, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
+    out, err, = TestCommand.capture3(env, 'zsh', '-f', '-i', '-c', script)
     count = ->(f) { File.exist?("#{home}/#{f}") ? File.read("#{home}/#{f}").lines.size : 0 }
     workers = out[/workers=(\d+)/, 1].to_i
     ok = workers <= 1 && count.call('ipcalls') == 1 && count.call('rustcalls') == 2 &&
@@ -1194,9 +1195,9 @@ class GeneratedShellTest
       FileUtils.mkdir_p("#{home}/pbin")
       write_entries(paths: { 'pbin' => '~/pbin' }, aliases: ALIASES, env: { 'PARITY' => '$HOME/x' }, data: data)
       File.write("#{cfg}/wayu.toml", File.read("#{cfg}/wayu.toml") + (sh == 'zsh' ? "\n[prompt]\nenabled = true\n" : ''))
-      Open3.capture3(env, @wayu_bin, '--shell', sh, 'build')
-      _, terr, tst = Open3.capture3(env, @wayu_bin, '--shell', sh, 'export', '--turbo')
-      Open3.capture3(env, @wayu_bin, '--shell', sh, 'alias', 'add', 'parity_late', 'echo late')
+      TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'build')
+      _, terr, tst = TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'export', '--turbo')
+      TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'alias', 'add', 'parity_late', 'echo late')
       probe = if sh == 'zsh'
                 'print -r -- "PATH=$PATH"; alias; print -l ${(ok)functions}; print -r -- "precmd=$precmd_functions chpwd=$chpwd_functions"; ' \
                   'print -r -- "comp=${_comps[wayu]-none} PARITY=$PARITY prompt=${PROMPT:+set}"'
@@ -1205,7 +1206,7 @@ class GeneratedShellTest
               end
       run = lambda do |file|
         args = sh == 'zsh' ? ['zsh', '-f', '-i', '-c'] : ['bash', '--norc', '-c']
-        Open3.capture3(env, *args, "source '#{data}/#{file}' >/dev/null 2>&1; #{probe}")
+        TestCommand.capture3(env, *args, "source '#{data}/#{file}' >/dev/null 2>&1; #{probe}")
       end
       run.call("init.#{sh}") # warm-up: first zsh rebuilds the completion dump
       init_out, init_err, = run.call("init.#{sh}")
@@ -1230,7 +1231,7 @@ class GeneratedShellTest
     FileUtils.mkdir_p(home)
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh', 'ZDOTDIR' => nil, 'WAYU_CONFIG' => nil,
             'XDG_CONFIG_HOME' => nil, 'XDG_DATA_HOME' => nil }
-    _, err, st = Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    _, err, st = TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     check('fresh init', st.success? && err.strip.empty? && File.exist?("#{home}/.config/wayu/wayu.toml") &&
                         File.exist?("#{home}/.local/share/wayu/init.zsh"),
           "exit=#{st.exitstatus} err=#{err.strip[0, 300]}")

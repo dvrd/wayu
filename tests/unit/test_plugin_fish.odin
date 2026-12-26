@@ -2,7 +2,7 @@ package test_wayu
 
 // Tests for fish-shell plugin support.
 // Covers:
-//   - ShellCompat FISH + ANY parse/serialize round-trip
+//   - ShellCompat FISH + ANY display names
 //   - plugin_compat_matches cross-shell matrix
 //   - apply_load_template fish branches for all 5 templates
 //   - registry sanity: fish plugins present and well-formed
@@ -10,14 +10,6 @@ package test_wayu
 import wayu "../../src"
 import "core:strings"
 import "core:testing"
-
-@(test)
-test_shell_compat_parse_fish_and_any :: proc(t: ^testing.T) {
-	testing.expect(t, wayu.parse_shell_compat("fish") == .FISH, "parse fish → FISH")
-	testing.expect(t, wayu.parse_shell_compat("FISH") == .FISH, "case-insensitive fish")
-	testing.expect(t, wayu.parse_shell_compat("any") == .ANY, "parse any → ANY")
-	testing.expect(t, wayu.parse_shell_compat("all") == .ANY, "parse all → ANY (alias)")
-}
 
 @(test)
 test_shell_compat_to_string_fish_and_any :: proc(t: ^testing.T) {

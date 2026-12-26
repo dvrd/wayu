@@ -7,6 +7,7 @@
 #   OKAMI-240  one reader: every command agrees on the same files
 #   OKAMI-247  symlinked init.<ext> stays a symlink when wayu rewrites it
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'shellwords'
@@ -289,8 +290,8 @@ class WriteIntegrityIntegrationTest
     cwd = "#{@tmp_home}/cwd"
     FileUtils.mkdir_p(cwd)
     env = ENV.to_h.merge('HOME' => @tmp_home)
-    o1, s1 = Open3.capture2e(env.merge('WAYU_DATA_DIR' => 'rel'), @wayu_bin, 'const', 'add', 'REL', '1', chdir: cwd)
-    o2, s2 = Open3.capture2e(env.merge('WAYU_CONFIG_DIR' => 'relcfg'), @wayu_bin, 'alias', 'list', chdir: cwd)
+    o1, s1 = TestCommand.capture2e(env.merge('WAYU_DATA_DIR' => 'rel'), @wayu_bin, 'const', 'add', 'REL', '1', chdir: cwd)
+    o2, s2 = TestCommand.capture2e(env.merge('WAYU_CONFIG_DIR' => 'relcfg'), @wayu_bin, 'alias', 'list', chdir: cwd)
     check("Test 8c: relative WAYU_DATA_DIR / WAYU_CONFIG_DIR exit 78, nothing created in the cwd",
           s1.exitstatus == 78 && o1.include?('WAYU_DATA_DIR must be an absolute path') &&
             s2.exitstatus == 78 && o2.include?('WAYU_CONFIG_DIR') && Dir.children(cwd).empty?,

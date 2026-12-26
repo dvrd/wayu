@@ -4,6 +4,7 @@
 # stderr, and is repaired by `wayu build`. A failed store write saves nothing
 # and never says "saved". Groups: entry (store edits, build, init), config
 # (config tools, doctor, watcher) and repair (restore, secrets, scripts).
+require_relative 'command'
 require_relative 'test_helper'
 require 'optparse'
 require 'digest'
@@ -21,7 +22,7 @@ class PublicationTest
 
   def cli(*args, code: 0, env: {})
     base = { 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1', 'EDITOR' => 'true' }
-    out, err, status = Open3.capture3(base.merge(env), @wayu_bin, *args)
+    out, err, status = TestCommand.capture3(base.merge(env), @wayu_bin, *args)
     raise "#{args.inspect}: expected #{code}, got #{status.exitstatus}\n#{out}\n#{err}" unless status.exitstatus == code
     [out, err]
   end
@@ -78,7 +79,7 @@ class PublicationTest
   def shell_output(shell, script)
     args = shell == 'bash' ? ['--noprofile', '--norc'] : ['-f']
     # Only HOME and PATH: an inherited BASH_ENV or ENV would run the caller's startup code.
-    out, status = Open3.capture2e({ 'HOME' => @tmp_home, 'PATH' => ENV.fetch('PATH') }, shell, *args, '-c',
+    out, status = TestCommand.capture2e({ 'HOME' => @tmp_home, 'PATH' => ENV.fetch('PATH') }, shell, *args, '-c',
                                   "source \"$1\" && { #{script}\n}", shell, data("init.#{shell}"), unsetenv_others: true)
     raise "fresh #{shell}: #{out}" unless status.success?
     out
@@ -332,8 +333,8 @@ class PublicationTest
 
       # doctor --fix keeps its aggregation: the fix is saved and listed as
       # needing manual action, and the exit status still follows the re-check.
-      out, err, status = Open3.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor', '--fix', '--yes')
-      _, _, recheck = Open3.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor')
+      out, err, status = TestCommand.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor', '--fix', '--yes')
+      _, _, recheck = TestCommand.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor')
       raise "doctor did not report the unfinished fix: #{out}\n#{err}" unless out.include?('Manual fixes needed') && out.include?('changes saved') && err.include?(core)
       raise 'doctor --fix did not save its fix' if store_map('paths').value?(missing)
       raise "doctor --fix exit #{status.exitstatus} differs from its re-check #{recheck.exitstatus}" unless status.exitstatus == recheck.exitstatus

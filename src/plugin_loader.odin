@@ -666,27 +666,13 @@ match_simple_glob :: proc(name, pattern: string) -> bool {
 	return p == len(pattern)
 }
 
-// Quote `s` as a single shell word. POSIX (zsh/bash): wrap in '...' and
-// encode embedded quotes as '\''. Fish: inside single quotes only \\ and \'
-// are special, so escape those. Uses the temp allocator.
+// Quote a plugin path using the same rules as the rest of the shell code.
 shell_quote :: proc(s: string, shell: ShellType) -> string {
-	sb := strings.builder_make(context.temp_allocator)
-	strings.write_byte(&sb, '\'')
-	for i in 0 ..< len(s) {
-		c := s[i]
-		if shell == .FISH {
-			if c == '\\' || c == '\'' {
-				strings.write_byte(&sb, '\\')
-			}
-			strings.write_byte(&sb, c)
-		} else if c == '\'' {
-			strings.write_string(&sb, `'\''`)
-		} else {
-			strings.write_byte(&sb, c)
-		}
-	}
-	strings.write_byte(&sb, '\'')
-	return strings.to_string(sb)
+    if shell == .FISH {
+        return escape_fish_string(s,context.temp_allocator)
+    }
+
+    return shell_single_quote(s,context.temp_allocator)
 }
 
 // Apply load template to generate shell code. Paths/names are emitted as

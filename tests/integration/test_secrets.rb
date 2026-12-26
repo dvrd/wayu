@@ -8,6 +8,7 @@
 #     never sees them (constants live in entries.json).
 # All values below are fake. Runs in a temporary HOME.
 
+require_relative 'command'
 require 'open3'
 require 'json'
 require 'fileutils'
@@ -65,7 +66,7 @@ class SecretsIntegrationTest
   def run_split(args)
     env = ENV.to_h.merge('HOME' => @tmp_home, 'NO_COLOR' => '1')
     project_root = File.expand_path('../..', __dir__)
-    out, err, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    out, err, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), status]
   end
 
@@ -78,7 +79,7 @@ class SecretsIntegrationTest
     env = { 'HOME' => @tmp_home, 'PATH' => '/usr/bin:/bin', 'SHELL' => '/bin/zsh',
             'NO_COLOR' => '1', 'FAKE_EXT_API_KEY' => EXT_SECRET }.merge(sanitizer_env)
     project_root = File.expand_path('../..', __dir__)
-    out, err, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root, unsetenv_others: true)
+    out, err, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root, unsetenv_others: true)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), status]
   end
 

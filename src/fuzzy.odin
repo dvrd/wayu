@@ -321,7 +321,7 @@ interactive_select :: proc(
 		disable_raw_mode()
 	}
 
-	width, height, _ := get_terminal_size(probe = false, fd = c.int(os.fd(output_file)))
+	width, height, _ := get_terminal_size(fd = c.int(os.fd(output_file)))
 	screen := screen_create(width, height)
 	defer screen_destroy(&screen)
 
@@ -334,7 +334,7 @@ interactive_select :: proc(
 	input_buf: [256]byte
 	carry := 0
 	for {
-		width, height, _ = get_terminal_size(probe = false, fd = c.int(os.fd(output_file)))
+		width, height, _ = get_terminal_size(fd = c.int(os.fd(output_file)))
 		if width != screen.width || height != screen.height {
 			screen_resize(&screen, width, height)
 			full = true

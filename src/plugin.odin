@@ -1,7 +1,6 @@
 package wayu
 
 import "core:fmt"
-import "core:os"
 import "core:strings"
 import "core:time"
 
@@ -570,27 +569,6 @@ popular_plugin_find :: proc(key: string) -> (PluginInfo, bool) {
 		}
 	}
 	return PluginInfo{}, false
-}
-
-// Parse shell compatibility from string
-@(require) // used only by the unit tests
-parse_shell_compat :: proc(shell_str: string) -> ShellCompat {
-	shell_lower := strings.to_lower(shell_str)
-	defer delete(shell_lower)
-
-	switch shell_lower {
-	case "zsh":
-		return .ZSH
-	case "bash":
-		return .BASH
-	case "both":
-		return .BOTH
-	case "fish":
-		return .FISH
-	case "any", "all":
-		return .ANY
-	}
-	return .BOTH
 }
 
 // Convert shell compatibility to string

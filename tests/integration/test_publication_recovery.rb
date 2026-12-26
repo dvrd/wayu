@@ -1,4 +1,5 @@
 #!/usr/bin/env ruby
+require_relative 'command'
 require_relative '../scenarios/publication_phases'
 require 'optparse'
 
@@ -56,7 +57,7 @@ WayuFixture.with_directory('wayu-replay') do |workspace|
         end
         # A renamed runtime was complete at its rename: regenerating it with
         # the binary that wrote it changes nothing in it.
-        _, build_err, built = Open3.capture3(model.env, instrumented, 'build', unsetenv_others: true)
+        _, build_err, built = TestCommand.capture3(model.env, instrumented, 'build', unsetenv_others: true)
         raise "instrumented build: #{build_err}" unless built.success?
         files.each_with_index do |file, index|
           next if index.zero? || index >= renamed

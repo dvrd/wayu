@@ -785,7 +785,7 @@ startup_has_loader :: proc(path:string) -> bool {
 startup_source_line :: proc(path,ext:string) -> string {
 	line := bootstrap_source_line(ext)
 	if ext=="bash" && !strings.has_suffix(path,"/.bashrc") {
-		return strings.concatenate({`[ -n "${BASH_VERSION-}" ] && [ -z "${_WAYU_BASH_LOADED-}" ] && `,line},context.temp_allocator)
+		return strings.concatenate({`if [ -n "${BASH_VERSION-}" ] && [ -z "${_WAYU_BASH_LOADED-}" ]; then `,line,"; fi"},context.temp_allocator)
 	}
 
 	return line

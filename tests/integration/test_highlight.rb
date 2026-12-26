@@ -10,6 +10,7 @@
 # test turns wayu's entries into "[text]=style" (style attributes sorted,
 # memo dropped) and compares them with the expected list.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -73,7 +74,7 @@ class HighlightTest
   end
 
   def zsh_supported?
-    out, st = Open3.capture2('zsh', '-fc', 'print -r -- $ZSH_VERSION') rescue [nil, nil]
+    out, st = TestCommand.capture2('zsh', '-fc', 'print -r -- $ZSH_VERSION') rescue [nil, nil]
     return false unless st&.success?
     maj, min = out.strip.split('.').map(&:to_i)
     maj > 5 || (maj == 5 && min >= 3)
@@ -186,7 +187,7 @@ class HighlightTest
     FileUtils.mkdir_p("#{home}/w/dir")
     File.write("#{home}/w/exists.txt", "x\n")
     env = env_for(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     toml = File.read("#{cfg}/wayu.toml")
@@ -207,10 +208,10 @@ class HighlightTest
       File.write("#{data}/plugins.json", JSON.generate(
         'version' => '1.0', 'last_updated' => '2026-01-01T00:00:00Z', 'plugins' => plugins))
       # Any plugin command rewrites plugins.zsh from plugins.json.
-      _, err, st = Open3.capture3(env, @wayu_bin, 'plugin', 'priority', 'fast-syntax-highlighting', '50')
+      _, err, st = TestCommand.capture3(env, @wayu_bin, 'plugin', 'priority', 'fast-syntax-highlighting', '50')
       warn "plugin priority failed: #{err}" unless st.success?
     end
-    _, err, st = Open3.capture3(env, @wayu_bin, 'build')
+    _, err, st = TestCommand.capture3(env, @wayu_bin, 'build')
     warn "build failed: #{err}" unless st.success?
     File.write("#{home}/.zshenv", zshenv_pre + "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n")
     File.write("#{home}/.zshrc", (prompt.to_s.include?('vi_mode = true') ? '' : "bindkey -e\n") + PROBE_RC + rc_extra)
@@ -234,7 +235,7 @@ class HighlightTest
          !on.include?('zsh-syntax-highlighting/zsh-syntax-highlighting.zsh') &&
          !off.include?('_wayu_hl') && !off.include?('zsh-syntax-highlighting/zsh-syntax-highlighting.zsh') &&
          on.index('# === Syntax highlighting') < on.index('# === Plugins ===')
-    _, st = Open3.capture2e('zsh', '-n', "#{on_data}/core.zsh")
+    _, st = TestCommand.capture2e('zsh', '-n', "#{on_data}/core.zsh")
     check('core', ok && st.success?, "on has module=#{on.include?('_wayu_hl_redraw')} off has module=#{off.include?('_wayu_hl')} zsh -n=#{st.exitstatus}")
   end
 
@@ -246,13 +247,13 @@ class HighlightTest
     _, data, env = setup_home('plugin_both', plugin_json: true)
     plugins_zsh = File.exist?("#{data}/plugins.zsh") ? File.read("#{data}/plugins.zsh") : ''
     probe = 'print -r -- "zsh=${HL_ZSH_LOADS:-0} fsh=${HL_FSH_LOADS:-0}"'
-    out, err, = Open3.capture3(env, 'zsh', '-i', '-c', probe)
-    dout, derr, = Open3.capture3(env, @wayu_bin, 'doctor', '--json')
+    out, err, = TestCommand.capture3(env, 'zsh', '-i', '-c', probe)
+    dout, derr, = TestCommand.capture3(env, @wayu_bin, 'doctor', '--json')
     rows = (JSON.parse(dout)['checks'] rescue nil) || []
     row = rows.find { |r| r['name'] == 'highlight' }
     _, _, off_env = setup_home('plugin_only', settings: '', plugin_json: true)
-    off_out, = Open3.capture3(off_env, 'zsh', '-i', '-c', probe)
-    doff, = Open3.capture3(off_env, @wayu_bin, 'doctor', '--json')
+    off_out, = TestCommand.capture3(off_env, 'zsh', '-i', '-c', probe)
+    doff, = TestCommand.capture3(off_env, @wayu_bin, 'doctor', '--json')
     ok = plugins_zsh.include?('zsh-syntax-highlighting.zsh') && plugins_zsh.include?('fast-syntax-highlighting.plugin.zsh') &&
          out.strip == 'zsh=0 fsh=0' && row && row['status'] == 'warning' &&
          row['message'].include?('syntax-highlighting plugin is enabled') &&
@@ -264,18 +265,18 @@ class HighlightTest
   def test_settings_validate
     print "Test: highlight keys validate; wrong types / unknown styles reported... "
     good, = setup_home('val_ok', settings: "highlight = true\n#{STYLES}\n")
-    o1, e1, s1 = Open3.capture3(env_for(good), @wayu_bin, 'toml', 'validate')
+    o1, e1, s1 = TestCommand.capture3(env_for(good), @wayu_bin, 'toml', 'validate')
     sub, = setup_home('val_sub', settings: "highlight = true\n[settings.highlight_styles]\ncommand = \"fg=blue\"\ncomment = \"none\"\n")
-    o2, e2, s2 = Open3.capture3(env_for(sub), @wayu_bin, 'toml', 'validate')
+    o2, e2, s2 = TestCommand.capture3(env_for(sub), @wayu_bin, 'toml', 'validate')
     sub_core = File.read("#{sub}/.local/share/wayu/core.zsh")
     unknown, = setup_home('val_unknown', settings: "highlight = true\nhighlight_styles = { nosuch = \"fg=1\" }\n")
-    o5, e5, s5 = Open3.capture3(env_for(unknown), @wayu_bin, 'toml', 'validate')
+    o5, e5, s5 = TestCommand.capture3(env_for(unknown), @wayu_bin, 'toml', 'validate')
     results = { "highlight = \"yes\"\n" => 'settings.highlight must be true or false',
                 "highlight_styles = { command = 3 }\n" => 'settings.highlight_styles.command must be',
                 "[settings.highlight_styles]\ncomment = \"fg=1\\nbold\"\n" => 'settings.highlight_styles.comment must be',
                 "highlight_styles = \"fg=1\"\n" => 'settings.highlight_styles must be a table' }.map do |settings, want|
       bad, = setup_home('val_bad', settings: settings)
-      o, e, s = Open3.capture3(env_for(bad), @wayu_bin, 'toml', 'validate')
+      o, e, s = TestCommand.capture3(env_for(bad), @wayu_bin, 'toml', 'validate')
       [!s.success? && (o + e).include?(want), "#{settings.inspect}: exit=#{s.exitstatus} #{(o + e).strip[0, 200]}"]
     end
     ok = s1.success? && !(o1 + e1).include?('unknown key') &&

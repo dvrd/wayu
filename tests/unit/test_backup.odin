@@ -66,32 +66,6 @@ test_create_backup_existing_file :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_get_directory_path :: proc(t: ^testing.T) {
-	// Test directory path extraction
-	test_cases := []struct {
-		input:    string,
-		expected: string,
-	} {
-		{"/home/user/file.txt", "/home/user"},
-		{"/tmp/test.conf", "/tmp"},
-		{"file.txt", "."},
-		{"/file.txt", ""},
-	}
-
-	for test_case in test_cases {
-		result := wayu.get_directory_path(test_case.input)
-		msg := fmt.aprintf(
-			"get_directory_path('%s') should return '%s', got '%s'",
-			test_case.input,
-			test_case.expected,
-			result,
-		)
-		testing.expect(t, result == test_case.expected, msg)
-		delete(msg)
-	}
-}
-
-@(test)
 test_get_base_name :: proc(t: ^testing.T) {
 	// Test base name extraction
 	test_cases := []struct {

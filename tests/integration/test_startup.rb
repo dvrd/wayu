@@ -6,6 +6,7 @@
 # interactive-only parts, TRAPUSR1 chaining, the fork-free prompt and the
 # opt-in [settings] defer_plugins / lazy_compinit.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -78,7 +79,7 @@ class StartupTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/pbin"])
     env = env_for(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     toml = File.read("#{cfg}/wayu.toml")
@@ -94,8 +95,8 @@ class StartupTest
     # Registered in plugins.json: only enabled plugins load (OKAMI-310).
     File.write("#{data}/plugins.json", JSON.generate(
       'version' => '1.0', 'last_updated' => '2026-01-01T00:00:00Z', 'plugins' => [hl_plugin(data)]))
-    Open3.capture3(env, @wayu_bin, 'completions', 'generate')
-    _, err, st = Open3.capture3(env, @wayu_bin, 'build')
+    TestCommand.capture3(env, @wayu_bin, 'completions', 'generate')
+    _, err, st = TestCommand.capture3(env, @wayu_bin, 'build')
     warn "build failed: #{err}" unless st.success?
     File.write("#{home}/.zshenv", "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n")
     File.write("#{home}/.zshrc", zshrc)
@@ -124,7 +125,7 @@ class StartupTest
   INSTALLER_RC_NOAUDIT = "fpath=($HOME/instcomp $fpath)\nautoload -Uz compinit && compinit -u\n"
 
   def zsh(env, *args, **kw)
-    Open3.capture3(env, 'zsh', *args, **kw)
+    TestCommand.capture3(env, 'zsh', *args, **kw)
   end
 
   # OKAMI-372: an installer's `autoload -Uz compinit && compinit` (plain, so
@@ -171,7 +172,7 @@ class StartupTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p("#{home}/.config")
     env = env_for(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     File.write("#{home}/.zshenv", "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n")
     zsh(env, '-i', '-c', 'exit')
     dump = "#{home}/.zcompdump"
@@ -218,7 +219,7 @@ class StartupTest
                       'installed_path' => plugin, 'priority' => 100,
                       'git' => { 'branch' => 'main', 'commit' => 'abc', 'lastChecked' => '2026-01-01T00:00:00Z' },
                       'lastUpdated' => '2026-01-01T00:00:00Z' }, hl_plugin(data)]))
-    _, perr, pst = Open3.capture3(env, @wayu_bin, 'plugin', 'priority', 'su-plug', '50')
+    _, perr, pst = TestCommand.capture3(env, @wayu_bin, 'plugin', 'priority', 'su-plug', '50')
     script = <<~'SH'
       path=( /opt/su-later $path )
       a="$PATH|${(j.:.)fpath}|$_wayu_comp_fpath[1]"
@@ -260,7 +261,7 @@ class StartupTest
     _, data, env = setup_home('disabled')
     probe = 'print -r -- "hl=${+functions[_zsh_highlight]}"'
     before, = zsh(env, '-i', '-c', probe)
-    _, derr, dst = Open3.capture3(env, @wayu_bin, 'plugin', 'disable', 'zsh-syntax-highlighting')
+    _, derr, dst = TestCommand.capture3(env, @wayu_bin, 'plugin', 'disable', 'zsh-syntax-highlighting')
     after, err, = zsh(env, '-i', '-c', probe)
     core = File.read("#{data}/core.zsh")
     check('disabled', dst.success? && before.strip == 'hl=1' && after.strip == 'hl=0' && err.strip.empty? &&
@@ -329,7 +330,7 @@ class StartupTest
   def test_prompt_at_a_real_prompt
     print "Test: real prompt shows the last exit status... "
     _, _, env = setup_home('prompt_real', prompt: PROMPT_TOML.sub("vi_mode = true\n", ''))
-    _, err, = Open3.capture3(env, RbConfig.ruby, '-e', 'Process.setsid; exec(*ARGV)', 'zsh', '-i',
+    _, err, = TestCommand.capture3(env, RbConfig.ruby, '-e', 'Process.setsid; exec(*ARGV)', 'zsh', '-i',
                              stdin_data: "false\ntrue\nexit\n")
     prompts = err.scan(/(OK>|ERR>)/).flatten
     check('real prompt', prompts.first(3) == %w[OK> ERR> OK>] && !err.include?('_wayu_prompt'),
@@ -367,11 +368,11 @@ class StartupTest
     (1..8).each { |i| toml << "c#{i} = { format = \"c#{i} \", detect = [\"c#{i}.txt\"] }\n" }
     _, data, env = setup_home('ctx', prompt: toml)
     builds = 4.times.map do
-      _, _, st = Open3.capture3(env, @wayu_bin, 'build')
+      _, _, st = TestCommand.capture3(env, @wayu_bin, 'build')
       st.success? ? File.read("#{data}/core.zsh") : nil
     end
-    _, xerr, xst = Open3.capture3(env, @wayu_bin, 'export', '--turbo')
-    cout, cerr, cst = Open3.capture3(env, @wayu_bin, 'export', '--check')
+    _, xerr, xst = TestCommand.capture3(env, @wayu_bin, 'export', '--turbo')
+    cout, cerr, cst = TestCommand.capture3(env, @wayu_bin, 'export', '--check')
     check('contexts', builds.none?(&:nil?) && builds.uniq.size == 1 && xst.success? && cst.success?,
           "distinct=#{builds.uniq.size} export=#{xst.exitstatus} #{xerr.strip[0, 200]} " \
           "check=#{cst.exitstatus} #{(cout + cerr).strip[0, 300]}")
@@ -479,7 +480,7 @@ class StartupTest
   def test_settings_are_known_keys
     print "Test: the new [settings] keys validate without warnings... "
     home, = setup_home('validate', settings: "compinit_guard = true\ndefer_plugins = false\nlazy_compinit = false")
-    out, err, st = Open3.capture3(env_for(home), @wayu_bin, 'toml', 'validate')
+    out, err, st = TestCommand.capture3(env_for(home), @wayu_bin, 'toml', 'validate')
     check('validate', st.success? && !(out + err).include?('unknown key'), "exit=#{st.exitstatus} out=#{(out + err).strip[0, 300]}")
   end
 end

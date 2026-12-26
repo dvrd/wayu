@@ -133,7 +133,7 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 	case .LIST:
 		path_list()
 	case:
-		handle_config_command(&PATH_SPEC, action, args)
+		handle_config_command(&PATH_SPEC, action)
 	}
 }
 

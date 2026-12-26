@@ -47,13 +47,8 @@ winsize :: struct {
 SIGWINCH :: 28 // Signal number for window resize (macOS/Linux)
 
 
-// Get terminal dimensions.
-// Tries three methods in order:
-//   1. ioctl TIOCGWINSZ (most reliable when available)
-//   2. $COLUMNS / $LINES environment variables (set by most shells)
-//   3. ANSI cursor-position probe (works in any VT100-compatible terminal)
-//   4. Fallback to 80x24
-get_terminal_size :: proc(probe := true, fd: c.int = 1) -> (width, height: int, ok: bool) {
+// Reading a size must never consume pending input.
+get_terminal_size :: proc(fd: c.int = 1) -> (width, height: int, ok: bool) {
 	// Method 1: ioctl (fast, no I/O).
 	if cols, rows, size_ok := terminal_size(posix.FD(fd)); size_ok && cols > 0 && rows > 0 {
 		return cols, rows, true
@@ -71,39 +66,6 @@ get_terminal_size :: proc(probe := true, fd: c.int = 1) -> (width, height: int, 
 			rows, rows_ok := strconv.parse_int(rows_str)
 			if cols_ok && rows_ok && cols > 0 && rows > 0 {
 				return cols, rows, true
-			}
-		}
-	}
-
-	if !probe {
-		return 80, 24, false
-	}
-
-	// Method 3: ANSI cursor-position probe.
-	// Move cursor to bottom-right corner, then query position.
-	// Response: ESC [ rows ; cols R
-	{
-		// Save cursor, move to 999;999, query position.
-		os.write(os.stdout, transmute([]u8)string("\x1b[s\x1b[999;999H\x1b[6n\x1b[u"))
-
-		// Read response (up to 32 bytes, format: ESC [ rows ; cols R).
-		buf: [32]byte
-		n, err := os.read(os.stdin, buf[:])
-		if err == nil && n > 0 {
-			response := string(buf[:n])
-			// Parse ESC [ rows ; cols R
-			if esc_idx := strings.index_byte(response, '['); esc_idx >= 0 {
-				inner := response[esc_idx + 1:]
-				if r_idx := strings.index_byte(inner, 'R'); r_idx >= 0 {
-					inner = inner[:r_idx]
-					if semi := strings.index_byte(inner, ';'); semi >= 0 {
-						rows, rows_ok := strconv.parse_int(inner[:semi])
-						cols, cols_ok := strconv.parse_int(inner[semi + 1:])
-						if rows_ok && cols_ok && cols > 0 && rows > 0 {
-							return cols, rows, true
-						}
-					}
-				}
 			}
 		}
 	}

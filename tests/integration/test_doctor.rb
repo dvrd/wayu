@@ -3,6 +3,7 @@
 # TOML validation, shell startup-file detection, --json, exit status,
 # --fix safety, removed --optimize).
 
+require_relative 'command'
 require 'fileutils'
 require 'json'
 require 'open3'
@@ -80,7 +81,7 @@ class DoctorIntegrationTest
   def run_wayu_env(extra, args)
     env = ENV.to_h.merge('HOME' => @tmp_home).merge(extra)
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    stdout, stderr, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     [stdout.force_encoding('UTF-8'), stderr.force_encoding('UTF-8'), status]
   end
 
@@ -481,7 +482,7 @@ class DoctorIntegrationTest
     fresh = Dir.mktmpdir('wayu_umask_')
     begin
       env = ENV.to_h.merge('HOME' => fresh)
-      Open3.capture3(env, 'sh', '-c', "umask 000; exec \"$0\" --shell zsh init --yes", @wayu_bin)
+      TestCommand.capture3(env, 'sh', '-c', "umask 000; exec \"$0\" --shell zsh init --yes", @wayu_bin)
       dirs = ["#{fresh}/.config", "#{fresh}/.config/wayu", "#{fresh}/.local/share/wayu",
               "#{fresh}/.local/share/wayu/bin", "#{fresh}/.local/share/wayu/functions"]
       modes = dirs.map { |d| File.directory?(d) ? (File.stat(d).mode & 0o777) : nil }

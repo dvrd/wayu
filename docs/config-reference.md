@@ -492,6 +492,10 @@ For example `args = 'init "$HOME/x y" ~/z {a,b}'` generates
 core.zsh, `zoxide init bash` in core.bash and `zoxide init fish` in fish
 (`[tools]` load in fish too).
 
+The native shell also reads `zoxide init` arguments in an `evalcache`
+entry unless it is login-only. See [native jumps](cli.md#native-shell)
+for `--cmd`, `--no-cmd`, `--hook` and `_ZO_ECHO`.
+
 **Where they load** (see [Load order](#load-order)): eager evalcache tools
 before the prompt and plugins; all other non-login tools ("deferred") after
 the plugins; `login_only` tools after `tools.<ext>` and `extra.<ext>`.
@@ -894,7 +898,7 @@ into `core.<ext>`. They are not read from `wayu.toml`; a `[paths]`,
 
 | Field | Meaning |
 |---|---|
-| `version` | The number `1` (required). Any other value, `"1"` or `1.0` is an error. |
+| `version` | The number `1` (required). A larger integer requires a newer wayu. Other values, including `"1"` and `1.0`, are invalid. |
 | `paths[]` | `{"key", "dir"}`: PATH entries, highest priority first. `key`: letters, digits, `_`; `dir`: non-empty, no `:` or newline. |
 | `aliases[]` | `{"name", "value"}`: aliases. `name` follows the [alias name rule](#aliases); `value` must not be blank. Optionally `"host_only": true` (written only when true): zsh, bash and fish define the alias, the native shell does not (`wayu alias add --host-only`). |
 | `env[]` | `{"name", "value"}`: constants (exported variables), in export order. `name`: letters, digits, `_`, not starting with a digit. An encrypted one is `{"name", "secret": true}` (no `value`), optionally `"run_only": true`. |
@@ -1085,6 +1089,7 @@ Placeholder quoting:
 |---|---|
 | Unquoted: `echo Adding {path}` | Replaced by `"${WAYU_HOOK_PATH}"`: the value is one word, never parsed as code. |
 | Inside `'...'`: `sh -c 'echo {path}'` | Left as `"${WAYU_HOOK_PATH}"` for the inner shell, which expands it quoted. |
+| Inside a command substitution | Refused. Pass the value in the matching `WAYU_HOOK_*` environment variable. |
 | Inside `"..."`, also within `'...'`: `sh -c "echo {value}"`, `sh -c 'sh -c "echo {value}"'` | Refused. Any wayu operation that would run hooks exits `78` before writing anything and names the line; `wayu hooks` marks it `INVALID`. Use `"$WAYU_HOOK_VALUE"` when you need double quotes. |
 
 Hooks run with `sh -c`, stdin on `/dev/null`; their exit status is ignored.
@@ -1137,7 +1142,7 @@ use `plugin update` explicitly to advance them. See [cli.md](cli.md#wayu-plugin)
 
 | Field | Type | Meaning |
 |---|---|---|
-| `version` | string | `"1.0"`. |
+| `version` | string | `"1.0"`. An omitted version defaults to `"1.0"`. For a newer version, upgrade wayu before reading or changing this file. |
 | `last_updated` | string | Set by wayu on every write. |
 | `plugins[].name` | string | Required, unique: one path component, not starting with `-`. |
 | `plugins[].display_name` | string | Alternative name accepted by `plugin get/enable/...`. |
@@ -1250,7 +1255,7 @@ every shell initialized in the data dir.
 | `init.<ext>` | Entry point your rc file sources: loads `core.<ext>` (prints a hint to run `wayu build` when it is missing). Written by `wayu init`. An unmodified copy of the current or previous template is replaced when the template changes (backup first); an edited one is kept, with a warning. |
 | `core.<ext>` | Everything `init.<ext>` loads, precomputed from `wayu.toml` and `entries.json` (zsh also `core.zsh.zwc`, compiled in the background). |
 | `path_sync.<ext>` | The PATH entry list (after `bin/` when it holds a script); line 1 is its signature. The prompt hook re-sources it when the signature changes. |
-| `turbo.<ext>` | zsh/bash. Same content as `core.<ext>`, refreshed with it, only if it exists (created by `wayu export`). |
+| `turbo.<ext>` | zsh, bash and fish. Same content as `core.<ext>`, refreshed with it, only if it exists (created by `wayu export`). |
 | `plugins.<ext>` | Plugin loader, regenerated on any `plugin` change and by `wayu init`. |
 | `plugins/config.zsh` | `[autosuggest] accept_keybind` bindings. |
 | `secrets.json` | Encrypted constants (see [`[secrets]`](#secrets)); written by `wayu const add --secret`, `const rm`, `secrets rekey` and the multi-machine `secrets recipient` / `recovery` commands (experimental). Not generated from wayu.toml. |

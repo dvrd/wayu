@@ -11,14 +11,14 @@ import "core:strings"
 // Main handler for CONSTANTS commands.
 //
 // Thin delegation to the generic entry dispatcher. The spec wires up
-// toml_constant_add/remove/list/get + per-action hooks (see CONSTANTS_SPEC
+// store_constant_add/remove/list/get + per-action hooks (see CONSTANTS_SPEC
 // in config_specs.odin).
 handle_constants_command :: proc(action: Action, args: []string) {
 	if action == .ADD && wayu.secret_flag {
 		const_add_secret(args) // secrets_store.odin
 		return
 	}
-	handle_toml_entry_command(&CONSTANTS_SPEC, action, args)
+	handle_entry_command(&CONSTANTS_SPEC, action, args)
 }
 
 // The store's constants in order. Exits EXIT_CONFIG when entries.json is
@@ -108,7 +108,7 @@ parse_hex_codepoint :: proc(value: string, start, width: int) -> (rune, bool) {
 	return rune(cp), true
 }
 
-toml_constant_add :: proc(entry: ConfigEntry) -> (bool, string) {
+store_constant_add :: proc(entry: ConfigEntry) -> (bool, string) {
 	return constant_add(entry)
 }
 
@@ -141,7 +141,7 @@ constant_add :: proc(entry: ConfigEntry, publish := true) -> (bool, string) {
 }
 
 // Errors come back heap-owned.
-toml_constant_remove :: proc(name: string) -> (bool, string) {
+store_constant_remove :: proc(name: string) -> (bool, string) {
 	is_secret, serr := secrets_store_has_name(name)
 	if len(serr) > 0 {
 		return false, serr
@@ -169,7 +169,7 @@ toml_constant_remove :: proc(name: string) -> (bool, string) {
 	return true, ""
 }
 
-list_toml_constants :: proc() {
+list_stored_constants :: proc() {
 	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
@@ -523,7 +523,7 @@ print_constants_json :: proc(
 	fmt.println("}")
 }
 
-get_toml_constant_value :: proc(name: string) {
+get_store_constant_value :: proc(name: string) {
 	if len(strings.trim_space(name)) == 0 {
 		print_cli_usage_error(&CONSTANTS_SPEC, "get")
 		wayu_exit(EXIT_USAGE)

@@ -959,7 +959,7 @@ handle_plugin_add :: proc(args: []string) {
 	defer delete(plugins_dir)
 
 	if !wayu.dry_run {
-		if ok, problem := private_dir_ensure(plugins_dir); !ok {
+		if created, problem := private_dir_ensure(plugins_dir); !created {
 			print_error_simple("%s", problem)
 			wayu_exit(EXIT_CANTCREAT)
 		}

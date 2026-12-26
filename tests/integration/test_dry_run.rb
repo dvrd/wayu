@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # Integration tests for dry-run mode
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require_relative 'test_helper'
@@ -317,7 +318,7 @@ class DryRunIntegrationTest
     FileUtils.mkdir_p(home)
     File.write("#{home}/.zshrc", "# rc\n")
     env = ENV.to_h.merge('HOME' => home)
-    stdout, stderr, status = Open3.capture3(env, "#{@wayu_bin} --dry-run init --shell zsh")
+    stdout, stderr, status = TestCommand.capture3(env, "#{@wayu_bin} --dry-run init --shell zsh")
     output = stdout + stderr
 
     if status.success? && output.include?("DRY RUN") && !Dir.exist?("#{home}/.config/wayu") &&

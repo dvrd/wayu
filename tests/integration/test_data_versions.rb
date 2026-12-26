@@ -1,3 +1,4 @@
+require_relative 'command'
 require_relative 'test_helper'
 
 class DataVersionsTest
@@ -6,7 +7,7 @@ class DataVersionsTest
   def check(file, payload, args, code, expected = nil, refused = nil)
     bytes = JSON.generate(payload)
     File.write(file, bytes)
-    out, err, status = Open3.capture3({'HOME' => @tmp_home}, @wayu_bin, *args.split)
+    out, err, status = TestCommand.capture3({'HOME' => @tmp_home}, @wayu_bin, *args.split)
     text = out + err
     JSON.parse(out) if args.include?('--json')
     if status.exitstatus == code && File.read(file) == bytes && (!expected || text.include?(expected)) && (!refused || !text.include?(refused))

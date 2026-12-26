@@ -7,6 +7,7 @@
 # `fakegen` binary stands in for tools whose completion/init output gets
 # sourced; `~/.grok/completions/zsh/_grok` for a completion dir.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require_relative 'test_helper'
@@ -107,7 +108,7 @@ class OptimizeIntegrationTest
     env = { 'HOME' => home, 'SHELL' => "/bin/#{shell}", 'PATH' => "#{home}/fbin:/usr/bin:/bin:/usr/sbin:/sbin",
             'ZDOTDIR' => (shell == 'zsh' ? home : nil), 'WAYU_CONFIG' => nil, 'WAYU_CONFIG_DIR' => nil,
             'WAYU_DATA_DIR' => nil, 'XDG_CONFIG_HOME' => nil, 'XDG_DATA_HOME' => nil, 'XDG_CACHE_HOME' => nil }
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', shell, stdin_data: '')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', shell, stdin_data: '')
     File.open("#{home}/.config/wayu/wayu.toml", 'a') { |f| f.puts "\n[secrets]\nbackend = \"file\"" }
     if shell == 'zsh'
       File.write("#{home}/.zshenv", LOADER)
@@ -117,12 +118,12 @@ class OptimizeIntegrationTest
   end
 
   def wayu(env, *args)
-    out, err, st = Open3.capture3(env, @wayu_bin, *args, stdin_data: '')
+    out, err, st = TestCommand.capture3(env, @wayu_bin, *args, stdin_data: '')
     [out + err, st]
   end
 
   def zsh_probe(env, probe = ZSH_PROBE)
-    out, err, = Open3.capture3(env, 'zsh', '-i', '-c', probe, stdin_data: '')
+    out, err, = TestCommand.capture3(env, 'zsh', '-i', '-c', probe, stdin_data: '')
     [out, err]
   end
 
@@ -271,7 +272,7 @@ class OptimizeIntegrationTest
   # A new shell's output, started with nothing of this process's environment.
   def shell_probe(env, *cmd)
     clean = { 'HOME' => env['HOME'], 'TERM' => 'xterm', 'PATH' => '/usr/bin:/bin' }
-    out, = Open3.capture3(clean, *cmd, stdin_data: '', unsetenv_others: true)
+    out, = TestCommand.capture3(clean, *cmd, stdin_data: '', unsetenv_others: true)
     out
   end
 
@@ -409,9 +410,9 @@ class OptimizeIntegrationTest
     File.write(conf, original)
     probe = 'echo PATH=$PATH; functions -q ll; echo LL=$status; echo (ll -d / | wc -l); echo EDITOR=$EDITOR; echo KEPT=$kept_in_block'
     fenv = env.merge('PATH' => "#{File.dirname(fish)}:#{env['PATH']}")
-    before, = Open3.capture3(fenv, fish, '-i', '-c', probe, stdin_data: '')
+    before, = TestCommand.capture3(fenv, fish, '-i', '-c', probe, stdin_data: '')
     out, st = wayu(fenv, 'optimize', '--yes', '--shell', 'fish')
-    after, aerr = Open3.capture3(fenv, fish, '-i', '-c', probe, stdin_data: '')
+    after, aerr = TestCommand.capture3(fenv, fish, '-i', '-c', probe, stdin_data: '')
     rc = File.read(conf)
     check('Test 8c: fish: optimize moves alias, constant and PATH dir, keeps the interactive block',
           st.success? && out.include?('Moved 3 lines') && rc.include?('if status is-interactive') &&
@@ -432,9 +433,9 @@ class OptimizeIntegrationTest
     rc = "#{LOADER.sub('init.zsh', 'init.bash')}source <(fakegen completion bash)\nalias ll='ls -la'\nexport PATH=\"$PATH:$HOME/.grok/bin\"\n"
     File.write("#{home}/.bashrc", rc)
     probe = 'echo "PATH=$PATH"; alias; echo "fakegen_comp=${fakegen_comp-unset}"'
-    before, = Open3.capture3(env, 'bash', '-i', '-c', probe, stdin_data: '')
+    before, = TestCommand.capture3(env, 'bash', '-i', '-c', probe, stdin_data: '')
     out, st = wayu(env, 'optimize', '--yes', '--shell', 'bash')
-    after, = Open3.capture3(env, 'bash', '-i', '-c', probe, stdin_data: '')
+    after, = TestCommand.capture3(env, 'bash', '-i', '-c', probe, stdin_data: '')
     left = File.read("#{home}/.bashrc")
     # bash 3.2 (macOS /bin/bash) can't `source <(...)`, so `before` may lack
     # the generator's effects; after the move it works in every bash.
@@ -516,7 +517,7 @@ class OptimizeIntegrationTest
     saved = File.read(extra)
     check('Test: config scan copies the guard and body without executing them',
           status.success? && File.read(rc) == original && saved.include?(original) &&
-            !File.exist?("#{home}/.scan_ran") && Open3.capture3(env, 'zsh', '-fn', extra)[2].success?)
+            !File.exist?("#{home}/.scan_ran") && TestCommand.capture3(env, 'zsh', '-fn', extra)[2].success?)
     File.write(rc, "alias bad=oops; fi\n")
     _, status = wayu(env, 'config', 'scan', '--fix', '--yes')
     check('Test: config scan refuses a syntax error before publishing',

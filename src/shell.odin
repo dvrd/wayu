@@ -759,13 +759,6 @@ command_exists :: proc(cmd: string) -> bool {
 	return len(output) > 0 && !strings.contains(output, "not found")
 }
 
-// ============================================================================
-// Fish Config File Operations
-// ============================================================================
-
-// Set by `--shell`: an explicit choice that auto-detection must not override.
-shell_flag_given := false
-
 // Switch the active shell.
 set_active_shell :: proc(s: ShellType) {
 	wayu.shell = s

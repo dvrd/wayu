@@ -17,6 +17,13 @@ such change is listed under "⚠ Upgrade notes" in the release and in
 | Startup line | The one line in your shell rc (`source …/init.<ext>`) keeps working across every release of the same major |
 | Data, keys and file locations | When a release moves a file, a directory or a keychain item, it moves it automatically the first time it runs, verifies the result and prints a one-time notice. A manual step is never required |
 
+For managed data files, raise the format version whenever a field, enum
+value or meaning changes in a way that an older reader could reject,
+misread or discard. Older versions of wayu must refuse a newer format
+before writing and tell you to upgrade. The release introducing the format
+backs up, migrates and verifies the previous file automatically, then
+reports the migration once.
+
 ## Not stable (may change in any release)
 
 - Human-readable output: wording, colors, icons, table layout. Scripts use

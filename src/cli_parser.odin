@@ -185,8 +185,6 @@ is_simple_global_flag :: proc(arg: string) -> bool {
 	     "-n",
 	     "--yes",
 	     "-y",
-	     "--snapshot",
-	     "--test",
 	     "--json",
 	     "--plain",
 	     "--no-color",
@@ -194,7 +192,7 @@ is_simple_global_flag :: proc(arg: string) -> bool {
 	     "--reveal":
 		return true
 	}
-	return strings.has_prefix(arg, "-c=") || strings.has_prefix(arg, "--source=")
+	return strings.has_prefix(arg, "--source=")
 }
 
 // Cheap pre-scan used by main() before full parsing (arena sizing, color
@@ -325,7 +323,6 @@ parse_global_flags :: proc(
 			if sh := parse_shell_type(args[i + 1]); sh != .UNKNOWN {
 				parsed.shell = sh
 				set_active_shell(sh)
-				shell_flag_given = true
 			} else if len(parsed.bad_flag_value) == 0 {
 				parsed.bad_flag_value = fmt.tprintf(
 					"Invalid --shell value '%s' (expected zsh, bash or fish)",

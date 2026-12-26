@@ -1,3 +1,4 @@
+require_relative 'command'
 require_relative 'test_helper'
 
 class ConfigLockTest
@@ -36,7 +37,7 @@ class ConfigLockTest
       raise 'failed to lock' unless holder.gets
     end
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    stdout, err, status = Open3.capture3({'HOME' => @tmp_home, 'WAYU_LOCK_WAIT' => limit}, @wayu_bin, *args.split)
+    stdout, err, status = TestCommand.capture3({'HOME' => @tmp_home, 'WAYU_LOCK_WAIT' => limit}, @wayu_bin, *args.split)
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
     if yield(stdout + err, status.exitstatus, elapsed, holder&.pid, stdout)
       @passed += 1

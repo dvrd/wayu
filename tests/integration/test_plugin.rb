@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # Integration tests for plugin command
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -1572,7 +1573,7 @@ class PluginIntegrationTest
   def run_wayu_split(args)
     env = ENV.to_h.merge('HOME' => @tmp_home)
     project_root = File.expand_path('../..', __dir__)
-    out, err, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    out, err, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), status]
   end
 
@@ -1669,7 +1670,7 @@ class PluginIntegrationTest
   end
 
   def git!(*args)
-    out, status = Open3.capture2e("git", *args)
+    out, status = TestCommand.capture2e("git", *args)
     raise "git #{args.join(' ')} failed: #{out}" unless status.success?
     out.strip
   end
@@ -1989,7 +1990,7 @@ class PluginIntegrationTest
     # PLG-08 / OKAMI-268: added from fish, the fish loader sources it.
     fixture_repo("fishy2", { "conf.d/fishy2.fish" => "# conf\n" })
     env = ENV.to_h.merge('HOME' => @tmp_home, 'SHELL' => '/usr/bin/fish')
-    _, _, st2 = Open3.capture3(env, @wayu_bin, '--shell', 'fish', 'plugin', 'add', fixture_url('fishy2'))
+    _, _, st2 = TestCommand.capture3(env, @wayu_bin, '--shell', 'fish', 'plugin', 'add', fixture_url('fishy2'))
     fish_loader = File.read("#{@data_dir}/plugins.fish") rescue ""
     ok = status.exitstatus == 0 && st2.success? && fish_loader.include?("conf.d/fishy2.fish") && config_plugin("fishy")&.dig("shell") == "FISH" &&
          !plugins_loader.include?("fishy.fish") && config_plugin("fishy2")&.dig("shell") == "FISH"
@@ -2004,7 +2005,7 @@ class PluginIntegrationTest
     env = ENV.to_h.merge('HOME' => @tmp_home)
     project_root = File.expand_path('../..', __dir__)
     threads = %w[conc-a conc-b].map do |n|
-      Thread.new { Open3.capture2e(env, @wayu_bin, "plugin", "add", fixture_url(n), chdir: project_root) }
+      Thread.new { TestCommand.capture2e(env, @wayu_bin, "plugin", "add", fixture_url(n), chdir: project_root) }
     end
     results = threads.map(&:value)
     names = plugin_names_in_config.sort
@@ -2226,7 +2227,7 @@ class PluginIntegrationTest
   # Run wayu with the working directory `chdir` and extra environment.
   def run_wayu_in(chdir, *args, env: {})
     full = ENV.to_h.merge('HOME' => @tmp_home).merge(env)
-    out, status = Open3.capture2e(full, @wayu_bin, *args, chdir: chdir)
+    out, status = TestCommand.capture2e(full, @wayu_bin, *args, chdir: chdir)
     [out.force_encoding('UTF-8'), status]
   end
 
