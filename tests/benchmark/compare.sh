@@ -347,7 +347,7 @@ setup_rc_stack() { # $1 = HOME
 	for t in kubectl-fake gh-fake helm-fake; do make_slow_tool "$1" $t; done
 	{
 		echo 'path=("$HOME/tools" $path)'
-		cat "$1/.zshrc" | grep -v '^PROMPT='
+		grep -v '^PROMPT=' "$1/.zshrc"
 		for t in kubectl-fake gh-fake helm-fake; do echo "eval \"\$($t completion zsh)\""; done
 		echo "$PROMPT_LINE"
 	} > "$1/.zshrc.new"
