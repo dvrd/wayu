@@ -39,7 +39,8 @@ releases, so they are listed here too.
   existing checkout after reviewing its files. Unpinned plugins keep
   following the configured branch. Wayu records full commit IDs, applies
   `WAYU_GIT_TIMEOUT` to local Git commands too and exits 74 if it cannot
-  back up, save or regenerate plugin files.
+  back up, save or regenerate plugin files. A completed Git command
+  keeps its exit status even when a helper still has its output open.
 
 - **Plugin file order and permissions.** Glob matches now load in filename
   order within each directory. Rename files if they need a specific order.
