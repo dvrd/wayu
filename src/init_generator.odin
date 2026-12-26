@@ -530,12 +530,18 @@ emit_env_exports :: proc(b: ^strings.Builder, sep: string = "\n", mask := false)
 	}
 	for e in toml_env {
 		if !is_shell_var_name(e.name) {
-			fmt.sbprintf(b, "# wayu: skipping invalid env name %q%s", e.name, sep)
+			if sep == "\n" {
+				fmt.sbprintf(b, "# wayu: skipping invalid env name %q%s", e.name, sep)
+			}
+
 			continue
 		}
 		// A protected name stored by hand (doctor reports it) is not set.
 		if len(protected_env_name_error(e.name)) > 0 {
-			fmt.sbprintf(b, "# wayu: skipping protected env name %s%s", e.name, sep)
+			if sep == "\n" {
+				fmt.sbprintf(b, "# wayu: skipping protected env name %s%s", e.name, sep)
+			}
+
 			continue
 		}
 		v := expand_leading_tilde_to_home_var(e.value, context.temp_allocator)
@@ -562,12 +568,16 @@ emit_alias_definitions :: proc(b: ^strings.Builder, sep: string = "\n") {
 	}
 	for a in toml_aliases {
 		if !is_safe_alias_name(a.name) {
-			fmt.sbprintf(b, "# wayu: skipping invalid alias name %q%s", a.name, sep)
+			if sep == "\n" {
+				fmt.sbprintf(b, "# wayu: skipping invalid alias name %q%s", a.name, sep)
+			}
+
 			continue
 		}
 		fmt.sbprintf(
 			b,
-			"alias %s=%s%s",
+			"alias %s%s=%s%s",
+			"-- " if a.name[0] == '+' else "",
 			a.name,
 			shell_single_quote(a.command, context.temp_allocator),
 			sep,

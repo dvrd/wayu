@@ -43,6 +43,9 @@ class GeneratedShellTest
       test_nvmrc_resolution
       test_compinit_picks_up_new_completions
       test_env_values_and_functions_all_shells
+      test_unusual_constants_all_shells
+      test_alias_starting_with_plus
+      test_export_eval_skips_without_commenting
       test_fresh_init_has_no_error_output
       test_script_path_sync_after_path_add
       test_path_sync_retries_after_bad_save
@@ -369,6 +372,64 @@ class GeneratedShellTest
       ok = syntax.empty? && st.success? && err.strip.empty? &&
            lines == [want_env, "fn-#{sh}", 'path-ok']
       check("env #{sh}", ok, "syntax=#{syntax.map { |f| File.basename(f) }} out=#{out.inspect} err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_unusual_constants_all_shells
+    home = "#{@tmp_home}/unusual_constants"
+    FileUtils.mkdir_p(home)
+    data = "#{home}/.local/share/wayu"
+    env = clean_env(home, 'UE_UNSET' => nil)
+    %w[zsh bash].each { |sh| Open3.capture3(env, @wayu_bin, 'init', '--shell', sh) }
+    values = {
+      'UE_SRC' => "a'b(c[d", 'UE_DEF' => "${UE_UNSET:-it's}", 'UE_ALT' => "${UE_SRC:+y'z}",
+      'UE_DQ' => "${UE_UNSET:-a\"b'c}", 'UE_PFX' => "${UE_SRC#a'}", 'UE_PAR' => '${UE_SRC%(c[d}',
+      'UE_BRK' => '${UE_SRC%[d}', 'UE_SUB' => '${UE_SRC/(/_}', 'UE_SUBQ' => "${UE_SRC/'/_}",
+      'UE_SET' => "${UE_SRC//[a']/_}", 'UE_GLOB' => '${UE_SRC#*(}', 'UE_NEST' => "${UE_UNSET:-p'${UE_SRC%[d}}",
+      'UE_NUM' => '${UE_SRC#<1-9>}', 'UE_REPQ' => "${UE_SRC/b/x'y}", 'UE_LAST' => 'ok'
+    }
+    write_entries(env: values, data: data)
+    _, build_err, build = Open3.capture3(env, @wayu_bin, 'build')
+    wanted = ["a'b(c[d", "it's", "y'z", "a\"b'c", "b(c[d", "a'b", "a'b(c", "a'b_c[d", "a_b(c[d",
+              "__b(c[d", "c[d", "p'a'b(c", "a'b(c[d", "${UE_SRC/b/x'y}", 'ok']
+    bashes = %w[/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash]
+             .select { |exe| File.executable?(exe) }.uniq { |exe| File.realpath(exe) }
+    shells = [['zsh', ''], ['zsh', 'setopt extended_glob']] + bashes.map { |exe| [exe, ''] }
+    shells.each do |exe, options|
+      print "Test: quoted defaults and glob patterns in #{exe} #{options}... "
+      sh = File.basename(exe)
+      syntax = Open3.capture3(env, exe, '-n', "#{data}/core.#{sh}")[2]
+      probe = "#{options}\nsource '#{data}/init.#{sh}'\nprintf '%s\\n' #{values.keys.map { |k| "\"$#{k}\"" }.join(' ')}"
+      out, err, st = Open3.capture3(env, exe, *SHELL_ARGS[sh], probe)
+      check(exe, build.success? && syntax.success? && st.success? && err.empty? && out.lines.map(&:chomp) == wanted,
+            "build=#{build_err} out=#{out.inspect} err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_alias_starting_with_plus
+    %w[zsh bash].each do |sh|
+      print "Test: alias starting with + in #{sh}... "
+      _, data, env = setup_home("plus_#{sh}", sh)
+      write_entries(aliases: { '+x' => 'echo plus-x', 'ok1' => 'echo ok' }, data: data)
+      Open3.capture3(env, @wayu_bin, 'build')
+      probe = "source '#{data}/init.#{sh}'\nalias -- +x >/dev/null && alias ok1 >/dev/null"
+      # bash -i without a tty emits job-control warnings. Enable alias expansion explicitly.
+      args = sh == 'zsh' ? %w[-fi -c] : %w[--norc -O expand_aliases -c]
+      _, err, st = Open3.capture3(env, sh, *args, probe)
+      check(sh, st.success? && err.empty?, "err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_export_eval_skips_without_commenting
+    %w[zsh bash].each do |sh|
+      print "Test: skipped entries do not comment out export --eval in #{sh}... "
+      _, data, env = setup_home("export_skip_#{sh}", sh)
+      write_entries(env: { 'BEFORE_ONE' => '1', 'PROMPT_COMMAND' => 'true', 'AFTER_ONE' => '2' },
+                    aliases: { 'myal' => 'echo al' }, data: data)
+      code, error, export = Open3.capture3(env, @wayu_bin, 'export', '--eval', '--shell', sh)
+      probe = 'unset PROMPT_COMMAND AFTER_ONE; eval "$1"; [ "$AFTER_ONE" = 2 ] && [ -z "${PROMPT_COMMAND+x}" ] && alias myal >/dev/null'
+      _, err, st = Open3.capture3(env, sh, *SHELL_ARGS[sh], probe, 'test', code)
+      check(sh, export.success? && !code.include?('#') && st.success? && err.empty?, "#{error} #{err.strip} #{code}")
     end
   end
 

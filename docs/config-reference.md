@@ -997,6 +997,13 @@ named variables expand; every other character, `$` included, is literal:
 | `$(cmd)`, `` `cmd` `` | literal (never run) | literal |
 | `"`, `\` | literal | literal |
 
+In `${NAME#pattern}`, `${NAME%pattern}` and `${NAME/pattern/text}`, use
+`*`, `?` and `[…]` for wildcards. Both shells treat `( ) | < > ^ ~ #` as
+plain pattern characters. A single quote works in a default or pattern.
+An expression with a single quote in replacement text stays literal.
+An `&` in replacement text can expand to the matched text on bash 5.2
+and later. Bash 3.2 and zsh keep the `&`.
+
 The text inside an expanding `${NAME:-...}` follows the same rules, so
 `${X:-$(cmd)}` never runs `cmd`.
 

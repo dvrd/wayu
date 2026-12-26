@@ -8,6 +8,12 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Constant patterns use the same wildcards in zsh and bash.** Zsh treats
+  `( ) | < > ^ ~ #` in patterns as plain characters, so `${X%(a|b)}`
+  now matches a literal suffix. Single quotes in defaults and patterns no
+  longer interrupt bash startup. A `${NAME/pattern/text}` with a single
+  quote in `text` stays literal. Zsh now defines aliases like `+x`, and
+  `wayu export --eval` keeps the entries after one it skips.
 - **`wayu toml validate` and `wayu doctor` report a value of the wrong type
   in `wayu.toml`.** For a value such as `lazy_compinit = "true"` (a string
   where a boolean is read), `toml validate` now exits 65 and `doctor` reports
