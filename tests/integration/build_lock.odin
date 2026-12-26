@@ -58,3 +58,68 @@ build_lock :: proc(t: ^testing.T) {
 	)
 	testing.expect(t, read_err == nil && strings.contains(string(core), "wayu_added"))
 }
+
+@(test)
+script_import_lock :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "bash")
+	set_cli_env(&cli, "WAYU_LOCK_WAIT", "15")
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	src := fmt.tprintf("%s/greet.sh", cli.home)
+	write_fixture(t, src, "#!/bin/sh\necho second\n")
+	lock, err := os.open(fmt.tprintf("%s/.wayu.scripts.lock", data), {.Read, .Write, .Create})
+	if err != nil {
+		testing.fail_now(t, fmt.tprintf("open scripts lock: %v", err))
+	}
+	defer os.close(lock)
+
+	fd := posix.FD(os.fd(lock))
+	if posix.lockf(fd, .LOCK, 0) != .OK {
+		testing.fail_now(t, "cannot hold scripts lock")
+	}
+
+	log := fmt.tprintf("%s/import.log", cli.home)
+	file, log_err := os.create(log)
+	if log_err != nil {
+		testing.fail_now(t, fmt.tprintf("create import log: %v", log_err))
+	}
+	defer os.close(file)
+
+	child, start_err := os.process_start(
+		{
+			command = {cli.binary, "script", "import", src},
+			env = cli.env,
+			stdout = file,
+			stderr = file,
+		},
+	)
+	if start_err != nil {
+		testing.fail_now(t, fmt.tprintf("start import: %v", start_err))
+	}
+
+	// Wait for the import to finish planning, then publish the command
+	// another writer claimed under this lock, using a different extension.
+	start := time.tick_now()
+	for !strings.contains(read_fixture(t, log), "Waiting for another wayu command") {
+		if time.tick_since(start) > 10 * time.Second {
+			testing.expect(t, false, "import did not wait for the scripts lock")
+			break
+		}
+
+		time.sleep(20 * time.Millisecond)
+	}
+
+	first := "#!/bin/bash\necho first\n"
+	bin := fmt.tprintf("%s/bin/greet", data)
+	write_fixture(t, fmt.tprintf("%s/scripts/greet.bash", data), first)
+	testing.expect_value(t, os.symlink("../scripts/greet.bash", bin), nil)
+	testing.expect_value(t, posix.lockf(fd, .ULOCK, 0), .OK)
+	state, wait_err := wait_command(child)
+	testing.expect_value(t, wait_err, nil)
+	testing.expect_value(t, state.exit_code, 65)
+	testing.expect(t, strings.contains(read_fixture(t, log), "already exists"))
+	testing.expect(t, os.is_file(src) && !os.exists(fmt.tprintf("%s/scripts/greet.sh", data)))
+	testing.expect_value(t, read_fixture(t, bin), first)
+}

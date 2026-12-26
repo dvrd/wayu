@@ -1484,8 +1484,19 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 	}
 	had_bin := len(script_path_value()) > 0
 
+	// A different source extension can claim the same bin name while
+	// import plans are being prepared. Check once more under the lock.
+	claimed := make(map[string]bool, context.temp_allocator)
+	for s in script_list_all() {
+		claimed[s.name] = true
+	}
+
 	imported, skipped := 0, 0
 	for &plan in plans {
+		if len(plan.reason) == 0 && claimed[plan.name] {
+			plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
+		}
+
 		if len(plan.reason) == 0 {
 			script_import_one(&plan, keep_original)
 		}
