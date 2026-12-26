@@ -6,6 +6,118 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [17.0.0] - 2026-12-26
+
+### ⚠ Upgrade notes
+
+- See the Unreleased notes for stricter entries, startup handling, script imports, plugin operations, backups, validation and PATH checks.
+- **manager**: Invalid operands and completion names fail. Read-only calls no longer initialize files. Bash startup, editor backups, version checks, lock waits, script handling and command timeouts have changed.
+- **shell**: Generated patterns now use portable wildcards. Substitutions with a single quote in replacement text stay literal. Zsh accepts + aliases and export --eval retains later entries.
+- **optimize**: Optimize now limits moves to the consecutive statements after the loader and names the first line that prevents later moves.
+- **optimize**: Preview and doctor show line ranges and entry names without values, arguments or context. Optimizing an export keeps an existing run-only secret out of the shell.
+- **config**: Config scan --fix copies complete statements, stops at uncertain syntax and exits 65 when the target shell cannot parse the result.
+- **doctor**: Invalid shell startup files and missing required runtime files are doctor errors (exit 78).
+- **shell**: Startup files carry a version stamp, doctor warns on outdated generated files, and open shells use PATH if the original executable moves. Bash records successful loader selection for login startup.
+- **watch**: The watcher retries a failed refresh on the next change and tracks newly created inputs. Status leaves stale PID files for stop to clean up. Dry runs leave watcher state alone.
+- **shell**: Pass a command and its arguments separately to zsh-defer. Delayed commands now run in this shell, wayu_compile queues work in the background and fish caches output without a trailing newline.
+- **native**: ! now tests and inverts the pipeline status in native scripts. It previously invoked a program by that name.
+- **native**: Unsupported keywords fail at parse time. Unsupported shell builtins now report a diagnostic even in a tested command and return 127.
+- **native**: Unquoted variables split on whitespace, quoted $@ preserves argument boundaries, and previously literal $$, $* and assignment tildes expand.
+- **native**: Redirected native functions can run foreground jobs, successful stty changes persist, and nonblocking input no longer ends a session.
+- **native**: Ctrl+C or Ctrl+Z during a native substitution interrupts the submission even inside a tested command.
+- **native**: -i loads config.wayu for command strings, -s reads scripts from stdin, and -ilc loads login and interactive settings.
+- **native**: Native cd reports failures and prints the destination for cd -, empty PATH adds no working-directory element, and numeric builtins diagnose invalid inputs.
+- **native**: Native constants expand leading tildes, names, lengths, defaults and alternates when loaded. Command text stays literal.
+- **native**: SIGINT, SIGTERM and SIGHUP interrupt script input and foreground commands, then run pending defer commands before exiting with 128 plus the signal number.
+- **plugins**: Wayu loads matching files in filename order, skips symlinked fish source directories, and requires the checkout and Git metadata to be owned by the current user.
+- **plugins**: Plugin failures to save or regenerate exit 74. Names cannot refer to multiple origins, detached checkouts keep following a configured branch, local Git honors WAYU_GIT_TIMEOUT, and recorded commits use full IDs.
+- **plugins**: Plugin writers serialize on a separate bounded lock. Network operations no longer hold the shared configuration lock.
+- **secrets**: Reject values larger than 1 MiB, stores larger than 16 MiB and multiline terminal pastes. Scrub plaintext backups by entry and keep symlinked stores intact when rekeying.
+- **secrets**: Recipient lists show the pinned fingerprint or an empty key_id. Stores support up to 64 recipients. Use -- before literal names. Read-only lists no longer change the store or finish interrupted rekeys.
+- **secrets**: Installing a new or changed recovery key requires a trusted fingerprint and --yes. Remove and rotate before setting a replacement passphrase. A store or pin change during a prompt aborts the operation.
+- **native**: Native Tab completion reads unexported session variables and preserves literal tildes without running command or arithmetic substitutions.
+- **editor**: Native editing supports SS3 arrows, Home, End and Delete. History paste stops after 500 ms of inactivity and retains at most 1 MiB.
+- **native**: Prefixed and aliased secret writes stay out of native history, scripts no longer modify directory visits, and Atuin configuration must be a table.
+- **prompt**: Zsh and fish no longer use SIGUSR1 for prompt updates. Nonregular and oversized Git metadata no longer supply the branch. Fish masks directory control characters. The zsh vi indicator tracks the active selection.
+- **secrets**: Cache paths ignore relative runtime variables. Generated loaders verify helper results and fall back to wayu on PATH when the recorded binary moved. Cache invalidation also removes interrupted private writes.
+- **config**: Invalid config edits exit 65 and keep the last working runtime. Verify repeated Bash init and subprocess deadlines.
+- **editor**: Native prompt redraws use one carriage return per line. Help lists -i and -s and marks exit code 77 as reserved.
+- **subprocess**: Wayu uses the foreground command’s exit status when a helper keeps its output open, and drains buffered output without waiting for inherited pipes to close.
+- **secrets**: Resolving a pending rekey can invalidate a selected backup. In that case restore stops before changing entries. Review the current backup list and retry. Concurrent readers preserve the latest local pin.
+- **shell**: Stopping an active watcher exits 1 if its lock remains held. Preserve the paste overlay when prompt and autosuggestion hooks run. Verify the installer and align command timeout fixtures.
+- **entries**: Restoring over a newer entry store exits 78. Adding an alias or constant that would exceed the 16 MiB read limit exits 65 before publication.
+- **cli**: Extra operands alongside help exit 64. A lone help request on an action without operands displays help. Doctor profile previews and optimize --notify with --check or --dry-run no longer write files.
+- **script**: A competing import that claimed a command name with a different extension causes the later import to skip that name and keep its source.
+- **native**: The first command after removing a managed constant now sees the updated dependent values. Session overrides still take precedence.
+- **optimize**: Reassigned constants and lines that need a full loader stay in startup files. Config scan now exits 74 if extra changes while it validates the proposed result.
+- **watch**: Watch waits for cancellation of an active rebuild. Manual reload rejects invalid configuration with exit 78 and unreadable input with 66. Editor and watcher generation now use the same validated snapshot.
+- **cli**: Action help flags no longer act as filenames. Imports skip existing bin names using filesystem matching. Prompt refresh refuses a rejected configuration.
+- **optimize**: Statements stay in startup files if generated shell order would move them past a generator. Concurrent changes to the proposed optimization or scan input stop the operation with 74.
+- **build**: A prompt build leaves the previous shell in place after warning once for each obsolete table.
+- **native**: Self-references and references to later constants use the original binding across reloads. Overrides of later names in the session still apply.
+- **zsh**: Delayed zsh-defer commands now run in the active shell on Linux when the requested delay expires. Shell changes made by the deferred function persist.
+- **zsh**: In interactive Zsh, commands queued after a delayed zsh-defer now run without an extra keypress even when the timer expires before the first prompt.
+
+### Added
+
+- **native**: Negate a command with !
+- **native**: Support interactive and standard-input shell flags
+
+### Changed
+
+- Remove unused entry and terminal helpers and align command documentation
+- **native**: Read complete stdin blocks incrementally
+
+### Fixed
+
+- Recover the reviewed Wayu maintenance patches
+- **manager**: Validate input, coordinate writes and protect startup and editing
+- **shell**: Quote defaults and patterns and retain entries after skipped exports
+- **optimize**: Stop moving statements at the first one that stays
+- **optimize**: Preserve run-only scope and hide startup line values
+- **config**: Copy complete startup blocks and check syntax before publishing
+- **doctor**: Parse startup code without executing it
+- **shell**: Identify generated files and recover when wayu moves
+- **watch**: Keep monitoring after a failed regeneration
+- **shell**: Defer argument vectors and share bytecode publication
+- **native**: Name the constructs and builtins the native shell does not have
+- **native**: Expand parameters and preserve positional argument boundaries
+- **native**: Keep a private terminal descriptor for job control
+- **native**: Cancel interrupted command substitutions and their enclosing lists
+- **native**: Validate shell numbers and keep PWD and PATH accurate
+- **native**: Expand constants safely in store order
+- **native**: Run pending cleanup after script interruption
+- **plugins**: Order source files and verify checkout ownership
+- **plugins**: Verify git results and support explicit checkout adoption
+- **plugins**: Reserve configuration lock for publication
+- **secrets**: Bound inputs and publication and preserve recoverable keys
+- **secrets**: Report the local pin and bound recipient state
+- **secrets**: Confirm recovery keys outside the passphrase prompt
+- **native**: Quote tilde completions and resolve local variables
+- **editor**: Decode terminal keys and bound history picker paste
+- **native**: Suppress inline secrets and limit directory visits to prompts
+- **prompt**: Bound git reads and observe worker completion without signals
+- **build**: Type-check the macOS login PATH helper on Linux
+- **secrets**: Publish session caches under one verified directory
+- **config**: Validate edited TOML before regeneration
+- **editor**: Emit one CRLF per redraw and verify terminal behavior
+- **subprocess**: Observe child exit independently of output pipes
+- **secrets**: Reject stale pins and backups during rotation
+- **shell**: Preserve Zsh yank highlighting and verify the final watcher state
+- **entries**: Prevent downgrades on restore and oversized writes
+- **cli**: Keep previews, checks and action help read-only
+- **script**: Check command ownership again under the import lock
+- **native**: Clear removed bindings before expanding dependent constants
+- **optimize**: Preserve startup order and concurrent edits
+- **watch**: Stop active compilers and publish only validated settings
+- **cli**: Protect action help, prompt refresh and existing command names
+- **optimize**: Verify startup order and recheck plans under lock
+- **build**: Report moved config tables once on a prompt refresh
+- **native**: Replay constant inputs in store order without accumulating exports
+- **bench**: Read the startup fixture directly in grep
+- **zsh**: Wake the line editor when a deferred timer expires
+- **site**: Keep navigation aligned across the homepage and docs
+- **zsh**: Keep deferred commands running after an expired timer
 ## [16.0.0] - 2026-12-14
 
 ### ⚠ Upgrade notes
@@ -1719,6 +1831,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[17.0.0]: https://github.com/dvrd/wayu/releases/tag/v17.0.0
 [16.0.0]: https://github.com/dvrd/wayu/releases/tag/v16.0.0
 [15.0.0]: https://github.com/dvrd/wayu/releases/tag/v15.0.0
 [14.0.0]: https://github.com/dvrd/wayu/releases/tag/v14.0.0

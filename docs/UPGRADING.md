@@ -3,7 +3,7 @@
 Run `wayu --version` to check your installed version. If you skip releases,
 follow the steps for each version you cross, starting with the oldest.
 
-## Unreleased
+## 17.0.0
 
 - **Run `wayu init --shell bash` again** to check both `.bashrc` and the
   active login file. The login line skips a second load. When the login
