@@ -310,6 +310,7 @@ native_expand :: proc(
 	pattern := false,
 	s: ^Native_Session = nil,
 	splits: ^Native_Field_Splits = nil,
+	preview := false,
 ) -> (
 	string,
 	bool,
@@ -346,7 +347,7 @@ native_expand :: proc(
 			}
 
 			if w.text[start] == '(' {
-				if s == nil {
+				if s == nil || preview {
 					return "", false
 				}
 				end := shell_expansion_end(w.text, start)
@@ -440,7 +441,12 @@ native_expand :: proc(
 				}
 				value := native_braced_value(s, name, positional, last)
 				if value == "" {
-					fallback, ok := native_default_word(w.text[end + 2:close - 1], last, s)
+					fallback, ok := native_default_word(
+						w.text[end + 2:close - 1],
+						last,
+						s,
+						preview,
+					)
 					if !ok {
 						return "", false
 					}
@@ -451,7 +457,7 @@ native_expand :: proc(
 				continue
 			}
 			if braced && (end >= len(w.text) || w.text[end] != '}') {
-				if s != nil {
+				if s != nil && !preview {
 					fmt.eprintln("wayu: unsupported parameter expansion operator")
 				}
 

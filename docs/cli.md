@@ -947,7 +947,9 @@ command and cursor position. Configure suggestion acceptance with
 
 At the prompt, Ctrl+N/P cycles history suggestions and Right accepts
 the displayed suffix. Ctrl+Y also accepts it by default. Suggestions include saved
-shell history and configured Atuin history, with command names as a fallback. Tab cycles matching commands and paths. When Fish is installed, Tab also
+shell history and configured Atuin history, with command names as a fallback. Tab cycles matching commands and paths. It can resolve session variables,
+including unexported ones, and quotes literal tildes. It skips command
+substitutions. When Fish is installed, Tab also
 loads command-specific argument and flag completions from Fish and from
 `<data>/completions/<command>.fish`. Simple aliases use the underlying
 command’s completions. Up/Down recall

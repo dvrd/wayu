@@ -1303,3 +1303,28 @@ native_script_signal_cleanup :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+native_complete_literal_and_local :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/one/~", cli.home)), nil)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "dir=\"$HOME/one\"; cd \"$dir\"\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo \t\r")
+	expect_text(t, fd, "\x1b[?2004l~/\r\n")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo $dir/\t\r")
+	expect_text(t, fd, fmt.tprintf("\x1b[?2004l%s/one/~/\r\n", cli.home))
+}

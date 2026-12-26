@@ -762,7 +762,15 @@ shell_expansion_end :: proc(text: string, start: int) -> int {
 	return i
 }
 
-native_default_word :: proc(text: string, status: int, s: ^Native_Session) -> (string, bool) {
+native_default_word :: proc(
+	text: string,
+	status: int,
+	s: ^Native_Session,
+	preview := false,
+) -> (
+	string,
+	bool,
+) {
 	b := strings.builder_make(context.temp_allocator)
 	i, line := 0, 1
 	for i < len(text) {
@@ -777,7 +785,7 @@ native_default_word :: proc(text: string, status: int, s: ^Native_Session) -> (s
 			return "", false
 		}
 
-		value, ok := native_expand(w, status, false, s)
+		value, ok := native_expand(w, status, false, s, preview = preview)
 		delete(w.text)
 		delete(w.active)
 		if !ok {

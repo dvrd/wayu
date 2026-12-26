@@ -138,6 +138,8 @@ releases, so they are listed here too.
   on load. Command text stays literal.
 - **An interrupted script runs `defer` cleanup** on `SIGINT`, `SIGTERM`
   and `SIGHUP` before it exits with status 130, 143 or 129 respectively.
+- **Native Tab completion resolves session variables** and quotes filenames
+  with a tilde so a directory named `~` keeps its literal name.
 
 ## 16.0.0
 
