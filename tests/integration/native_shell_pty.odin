@@ -1215,3 +1215,91 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 	testing.expectf(t, !strings.contains(raw, "plain-value-123"), "secret in file: %s", raw)
 	testing.expect(t, os.exists(fmt.tprintf("%s/secrets.json", data)))
 }
+
+@(test)
+native_redirected_terminal :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	write_fixture(t, fmt.tprintf("%s/in", cli.home), "through-file\n")
+	write_fixture(t, fmt.tprintf("%s/run.wy", cli.home), "cat\n")
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	for command in ([]string {
+			"f() { cat | cat; }; f < ~/in",
+			"source ~/run.wy < ~/in",
+			"g() { echo \"$(cat)\"; }; g < ~/in",
+		}) {
+		send(t, fd, fmt.tprintf("%s\r", command))
+		expect_text(t, fd, "\x1b[?2004lthrough-file\r\n")
+		expect_text(t, fd, "wayu> ")
+	}
+
+	send(t, fd, "stty intr '^X'\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	modes: posix.termios
+	testing.expect_value(t, posix.tcgetattr(fd, &modes), .OK)
+	testing.expect_value(t, int(modes.c_cc[.VINTR]), 24)
+	send(t, fd, "python3 -c 'import os; os.set_blocking(0,False)'\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo alive\r")
+	expect_text(t, fd, "\x1b[?2004lalive\r\n")
+}
+
+@(test)
+native_script_signal_cleanup :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	for sig in ([]posix.Signal{.SIGINT, .SIGTERM, .SIGHUP}) {
+		for command in ([]string {
+				`sh -c 'echo ready; exec sleep 10'`,
+				`x=$(sh -c 'echo ready >&2; exec sleep 10')`,
+				`echo ready; read x`,
+			}) {
+			script := fmt.tprintf(
+				"defer echo clean; defer echo first; %s || echo resumed; echo wrong",
+				command,
+			)
+			fd, pid := start_native_pty(t, cli, {"-c", script})
+			defer posix.close(fd)
+
+			status: c.int
+			reaped := false
+			defer if !reaped {
+				posix.kill(pid, .SIGKILL)
+				posix.waitpid(pid, &status, {})
+			}
+
+			expect_text(t, fd, "ready\r\n")
+			testing.expect_value(t, posix.kill(pid, sig), .OK)
+			out := expect_text(t, fd, "first\r\nclean\r\n")
+			testing.expect(
+				t,
+				!strings.contains(out, "resumed") && !strings.contains(out, "wrong"),
+				out,
+			)
+			until := time.tick_now()
+			for time.tick_since(until) < 3 * time.Second {
+				if posix.waitpid(pid, &status, {.NOHANG}) == pid {
+					reaped = true
+					break
+				}
+
+				time.sleep(time.Millisecond)
+			}
+
+			testing.expect(t, reaped && posix.WIFEXITED(status))
+			testing.expect_value(t, int(posix.WEXITSTATUS(status)), 128 + int(sig))
+		}
+	}
+}

@@ -783,9 +783,15 @@ them instead (with backups) and prints what it moved.
 
 Run `wayu` to start the native shell, or pipe commands to its standard input.
 `wayu -c 'echo hello'` evaluates one command string and returns its exit status.
+`wayu -s [args…]` reads standard input, with the arguments in `$1` and up.
+`-i` reads `config.wayu` even for a command string or piped input. Combine
+flags as in `wayu -ilc 'echo "$PATH"'` to load login and interactive settings
+before running a command. A command string does not start the line editor.
+
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and
 conditional execution (`&&`, `||`). Use `cd`, `export`, and `unset` to change
-session state. Use `jobs`, `fg`, and `bg` to manage jobs started with `&` or
+session state. `cd -` prints the directory it changes to. `exit` and `return`
+take decimal statuses. Use `jobs`, `fg`, and `bg` to manage jobs started with `&` or
 suspended in the foreground. Use `wait` without arguments to wait for all
 running background jobs in the current shell. It returns zero after they finish,
 regardless of their exit codes, and returns nonzero if a job remains stopped.
@@ -810,7 +816,7 @@ for subsequent file creations and child processes.
 
 `echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are builtins, so
 they don't start a process. They behave like bash's: `echo` takes `-n`, `-e`
-(expand backslash escapes) and `-E`; `printf` reuses its format while
+(expand backslash escapes) and `-E`; `printf [--] FORMAT` reuses its format while
 arguments remain and implements `%s`, `%b`, `%c`, `%d`, `%i`, `%o`, `%u`,
 `%x` and `%X` with flags, width and precision; `test` and `[` take the POSIX
 file, string and integer operators plus `==`, `<`, `>`, `-nt`, `-ot` and
@@ -833,14 +839,16 @@ numeric status to the shell’s standard error. An external program’s own
 messages follow its redirections. Use `wayu ./task.wy 2>&1` to combine both
 streams. Exit codes can have program-specific meanings.
 
-Use `if` to test a result or `||` to recover. A loop condition and the left
+Use `if` to test a result or `||` to recover.
+`! command` tests and inverts the status of the whole pipeline. Success becomes 1
+and any nonzero status becomes 0. Neither stops the script. A loop condition and the left
 side of `&&` also test a status. A function with an unhandled failure stops
 at that point and returns its status to its caller. A failed command
 substitution stops the enclosing command before it runs.
 
 ```sh
 download primary.url || download mirror.url
-if grep -q TODO notes.txt; then echo "Found a TODO"; fi
+if ! grep -q TODO notes.txt; then echo "No TODO left"; fi
 ```
 
 A pipeline returns its rightmost failing stage’s status. If the only failure is
@@ -864,7 +872,9 @@ build > "$tmp"
 publish "$tmp"
 ```
 
-An unhandled failure, `return`, or `exit` runs pending cleanup. The original
+An unhandled failure, `return`, or `exit` runs pending cleanup. Scripts also
+run cleanup after `SIGINT`, `SIGTERM` and `SIGHUP` and exit with 128 plus the
+signal number. An inherited ignored signal stays ignored. The original
 failure status takes priority. If the scope otherwise succeeded, the first
 cleanup failure supplies the status, and the remaining cleanups still run.
 
@@ -920,9 +930,24 @@ belong to their respective interpreters. Use native functions to change the curr
 `:` does nothing and succeeds, and `.` is the same as `source`. Use `if/elif/else/fi`, `for name in ...; do ...; done`,
 `while`, and `until` at the prompt, in a sourced file, or with `-c`. Use `break` to leave the nearest loop and `continue` to skip to its next iteration.
 
+**What the native shell does not have.** Wayu rejects `[[ … ]]` (use `[ … ]`
+or `test`), `case`, `{ …; }` groups, `( … )` subshells, `function name`,
+`select`, `coproc` and here-documents (`<<`). It reports unsupported shell
+builtins by name, including `ulimit`, `getopts`, `hash`, `unalias`, `fc`, `local`,
+`declare`, `typeset`, `readonly`, `shift`, `set`, `eval`, `exec`, `trap`, `let`,
+`shopt`, `setopt`, `unsetopt`, `pushd`, `popd`, `dirs`, `history`, `disown`,
+`builtin`, `times`, `suspend`, `logout`, `mapfile` and `readarray`.
+Run scripts written for other shells with their interpreter (`bash script.sh`,
+`zsh script.zsh`) or through their shebang.
+
 A standalone assignment such as `editor=vim` sets a shell variable. Use
 `export editor` to pass it to children or `EDITOR=vim git commit` for one command.
 `${editor:-vi}` supplies a default when the variable is unset or empty.
+`${#editor}` counts characters. `$$` is the shell PID. Use `"$@"` or `"${@}"`
+for separate arguments, including empty ones. `"$*"` joins them with a space
+by default. Unquoted values split on spaces, tabs and newlines. An unquoted
+`~` before a slash or by itself expands to `$HOME`, including after `=` or `:`
+in `path=~/bin:~/tools`.
 `branch=$(git branch --show-current)` captures stdout and trims trailing newlines. Double-quote a substitution to keep its output in one argument.
 Set `[settings] capture_bytes` in `wayu.toml` to cap each substitution, including nested ones. An overflow discards the expansion and returns 65. Use `||` to recover. A streaming pipeline can pass any amount of data.
 Use `type name`, `where name`, or `command -v name` to look up a command.

@@ -267,6 +267,7 @@ Any code that switches the terminal out of its cooked modes registers with the r
 tests/
 ├── unit/          # Odin unit tests, one file per module (test_cli_doc.odin checks docs/cli.md against WAYU_COMMAND_SPECS)
 ├── integration/   # End-to-end CLI behavior: Odin suites (*.odin; exit_codes.odin runs docs/cli.md's exit code table) and Ruby suites (test_*.rb; run_all.rb; fixtures/init-prev.zsh = previous release's init.zsh)
+│                   # test_native_reference.rb compares Wayu with bash -e on fixtures/native_reference/corpus.txt. --update rewrites known_differences.txt for review.
 ├── scenarios/     # Ruby scenario campaigns (campaign.json/.md, entry_model.rb, publication_phases.rb)
 ├── ecosystem/     # Tool ecosystem smoke test (fetch.py, smoke.rb, tools.json)
 ├── highlight_diff/ # Highlight corpus comparison (run.rb, corpus.txt, expected.txt)

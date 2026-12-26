@@ -567,7 +567,6 @@ var_name_prefix_len :: proc(s: string) -> int {
 
 // Index in s (the text after a `${`) of the `}` closing it, counting nested
 // `${`; a backslash skips the next byte. -1 when unbalanced.
-@(private = "file")
 matching_brace :: proc(s: string) -> int {
 	depth := 0
 	for j := 0; j < len(s); j += 1 {

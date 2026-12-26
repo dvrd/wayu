@@ -7,6 +7,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sys/posix"
+import "core:unicode/utf8"
 
 NATIVE_LIMIT_KEYS :: []string{"capture_bytes", "undo_bytes", "history_bytes", "history_entries"}
 
@@ -303,15 +304,99 @@ native_reload :: proc(s: ^Native_Session) -> bool {
 	return true
 }
 
-native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
-	next := make(map[string]string)
-	for entry in store.env {
-		if entry.secret || !is_shell_var_name(entry.name) {
+// Constants are data. Do not pass their text through the command parser,
+// even in a default word. Substituted values are copied without rescanning.
+native_constant :: proc(s: ^Native_Session, text: string, depth := 0) -> string {
+	if depth >= 64 {
+		return text
+	}
+
+	sb := strings.builder_make(context.temp_allocator)
+	for i := 0; i < len(text); {
+		if text[i] != '$' {
+			strings.write_byte(&sb, text[i])
+			i += 1
 			continue
 		}
 
-		if prev, had := s.config.env[entry.name]; !had || prev != entry.value {
-			if err := os.set_env(entry.name, entry.value); err != nil {
+		i += 1
+		if n := var_name_prefix_len(text[i:]); n != 0 {
+			strings.write_string(&sb, native_value(s, text[i:i + n]))
+			i += n
+			continue
+		}
+
+		if i >= len(text) || text[i] != '{' {
+			strings.write_byte(&sb, '$')
+			continue
+		}
+
+		close := matching_brace(text[i + 1:])
+		if close < 0 {
+			strings.write_string(&sb, text[i - 1:])
+			break
+		}
+
+		body := text[i + 1:i + 1 + close]
+		start := i - 1
+		i += 2 + close
+		length := strings.has_prefix(body, "#")
+		if length {
+			body = body[1:]
+		}
+
+		n := var_name_prefix_len(body)
+		op := body[n:]
+		if n == 0 ||
+		   !env_brace_op_is_safe(op, length) ||
+		   (op != "" && !strings.contains("-+:", op[:1])) {
+			strings.write_string(&sb, text[start:i])
+			continue
+		}
+
+		name := body[:n]
+		value, exists := s.locals[name]
+		if !exists {
+			value, exists = os.lookup_env(name, context.temp_allocator)
+		}
+
+		if length {
+			value = fmt.tprintf("%d", utf8.rune_count_in_string(value))
+		} else if op != "" {
+			if op[0] == ':' {
+				exists = exists && value != ""
+				op = op[1:]
+			}
+
+			switch op[0] {
+			case '+', '-':
+				if exists == (op[0] == '+') {
+					value = native_constant(s, op[1:], depth + 1)
+				}
+			case:
+				value = text[start:i]
+			}
+		}
+
+		strings.write_string(&sb, value)
+	}
+
+	return strings.to_string(sb)
+}
+
+native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
+	next := make(map[string]string)
+	for entry in store.env {
+		if entry.secret ||
+		   !is_shell_var_name(entry.name) ||
+		   protected_env_name_error(entry.name) != "" {
+			continue
+		}
+
+		text := expand_leading_tilde_to_home_var(entry.value, context.temp_allocator)
+		value := native_constant(s, text)
+		if prev, had := s.config.env[entry.name]; !had || prev != value {
+			if err := os.set_env(entry.name, value); err != nil {
 				fmt.eprintfln("wayu: export %s: %v", entry.name, err)
 			}
 
@@ -319,12 +404,7 @@ native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
 			native_forget(&s.locals, entry.name)
 		}
 
-		if old, seen := next[entry.name]; seen {
-			delete(old)
-			next[entry.name] = strings.clone(entry.value)
-		} else {
-			next[strings.clone(entry.name)] = strings.clone(entry.value)
-		}
+		native_store(&next, entry.name, value)
 	}
 
 	// A removed constant is unset unless the session changed it since.
@@ -386,7 +466,7 @@ native_reload_path :: proc(s: ^Native_Session, store: ^EntryStore) {
 		path := make([dynamic]string, context.temp_allocator)
 		append(&path, ..front[:])
 		for dir in strings.split(old, ":", context.temp_allocator) {
-			if !seen[dir] && !owned[dir] {
+			if old != "" && !seen[dir] && !owned[dir] {
 				append(&path, dir)
 				seen[dir] = true
 			}

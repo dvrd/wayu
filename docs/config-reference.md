@@ -1016,6 +1016,11 @@ An expression with a single quote in replacement text stays literal.
 An `&` in replacement text can expand to the matched text on bash 5.2
 and later. Bash 3.2 and zsh keep the `&`.
 
+The native shell expands the leading tilde, `$NAME`, `${NAME}`, `${#NAME}`
+and the default and alternate operators (`-`, `:-`, `+` and `:+`) in store
+order. Other braced forms remain literal. Native sessions skip encrypted
+entries. Use `wayu secrets run` to supply those to one command.
+
 The text inside an expanding `${NAME:-...}` follows the same rules, so
 `${X:-$(cmd)}` never runs `cmd`.
 

@@ -9,16 +9,36 @@ import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import "core:unicode/utf8"
 
 native_interrupted: bool
+native_interrupt_signal: posix.Signal
 
-native_interrupt :: proc "c" (_: posix.Signal) {
+native_interrupt :: proc "c" (sig: posix.Signal) {
+	intrinsics.volatile_store(&native_interrupt_signal, sig)
 	intrinsics.volatile_store(&native_interrupted, true)
 }
 
+// Non-restarting handlers wake a script waiting on input, a child or a
+// substitution. The evaluator runs cleanup outside the signal handler.
+native_script_signals :: proc() {
+	action, prev: posix.sigaction_t
+	action.sa_handler = native_interrupt
+	posix.sigemptyset(&action.sa_mask)
+	for sig in CHILD_GUARD_SIGNALS {
+		if posix.sigaction(sig, nil, &prev) == .OK && rawptr(prev.sa_handler) != posix.SIG_IGN {
+			posix.sigaction(sig, &action, nil)
+		}
+	}
+}
+
 native_stop_list :: proc(s: ^Native_Session) -> bool {
-	if s.terminal && intrinsics.volatile_load(&native_interrupted) {
-		s.status = 130
+	if intrinsics.volatile_load(&native_interrupted) {
+		s.status = 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
+		if !s.terminal {
+			s.exiting = true
+		}
+
 		return true
 	}
 
@@ -26,6 +46,8 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	tty:                                                       posix.FD,
+	pid:                                                       posix.pid_t,
 	eval_depth:                                                int,
 	prompt_gap:                                                bool,
 	editor_draw:                                               virtual.Arena,
@@ -100,11 +122,17 @@ Native_Pipeline :: struct {
 	commands:   [dynamic]Native_Command,
 	condition:  string,
 	background: bool,
+	negate:     bool,
 }
 
 native_reserved_word :: proc(word: ShellWord) -> bool {
 	switch word.text {
-	case "if",
+	case "!",
+	     "[[",
+	     "function",
+	     "select",
+	     "coproc",
+	     "if",
 	     "then",
 	     "elif",
 	     "else",
@@ -147,6 +175,16 @@ native_parse :: proc(stmts: []ShellStatement) -> ([]Native_Pipeline, string) {
 
 			if t.kind == .Word {
 				if len(cmd.words) == 0 && native_reserved_word(t.word) {
+					switch t.word.text {
+					case "!":
+						return nil, "unexpected ! inside a pipeline"
+					case "[[":
+						return nil, "unsupported shell construct [[ (use [ or test)"
+					case "function":
+						return nil,
+							"unsupported shell construct function (define a function as name() { ...; })"
+					}
+
 					return nil, fmt.tprintf("unsupported shell construct %s", t.word.text)
 				}
 				if cmd.words.allocator.procedure == nil {
@@ -201,9 +239,69 @@ native_parse :: proc(stmts: []ShellStatement) -> ([]Native_Pipeline, string) {
 	return result[:], ""
 }
 
+Native_Field_Cut :: struct {
+	offset:     int,
+	keep_empty: bool,
+}
+
 Native_Field_Splits :: struct {
-	offsets:          [dynamic]int,
-	unquoted_capture: bool,
+	cuts:      [dynamic]Native_Field_Cut,
+	keep_last: bool,
+}
+
+// Store field boundaries before globbing. An empty quoted positional
+// parameter keeps its field, unlike consecutive unquoted whitespace.
+native_split_expansion :: proc(
+	b: ^strings.Builder,
+	value: string,
+	pattern: bool,
+	splits: ^Native_Field_Splits,
+) {
+	from := 0
+	for byte_value, j in transmute([]u8)value {
+		if byte_value == ' ' || byte_value == '\t' || byte_value == '\n' {
+			native_expand_literal(b, value[from:j], pattern)
+			append(&splits.cuts, Native_Field_Cut{len(b.buf), splits.keep_last})
+			splits.keep_last = false
+			from = j + 1
+		}
+	}
+
+	native_expand_literal(b, value[from:], pattern)
+}
+
+native_write_parameter :: proc(
+	b: ^strings.Builder,
+	s: ^Native_Session,
+	name, value: string,
+	pattern, quoted: bool,
+	splits: ^Native_Field_Splits,
+) {
+	if splits == nil {
+		native_expand_literal(b, value, pattern)
+		return
+	}
+
+	if name == "@" && quoted {
+		for arg, i in s.positional {
+			if i > 0 {
+				append(&splits.cuts, Native_Field_Cut{len(b.buf), true})
+			}
+
+			splits.keep_last = true
+			native_expand_literal(b, arg, pattern)
+		}
+
+		return
+	}
+
+	if !quoted {
+		native_split_expansion(b, value, pattern, splits)
+		return
+	}
+
+	splits.keep_last = true
+	native_expand_literal(b, value, pattern)
 }
 
 native_expand :: proc(
@@ -218,50 +316,35 @@ native_expand :: proc(
 ) {
 	b := strings.builder_make(context.temp_allocator)
 	saw_capture := false
+	assignment := native_assignment(w)
 	for i := 0; i < len(w.text); i += 1 {
 		ch := w.text[i]
 		if ch == '`' && w.active[i] {
 			return "", false
 		}
-		if ch == '~' && i == 0 && w.active[i] && (len(w.text) == 1 || w.text[1] == '/') {
-			native_expand_literal(&b, os.get_env("HOME", context.temp_allocator), pattern)
+		if ch == '~' &&
+		   w.active[i] &&
+		   (i == 0 ||
+				   assignment &&
+					   w.active[i - 1] &&
+					   (w.text[i - 1] == ':' || i == strings.index_byte(w.text, '=') + 1)) &&
+		   (i + 1 == len(w.text) || w.text[i + 1] == '/' || assignment && w.text[i + 1] == ':') {
+			native_expand_literal(&b, native_value(s, "HOME"), pattern)
 		} else if ch == '$' && w.active[i] && i + 1 < len(w.text) {
 			start := i + 1
-			if w.text[start] == '?' && w.active[start] {
-				strings.write_string(&b, fmt.tprintf("%d", last))
-				i += 1
-				continue
-			}
-			if w.text[start] == '!' && w.active[start] {
-				if s != nil && s.last_background_pid > 0 {
-					strings.write_string(&b, fmt.tprintf("%d", s.last_background_pid))
-				}
-
-				i += 1
-				continue
-			}
-
-			if strings.index_byte("#@0123456789", w.text[start]) >= 0 {
-				if s == nil {
+			quoted := !w.active[start]
+			if strings.index_byte("?!#@*$0123456789", w.text[start]) >= 0 {
+				if s == nil && w.text[start] != '?' {
 					return "", false
 				}
-				symbol := w.text[start]
-				if symbol == '#' {
-					strings.write_string(&b, fmt.tprintf("%d", len(s.positional)))
-				} else if symbol == '@' {
-					native_expand_literal(
-						&b,
-						strings.join(s.positional, " ", context.temp_allocator),
-						pattern,
-					)
-				} else if symbol == '0' {
-					strings.write_string(&b, s.shell_name)
-				} else if n := int(symbol - '1'); n < len(s.positional) {
-					native_expand_literal(&b, s.positional[n], pattern)
-				}
+
+				name := w.text[start:start + 1]
+				value := native_braced_value(s, name, true, last)
+				native_write_parameter(&b, s, name, value, pattern, quoted, splits)
 				i += 1
 				continue
 			}
+
 			if w.text[start] == '(' {
 				if s == nil {
 					return "", false
@@ -316,20 +399,7 @@ native_expand :: proc(
 				if !ok {
 					return "", false
 				}
-				if splits != nil && w.active[start] {
-					splits.unquoted_capture = true
-					from := 0
-					for byte_value, j in transmute([]u8)value {
-						if byte_value == ' ' || byte_value == '\t' || byte_value == '\n' {
-							native_expand_literal(&b, value[from:j], pattern)
-							append(&splits.offsets, len(strings.to_string(b)))
-							from = j + 1
-						}
-					}
-					native_expand_literal(&b, value[from:], pattern)
-				} else {
-					native_expand_literal(&b, value, pattern)
-				}
+				native_write_parameter(&b, s, "", value, pattern, quoted, splits)
 				i = end - 1
 				continue
 			}
@@ -337,13 +407,22 @@ native_expand :: proc(
 			if braced {
 				start += 1
 			}
+			length :=
+				braced &&
+				start + 1 < len(w.text) &&
+				w.text[start] == '#' &&
+				w.text[start + 1] != '}'
+			if length {
+				start += 1
+			}
+
 			end := start
 			for end < len(w.text) && w.active[end] && is_env_var_char(w.text[end]) {end += 1}
 			if braced &&
 			   end == start &&
 			   start + 1 < len(w.text) &&
 			   w.active[start] &&
-			   (w.text[start] == '#' || w.text[start] == '@') {
+			   strings.index_byte("?!#@*$", w.text[start]) >= 0 {
 				end = start + 1
 			}
 			name := w.text[start:end]
@@ -354,12 +433,12 @@ native_expand :: proc(
 			if positional && s == nil {
 				return "", false
 			}
-			if braced && strings.has_prefix(w.text[end:], ":-") {
+			if braced && !length && strings.has_prefix(w.text[end:], ":-") {
 				close := shell_expansion_end(w.text, start - 1)
 				if close < 0 {
 					return "", false
 				}
-				value := native_braced_value(s, name, positional)
+				value := native_braced_value(s, name, positional, last)
 				if value == "" {
 					fallback, ok := native_default_word(w.text[end + 2:close - 1], last, s)
 					if !ok {
@@ -367,18 +446,32 @@ native_expand :: proc(
 					}
 					value = fallback
 				}
-				native_expand_literal(&b, value, pattern)
+				native_write_parameter(&b, s, "", value, pattern, quoted, splits)
 				i = close - 1
 				continue
 			}
 			if braced && (end >= len(w.text) || w.text[end] != '}') {
+				if s != nil {
+					fmt.eprintln("wayu: unsupported parameter expansion operator")
+				}
+
 				return "", false
 			}
 			if end == start {
 				strings.write_byte(&b, ch)
 				continue
 			}
-			native_expand_literal(&b, native_braced_value(s, name, positional), pattern)
+			value := native_braced_value(s, name, positional, last)
+			if length {
+				count :=
+					len(s.positional) if \
+						positional && (name == "@" || name == "*") else \
+						utf8.rune_count_in_string(value)
+				value = fmt.tprintf("%d", count)
+				name = ""
+			}
+
+			native_write_parameter(&b, s, name, value, pattern, quoted, splits)
 			i = end - 1
 			if braced {
 				i += 1
@@ -401,7 +494,7 @@ native_expand :: proc(
 
 // `${1}`, `${10}`, `${0}`, `${#}` and `${@}`: all digits, or exactly `#` / `@`.
 native_is_parameter_name :: proc(name: string) -> bool {
-	if name == "#" || name == "@" {
+	if len(name) == 1 && strings.index_byte("?!#@*$", name[0]) >= 0 {
 		return true
 	}
 	if name == "" {
@@ -418,15 +511,38 @@ native_is_parameter_name :: proc(name: string) -> bool {
 
 // Value of a braced parameter: a positional/special parameter (s is non-nil)
 // or a variable name.
-native_braced_value :: proc(s: ^Native_Session, name: string, positional: bool) -> string {
+native_braced_value :: proc(
+	s: ^Native_Session,
+	name: string,
+	positional: bool,
+	last: int,
+) -> string {
 	if !positional {
 		return native_value(s, name)
 	}
 	switch name {
 	case "#":
 		return fmt.tprintf("%d", len(s.positional))
-	case "@":
-		return strings.join(s.positional, " ", context.temp_allocator)
+	case "$":
+		return fmt.tprintf("%d", s.pid)
+	case "?":
+		return fmt.tprintf("%d", last)
+	case "!":
+		if s.last_background_pid > 0 {
+			return fmt.tprintf("%d", s.last_background_pid)
+		}
+
+		return ""
+	case "@", "*":
+		sep := " "
+		if name == "*" {
+			if ifs, set := s.locals["IFS"]; set {
+				_, n := utf8.decode_rune_in_string(ifs)
+				sep = ifs[:min(n, len(ifs))]
+			}
+		}
+
+		return strings.join(s.positional, sep, context.temp_allocator)
 	}
 	n, ok := strconv.parse_int(name)
 	if !ok {
@@ -456,7 +572,7 @@ native_expand_literal :: proc(b: ^strings.Builder, v: string, pattern: bool) {
 }
 
 native_arguments :: proc(w: ShellWord, s: ^Native_Session, args: ^[dynamic]string) -> bool {
-	if w.text == "$@" && w.active[0] {
+	if (w.text == "$@" || w.text == "${@}") && w.active[0] && !w.active[1] {
 		append(args, ..s.positional)
 		return true
 	}
@@ -478,29 +594,30 @@ native_arguments :: proc(w: ShellWord, s: ^Native_Session, args: ^[dynamic]strin
 		}
 	}
 	splits := Native_Field_Splits {
-		offsets = make([dynamic]int, context.temp_allocator),
+		cuts = make([dynamic]Native_Field_Cut, context.temp_allocator),
 	}
+
 	value, ok := native_expand(w, s.status, glob, s, &splits)
 	if !ok || strings.contains(value, "\x00") {
 		return false
 	}
-	if !splits.unquoted_capture {
-		if value == "" && !w.quoted {
-			return true
-		}
 
-		return native_glob_field(value, glob, args)
-	}
 	begin := 0
-	for cut in splits.offsets {
-		if cut > begin && !native_glob_field(value[begin:cut], glob, args) {
+	for cut in splits.cuts {
+		if (cut.offset > begin || cut.keep_empty) &&
+		   !native_glob_field(value[begin:cut.offset], glob, args) {
 			return false
 		}
-		begin = cut
+
+		begin = cut.offset
 	}
-	if len(value) > begin || (value == "" && w.quoted) {
+
+	if len(value) > begin ||
+	   splits.keep_last ||
+	   (value == "" && w.quoted && len(splits.cuts) == 0) {
 		return native_glob_field(value[begin:], glob, args)
 	}
+
 	return true
 }
 
@@ -558,6 +675,50 @@ NATIVE_BUILTINS :: [?]string {
 	"return",
 	"break",
 	"continue",
+}
+
+// A child process cannot apply these shell operations to the session.
+// Keep actual functions and programs invoked by path available.
+NATIVE_REFUSED_BUILTINS :: [?]string {
+	"ulimit",
+	"getopts",
+	"hash",
+	"unalias",
+	"fc",
+	"local",
+	"declare",
+	"typeset",
+	"readonly",
+	"shift",
+	"set",
+	"eval",
+	"exec",
+	"trap",
+	"let",
+	"shopt",
+	"setopt",
+	"unsetopt",
+	"pushd",
+	"popd",
+	"dirs",
+	"history",
+	"disown",
+	"builtin",
+	"times",
+	"suspend",
+	"logout",
+	"mapfile",
+	"readarray",
+}
+
+native_refused_builtin :: proc(s: ^Native_Session, name: string) -> bool {
+	for builtin in NATIVE_REFUSED_BUILTINS {
+		if name == builtin {
+			return name not_in s.definitions && name not_in s.functions
+		}
+	}
+
+	return false
 }
 
 // `alias` runs `wayu alias`: it lists, adds and removes the managed aliases
@@ -645,6 +806,14 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		s.returning = false
 		return s.status
 	}
+	if native_refused_builtin(s, args[0]) {
+		fmt.eprintfln(
+			"wayu: %s is a builtin of other shells that the native shell does not have",
+			args[0],
+		)
+		return EXIT_EXEC_NOT_FOUND
+	}
+
 	if native_is_utility_builtin(args[0]) {
 		return native_utility_builtin(args)
 	}
@@ -673,13 +842,13 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		}
 		code := s.status
 		if len(args) == 2 {
-			v, ok := strconv.parse_int(args[1])
+			v, ok := native_test_int(args[1])
 			if !ok {
 				fmt.eprintln("return expects a numeric exit status")
 				return EXIT_USAGE
 			}
 
-			code = v & 255
+			code = int(v & 255)
 		}
 		s.returning = true
 		return code
@@ -711,12 +880,12 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 			return EXIT_USAGE
 		}
 		if len(args) == 2 {
-			v, ok := strconv.parse_int(args[1])
+			v, ok := native_test_int(args[1])
 			if !ok {
 				fmt.eprintln("exit: expected an integer")
 				return EXIT_USAGE
 			}
-			code = v & 255
+			code = int(v & 255)
 		}
 		s.exiting = true
 		return code
@@ -726,7 +895,12 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 			return EXIT_USAGE
 		}
 		dest := os.get_env("HOME", context.temp_allocator) if len(args) == 1 else args[1]
-		return native_cd(s, dest)
+		rc := native_cd(s, dest)
+		if rc == 0 && dest == "-" {
+			fmt.println(os.get_env("PWD", context.temp_allocator))
+		}
+
+		return rc
 	case "export", "unset":
 		for arg in args[1:] {
 			name, eq, value := strings.partition(arg, "=")
@@ -761,14 +935,28 @@ native_cd :: proc(s: ^Native_Session, directory: string) -> int {
 	if dest == "-" {
 		dest = os.get_env("OLDPWD", context.temp_allocator)
 	}
+	// Save the old directory by descriptor. Even if its name changes
+	// during cd, a failed getcwd can still roll back.
+	before := posix.open(".", {.DIRECTORY, .CLOEXEC})
+	defer if before >= 0 do posix.close(before)
+
 	if dest == "" || posix.chdir(strings.clone_to_cstring(dest, context.temp_allocator)) != .OK {
 		fmt.eprintfln("cd: cannot enter %s", dest)
 		return 1
 	}
 	new_dir, err := os.get_working_directory(context.temp_allocator)
 	if err != nil {
+		fmt.eprintfln("cd: cannot determine the path of %s: %v", dest, err)
+		if before < 0 || posix.fchdir(before) != .OK {
+			_ = os.unset_env("PWD")
+			fmt.eprintln("cd: could not return to the previous directory")
+		}
+
 		return 1
 	}
+
+	native_forget(&s.locals, "PWD")
+	native_forget(&s.locals, "OLDPWD")
 	_ = os.set_env("OLDPWD", old)
 	_ = os.set_env("PWD", new_dir)
 	if s.jump_hook == "pwd" && new_dir != old {
@@ -868,6 +1056,12 @@ native_restore_fd :: proc(s: ^Native_Session, saved, target: posix.FD) {
 	posix.close(saved)
 }
 
+// Shell-private copies must survive builtin redirection but never an exec.
+// Keep them above all three standard descriptors even when one was closed.
+native_saved_fd :: proc(fd: posix.FD) -> posix.FD {
+	return posix.FD(posix.fcntl(fd, .DUPFD_CLOEXEC, c.int(3)))
+}
+
 native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	s.failed_stage = 0
 	s.failure_sigpipe = false
@@ -888,9 +1082,21 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	grouped := s.terminal || p.background
 	job: Native_Job
 	gate: [2]posix.FD
-	if grouped && posix.pipe(&gate) != .OK {
-		return 1
+	if grouped {
+		if posix.pipe(&gate) != .OK {
+			return 1
+		}
+
+		// A later stage may evaluate a substitution while the gate is open.
+		for fd in gate {
+			if posix.fcntl(fd, .SETFD, c.int(posix.FD_CLOEXEC)) < 0 {
+				posix.close(gate[0])
+				posix.close(gate[1])
+				return 1
+			}
+		}
 	}
+
 	previous := posix.FD(-1)
 	failed := false
 	for cmd, idx in p.commands {
@@ -901,6 +1107,17 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		for prefix < len(cmd.words) && native_assignment(cmd.words[prefix]) {prefix += 1}
 		s.sub_status = 0
 		for w in cmd.words[prefix:] {
+			if len(args) > 0 && args[0] == "export" && native_assignment(w) {
+				value, ok := native_expand(w, s.status, false, s)
+				if !ok || strings.contains(value, "\x00") {
+					failed = true
+					break
+				}
+
+				append(&args, value)
+				continue
+			}
+
 			if !native_arguments(w, s, &args) {
 				if s.expansion_failure == 0 && native_should_explain(s) {
 					fmt.eprintln("wayu: invalid word expansion")
@@ -938,7 +1155,11 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			break
 		}
 
-		builtin := only || native_is_builtin(s, name) || native_warp_query(args[:])
+		builtin :=
+			only ||
+			native_is_builtin(s, name) ||
+			native_warp_query(args[:]) ||
+			native_refused_builtin(s, name)
 		if builtin && len(p.commands) == 1 && !p.background {
 			if grouped {
 				posix.close(gate[0])
@@ -951,18 +1172,21 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			if len(cmd.redirects) == 0 {
 				return s.sub_status if only else native_builtin(s, args[:])
 			}
-			in_fd := posix.dup(posix.STDIN_FILENO)
-			out_fd := posix.dup(posix.STDOUT_FILENO)
+			in_fd := native_saved_fd(posix.STDIN_FILENO)
+			out_fd := native_saved_fd(posix.STDOUT_FILENO)
 			defer if in_fd >= 0 {
 				native_restore_fd(s, in_fd, posix.STDIN_FILENO)
 			}
+
 			defer if out_fd >= 0 {
 				native_restore_fd(s, out_fd, posix.STDOUT_FILENO)
 			}
-			err_fd := posix.dup(posix.STDERR_FILENO)
+
+			err_fd := native_saved_fd(posix.STDERR_FILENO)
 			defer if err_fd >= 0 {
 				native_restore_fd(s, err_fd, posix.STDERR_FILENO)
 			}
+
 			if in_fd < 0 || out_fd < 0 || err_fd < 0 || !native_redirect(cmd, s) {
 				return max(s.expansion_failure, 1)
 			}
@@ -986,7 +1210,10 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		native_spawned = true
 		pid := posix.fork()
 		if pid == 0 {
-			posix.signal(.SIGINT, auto_cast posix.SIG_DFL)
+			for sig in CHILD_GUARD_SIGNALS {
+				posix.signal(sig, auto_cast posix.SIG_DFL)
+			}
+
 			posix.signal(.SIGQUIT, auto_cast posix.SIG_DFL)
 			posix.signal(.SIGPIPE, auto_cast posix.SIG_DFL)
 			if grouped {
@@ -1110,7 +1337,7 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		for member in job.members {posix.kill(member.pid, .SIGKILL)}
 	}
 	if grouped {
-		if !failed && !p.background && s.terminal && posix.tcsetpgrp(0, job.group) != .OK {
+		if !failed && !p.background && s.terminal && posix.tcsetpgrp(s.tty, job.group) != .OK {
 			failed = true
 			posix.killpg(job.group, .SIGKILL)
 		}
@@ -1148,11 +1375,27 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 
 	defer delete(job.members)
 
+	forwarded := false
 	for &member in job.members {
 		status: c.int
-		waited := posix.waitpid(member.pid, &status, {})
-		for waited < 0 && posix.errno() == .EINTR {
+		waited: posix.pid_t
+		for {
+			// A signal addressed to the script alone must also reach its
+			// foreground pipeline. Never signal the caller's process group.
+			if !forwarded && intrinsics.volatile_load(&native_interrupted) {
+				for child in job.members {
+					if child.state == .Running {
+						posix.kill(child.pid, intrinsics.volatile_load(&native_interrupt_signal))
+					}
+				}
+
+				forwarded = true
+			}
+
 			waited = posix.waitpid(member.pid, &status, {})
+			if waited >= 0 || posix.errno() != .EINTR {
+				break
+			}
 		}
 
 		if waited < 0 {
@@ -1244,14 +1487,30 @@ native_eval :: proc(s: ^Native_Session, source: string) {
 	native_run_list(s, nodes, scratch = s.eval_depth == 1)
 }
 
+native_load_interactive :: proc(s: ^Native_Session) {
+	startup := fmt.tprintf("%s/config.wayu", wayu.config)
+	if os.exists(startup) {
+		s.status = native_source(s, startup)
+	}
+}
+
 run_native_shell :: proc(
 	command: Maybe(string) = nil,
 	login := false,
 	parameters: []string = nil,
 	source_name := "-c",
+	load_interactive := false,
+	stdin_parameters: []string = nil,
 ) {
+	interactive := command == nil && bool(posix.isatty(posix.STDIN_FILENO))
+	if !interactive {
+		native_script_signals()
+	}
+
 	s: Native_Session
+	s.pid = posix.getpid()
 	s.shell_name = "wayu"
+	s.positional = stdin_parameters
 	if len(parameters) > 0 {
 		s.shell_name = parameters[0]
 		s.positional = parameters[1:]
@@ -1261,6 +1520,16 @@ run_native_shell :: proc(
 	s.aliases = make(map[string][dynamic]ShellStatement)
 	if login {
 		native_login_path()
+	}
+
+	// A launcher may have chdir'd without updating its environment.
+	// Preserve a valid logical name (including a symlink) when possible.
+	if cwd, err := os.get_working_directory(context.temp_allocator); err == nil {
+		if !native_same_dir(os.get_env("PWD", context.temp_allocator), cwd) {
+			_ = os.set_env("PWD", cwd)
+		}
+	} else {
+		_ = os.unset_env("PWD")
 	}
 
 	native_configure(&s)
@@ -1277,17 +1546,30 @@ run_native_shell :: proc(
 		}
 	}
 	if line, supplied := command.(string); supplied {
-		if !s.unhandled {
+		if load_interactive && !s.unhandled {
+			native_load_interactive(&s)
+		}
+
+		if !s.unhandled && !s.exiting {
 			native_eval_at(&s, line, {source_name, 1})
 		}
 
+		native_stop_list(&s)
 		native_run_deferred(&s, 0)
 		wayu_exit(s.status)
 	}
 	prompt_arena: virtual.Arena
-	interactive := bool(posix.isatty(posix.STDIN_FILENO))
 	if interactive {
-		s.terminal = posix.tcgetpgrp(0) == posix.getpgrp() && posix.tcgetattr(0, &s.modes) == .OK
+		if posix.tcgetpgrp(0) == posix.getpgrp() && posix.tcgetattr(0, &s.modes) == .OK {
+			s.tty = native_saved_fd(posix.STDIN_FILENO)
+			if s.tty < 0 {
+				fmt.eprintln("wayu: cannot save the controlling terminal")
+				wayu_exit(EXIT_OSERR)
+			}
+
+			s.terminal = true
+		}
+
 		if s.terminal {
 			s.suggest = native_suggest_defaults()
 			if content, ok := get_cached_toml_content(); ok {
@@ -1320,12 +1602,10 @@ run_native_shell :: proc(
 		posix.sigaction(.SIGINT, &interrupt_action, nil)
 		posix.signal(.SIGQUIT, auto_cast posix.SIG_IGN)
 	}
-	if interactive {
-		startup := fmt.tprintf("%s/config.wayu", wayu.config)
-		if os.exists(startup) {
-			s.status = native_source(&s, startup)
-		}
+	if interactive || load_interactive {
+		native_load_interactive(&s)
 	}
+
 	history := Native_History {
 		byte_limit  = s.history_bytes,
 		entry_limit = s.history_entries,
@@ -1394,6 +1674,10 @@ run_native_shell :: proc(
 		start_line := stdin_line
 		eof := false
 		for {
+			if !interactive && intrinsics.volatile_load(&native_interrupted) {
+				break
+			}
+
 			ch: u8
 			n := posix.read(posix.STDIN_FILENO, &ch, 1)
 			if n < 0 && posix.errno() == .EINTR {
@@ -1416,6 +1700,10 @@ run_native_shell :: proc(
 			}
 			strings.write_byte(&b, ch)
 		}
+		if !interactive && native_stop_list(&s) {
+			break
+		}
+
 		native_reload_if_changed(&s)
 		native_eval_at(&s, strings.to_string(b), {"" if interactive else "stdin", start_line})
 		free_all(context.temp_allocator)
@@ -1425,6 +1713,10 @@ run_native_shell :: proc(
 	}
 	native_history_flush(&history)
 	native_atuin_cache_destroy(&s.atuin_cache)
+	if !interactive {
+		native_stop_list(&s)
+	}
+
 	native_run_deferred(&s, 0)
 	wayu_exit(s.status)
 }

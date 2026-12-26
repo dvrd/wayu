@@ -1,5 +1,6 @@
 package integration
 
+import wayu "../../src"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
@@ -879,4 +880,218 @@ warp_from_a_removed_directory :: proc(t:^testing.T) {
 			testing.expectf(t,status==1 && strings.contains(out,"no matching directory"),"%s: %d %s",cmd,status,out)
 		}
 	}
+}
+
+@(test)
+native_negation :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cases := [?]struct {
+		script, output: string,
+		code:           int,
+		error:          string,
+	} {
+		{`! false; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! true; echo "s=$?"`, "s=1\n", 0, ""},
+		{`if ! false; then echo A; else echo B; fi`, "A\n", 0, ""},
+		{`if ! true; then echo A; else echo B; fi`, "B\n", 0, ""},
+		{`! false && echo yes`, "yes\n", 0, ""},
+		{`true && ! false && echo yes`, "yes\n", 0, ""},
+		{`! true || echo recovered`, "recovered\n", 0, ""},
+		{`! echo hi | grep -q zzz; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! echo hi | grep -q hi; echo "s=$?"`, "s=1\n", 0, ""},
+		{`while ! true; do echo loop; break; done; echo after`, "after\n", 0, ""},
+		{`until ! false; do echo loop; break; done; echo after`, "after\n", 0, ""},
+		{`f() { ! true; echo in; }; f; echo "s=$?"`, "in\ns=0\n", 0, ""},
+		{`f() { ! true; }; f || echo "f=$?"`, "f=1\n", 0, ""},
+		{`f() { ! true; }; f; echo unreachable`, "", 1, "f exited with status 1"},
+		{`x=$(! true; echo sub); echo "x=$x"`, "x=sub\n", 0, ""},
+		{`! x=1; echo "s=$? x=$x"`, "s=1 x=1\n", 0, ""},
+		{`! cd /nonexistent-dir-xyz 2>/dev/null; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! if false; then :; fi; echo "s=$?"`, "s=1\n", 0, ""},
+		{`! wayu_missing_command_034; echo "s=$?"`, "s=0\n", 0, ""},
+		{`f() { ! return 3; }; f || echo "f=$?"`, "f=3\n", 0, ""},
+		{`for i in 1 2; do ! break; done; echo "s=$?"`, "s=0\n", 0, ""},
+		{`! exit 4`, "", 4, ""},
+		{
+			`echo ! a; echo a ! b; [ ! -f /nonexistent-file-xyz ] && echo t`,
+			"! a\na ! b\nt\n",
+			0,
+			"",
+		},
+		{`"!" false`, "", 127, "cannot find the command !"},
+		{`!false`, "", 127, "cannot find the command !false"},
+		{`echo before; !`, "", 2, "expected a command after !"},
+		{`echo before; ! ; echo x`, "", 2, "expected a command after !"},
+		{`echo before; ! ! true`, "", 2, "expected a command after !"},
+		{`echo before; if ! ; then :; fi`, "", 2, "expected a command after !"},
+		{`echo before; ! f() { :; }`, "", 2, "expected a command after !"},
+		{`echo before; ! false &`, "", 2, "a negated command cannot run in the background"},
+		{`echo before; true | ! false`, "", 2, "unexpected ! inside a pipeline"},
+	}
+
+	for c in cases {
+		out, err, rc := cli_streams(t, cli, "-c", c.script)
+		testing.expect_value(t, out, c.output)
+		testing.expect_value(t, rc, c.code)
+		if c.error == "" {
+			testing.expect_value(t, err, "")
+		} else {
+			testing.expect(t, strings.contains(err, c.error), err)
+		}
+	}
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "alias", "add", "nope", "false")
+	checked_cli(t, cli, "alias", "add", "recover", "false && echo recovered")
+	testing.expect_value(t, checked_cli(t, cli, "-c", `! nope; echo "s=$?"`), "s=0\n")
+	testing.expect_value(t, checked_cli(t, cli, "-c", "! recover"), "recovered\n")
+}
+
+@(test)
+native_refused_constructs :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	for c in ([?][2]string {
+			{"if [[ -n x ]]; then echo A; else echo B; fi", "[[ (use [ or test)"},
+			{"[[ -n x ]] && echo yes", "[[ (use [ or test)"},
+			{"true | [[ -n x ]]", "[[ (use [ or test)"},
+			{"function f { echo hi; }", "function (define a function as name() { ...; })"},
+			{"function f() { echo hi; }", "function (define a function as name() { ...; })"},
+			{"select x in a b; do echo $x; done", "select"},
+			{"coproc cat", "coproc"},
+		}) {
+		out, err, rc := cli_streams(t, cli, "-c", fmt.tprintf("echo before; %s", c[0]))
+		testing.expect_value(t, out, "")
+		testing.expect_value(t, rc, 2)
+		testing.expect(
+			t,
+			strings.contains(err, fmt.tprintf("unsupported shell construct %s", c[1])),
+			err,
+		)
+	}
+
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", "echo [[ function select coproc"),
+		"[[ function select coproc\n",
+	)
+	_, quoted_err, quoted_rc := cli_streams(t, cli, "-c", `"[[" x`)
+	testing.expect_value(t, quoted_rc, 127)
+	testing.expect(t, strings.contains(quoted_err, "cannot find the command [["))
+
+	for name in wayu.NATIVE_REFUSED_BUILTINS {
+		msg := fmt.tprintf(
+			"wayu: %s is a builtin of other shells that the native shell does not have",
+			name,
+		)
+		for c in ([?][2]string {
+				{"%s; echo unreachable", ""},
+				{"if %s; then echo A; else echo B; fi", "B\n"},
+				{"%s || echo recovered", "recovered\n"},
+			}) {
+			out, err, rc := cli_streams(t, cli, "-c", fmt.tprintf(c[0], name))
+			testing.expect_value(t, out, c[1])
+			testing.expect_value(t, rc, 127 if c[1] == "" else 0)
+			testing.expect_value(t, strings.count(err, msg), 1)
+			if c[1] == "" {
+				testing.expect(
+					t,
+					strings.contains(err, fmt.tprintf("%s exited with status 127", name)),
+					err,
+				)
+			}
+		}
+	}
+
+	for script in ([?]string{"ulimit -n 64 && echo applied", `echo x | shift; echo "s=$?"`}) {
+		out, err, rc := cli_streams(t, cli, "-c", script)
+		testing.expect_value(t, out, "")
+		testing.expect_value(t, rc, 127)
+		testing.expect(t, strings.contains(err, "is a builtin of other shells"), err)
+	}
+
+	testing.expect_value(t, checked_cli(t, cli, "-c", "shift() { echo mine; }; shift"), "mine\n")
+	checked_cli(t, cli, "-c", "true ulimit")
+	if os.exists("/usr/bin/ulimit") {
+		testing.expect(t, len(checked_cli(t, cli, "-c", "/usr/bin/ulimit -n")) > 0)
+	}
+}
+
+@(test)
+native_parameter_fields :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cases := [?][2]string {
+		{`printf '[%s]' "$@"`, "[x y][][z]"},
+		{`printf '[%s]' "${@}"`, "[x y][][z]"},
+		{`printf '[%s]' "a$@b"`, "[ax y][][zb]"},
+		{`printf '[%s]' "a${@}b"`, "[ax y][][zb]"},
+		{`printf '[%s]' $@`, "[x][y][z]"},
+		{`printf '[%s]' ${@}`, "[x][y][z]"},
+		{`printf '[%s]' $*`, "[x][y][z]"},
+		{`printf '[%s]' "$*"`, "[x y  z]"},
+		{`IFS=,; printf '[%s]' "${*}"`, "[x y,,z]"},
+		{`f() { for a in "${@}"; do echo unexpected; done; }; f`, ""},
+		{`f() { printf '[%s]' "x$@y"; }; f`, "[xy]"},
+		{`t=$(echo $$); [ "$$" = "$t" ] && [ "$$" -gt 1 ] && echo same`, "same\n"},
+		{`echo "${#1}" "${#@}" "${#*}"`, "3 3 3\n"},
+		{`v='a b'; export X=$v; printf '[%s]' "$X"`, "[a b]"},
+		{`v=~:~/bin; export a=~/x; [ "$v:$a" = "$HOME:$HOME/bin:$HOME/x" ] && echo ok`, "ok\n"},
+		{`v='~/bin'; printf '%s' "$v"`, "~/bin"},
+	}
+
+	for c in cases {
+		out := checked_cli(t, cli, "-c", c[0], "zero", "x y", "", "z")
+		testing.expect_value(t, out, c[1])
+	}
+
+	out, err, rc := cli_streams(t, cli, "-c", `echo "${1#x}" || echo handled`, "zero", "xyz")
+	testing.expect_value(t, rc, 0)
+	testing.expect_value(t, out, "handled\n")
+	testing.expect(t, strings.contains(err, "unsupported parameter expansion"))
+}
+
+@(test)
+native_invocation_flags :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	os.make_directory_all(config)
+	write_fixture(t, fmt.tprintf("%s/login.wayu", config), "startup=login\n")
+	write_fixture(t, fmt.tprintf("%s/config.wayu", config), `startup="${startup}interactive"`)
+	cmd := `echo "$startup:$0:$1"`
+	for c in ([][2]string {
+			{"-ilc", "logininteractive"},
+			{"-ic", "interactive"},
+			{"-lc", "login"},
+			{"-cl", "login"},
+			{"-c", ""},
+		}) {
+		out := checked_cli(t, cli, c[0], cmd, "first", "-c")
+		testing.expect_value(t, out, fmt.tprintf("%s:first:-c\n", c[1]))
+	}
+
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-i", "-c", cmd, "zero", "a"),
+		"interactive:zero:a\n",
+	)
+	sc := cli
+	sc.binary = "/bin/sh"
+	out := checked_cli(
+		t,
+		sc,
+		"-c",
+		`printf 'echo "$startup:$0:$1:$2"\n' | "$1" -is one two`,
+		"sh",
+		cli.binary,
+	)
+	testing.expect_value(t, out, "interactive:wayu:one:two\n")
+	expect_exit(t, cli, 64, "-ic")
+	expect_exit(t, cli, 64, "-sc", "echo invalid")
 }

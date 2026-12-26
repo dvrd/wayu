@@ -116,3 +116,87 @@ native_utility_builtins :: proc(t: ^testing.T) {
 		testing.expect_value(t, checked_cli(t, cli, "-c", `echo hi`), "managed hi\n")
 	}
 }
+
+@(test)
+native_strict_numbers_and_environment :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	set_cli_env(&cli, "PWD", "/not-the-current-directory")
+	out := checked_cli(t, cli, "-c", `test "$PWD" = "$(pwd -P)" && echo valid`)
+	testing.expect_value(t, out, "valid\n")
+	for script in ([]string {
+			"exit 1_0",
+			"exit 0x10",
+			"f() { return 0x10; }; f",
+			"exit +-3",
+			"exit 9223372036854775808",
+		}) {
+		expect_exit(t, cli, 64, "-c", script)
+	}
+
+	expect_exit(t, cli, 2, "-c", "test 1_0 -eq 10")
+	expect_exit(t, cli, 2, "-c", "test -t 0x1")
+	expect_exit(t, cli, 1, "-c", `printf "%5"`)
+	expect_exit(t, cli, 1, "-c", `printf "%5-d" 42`)
+	numbers, err, rc := cli_streams(
+		t,
+		cli,
+		"-c",
+		`printf -- "-%d %d %u" 99999999999999999999 -9223372036854775808 18446744073709551615`,
+	)
+	testing.expect_value(t, rc, 0)
+	testing.expect_value(
+		t,
+		numbers,
+		"-9223372036854775807 -9223372036854775808 18446744073709551615",
+	)
+	testing.expect(t, strings.contains(err, "out of range"))
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "path", "add", cli.home)
+	set_cli_env(&cli, "PATH", "")
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", `echo "$PATH"`),
+		fmt.tprintf("%s\n", cli.home),
+	)
+}
+
+@(test)
+native_expands_constants :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "const", "add", "BASE", "~/one two")
+	checked_cli(t, cli, "const", "add", "CHILD", `${BASE}/$HOME:${MISSING:-${BASE}}`)
+	checked_cli(
+		t,
+		cli,
+		"const",
+		"add",
+		"STATIC",
+		`${MISSING:-$(touch $HOME/ran)} ${MISSING:=bad} $1 $$`,
+	)
+	checked_cli(t, cli, "const", "add", "UNICODE", "λx")
+	checked_cli(t, cli, "const", "add", "COUNT", `${#UNICODE}${UNICODE:+set}${MISSING+set}`)
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`echo "$CHILD"; echo "$STATIC"; echo "$COUNT"; test ! -e "$HOME/ran"`,
+	)
+	testing.expect_value(
+		t,
+		out,
+		fmt.tprintf(
+			"%s/one two/%s:%s/one two\n$(touch %s/ran) %s $1 $$\n2set\n",
+			cli.home,
+			cli.home,
+			cli.home,
+			cli.home,
+			`${MISSING:=bad}`,
+		),
+	)
+}

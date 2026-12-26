@@ -135,6 +135,42 @@ releases, so they are listed here too.
   device or a directory is reported (`Failed to read file … not a regular
   file`) and the command goes on as for an unreadable file. Earlier versions
   waited forever on a FIFO.
+- **The native shell now negates a command with `!`.** Older versions tried
+  to run a program named `!`, so `if ! cmd` always took the else branch and
+  a standalone `! cmd` stopped scripts with status 127.
+- **Native scripts refuse unsupported shell syntax before running anything.**
+  `[[`, `function`, `select` and `coproc` now give status 2. Builtins specific
+  to other shells, listed in the CLI reference, give status 127 with a
+  diagnostic even in `if` or before `||`. On macOS the files `ulimit`,
+  `getopts`, `hash`, `unalias` and `fc` in `/usr/bin` could succeed without
+  changing the session. Use a path such as `/usr/bin/ulimit` to run the file.
+- **Native parameter expansion now preserves boundaries in `"$@"` and
+  `"${@}"`, including inside a word.** Quote argument and variable expansions
+  to keep their spaces. Unquoted expansions split on spaces, tabs and
+  newlines. `$$` expands to the shell PID, `$*` joins arguments, and `~`
+  now expands at the start of an assignment value and after `:` in it.
+- **Native foreground jobs keep terminal control across input redirection.**
+  A function or sourced file can launch a program while reading from a file.
+  Successful `stty` changes persist, and a child that leaves standard input
+  nonblocking no longer ends the session.
+- **Ctrl+C and Ctrl+Z cancel a running native command substitution.**
+  They stop the whole submission, even inside an `if` test or loop. A
+  substitution inside a pipeline stage no longer takes control of the
+  terminal from other stages.
+- **Native invocation accepts `-i`, `-ic`, `-ilc` and `-s`.** `-i` reads
+  `config.wayu` for command strings too. `-s` reads commands from standard
+  input and passes the following words as positional parameters.
+- **The native shell checks inherited `PWD`** and rebuilds stale values.
+  `cd -` prints the new directory. Adding a managed directory to an empty
+  `PATH` no longer implicitly adds the current directory. `test`, `exit` and
+  `return` now require decimal integers. Use `printf -- FORMAT` when a
+  format starts with a dash. Invalid formats fail and numeric overflow
+  produces a warning and a bounded value.
+- **Native sessions expand constants in store order.** A leading `~`,
+  `$NAME`, `${NAME}`, length, default and alternate references now expand
+  on load. Command text stays literal.
+- **An interrupted script runs `defer` cleanup** on `SIGINT`, `SIGTERM`
+  and `SIGHUP` before it exits with status 130, 143 or 129 respectively.
 
 ## 16.0.0
 

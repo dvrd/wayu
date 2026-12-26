@@ -274,16 +274,32 @@ Native_Printf_Spec :: struct {
 }
 
 native_printf :: proc(args: []string) -> int {
-	if len(args) < 2 {
-		fmt.eprintln("usage: printf FORMAT [ARGUMENT...]")
-		return 1
+	at := 1
+	if len(args) > 1 && args[1] == "--" {
+		at += 1
+	} else if len(args) > 1 && len(args[1]) > 1 && args[1][0] == '-' {
+		fmt.eprintln("printf: unknown option, put -- before the format")
+		return 2
 	}
-	format := args[1]
+
+	if at >= len(args) {
+		fmt.eprintln("usage: printf [--] FORMAT [ARGUMENT...]")
+		return 2
+	}
+
+	format := args[at]
 	if !native_printf_supported(format) {
+		if at == 2 && !strings.has_prefix(format, "-") {
+			cmd := make([dynamic]string, context.temp_allocator)
+			append(&cmd, "printf")
+			append(&cmd, ..args[at:])
+			return native_run_external(cmd[:])
+		}
+
 		return native_run_external(args)
 	}
 
-	operands := args[2:]
+	operands := args[at + 1:]
 	next := 0
 	rc := 0
 	take :: proc(operands: []string, next: ^int) -> (string, bool) {
@@ -352,13 +368,17 @@ native_printf :: proc(args: []string) -> int {
 					break flags
 				}
 			}
+			width_overflow := false
 			if i < len(format) && format[i] == '*' {
 				arg, _ := take(operands, &next)
 				w, ok := native_printf_int(arg)
 				if !ok {
-					rc = 1
+					fmt.eprintln("printf: invalid field width")
+					return 1
 				}
-				spec.width = int(w)
+
+				width_overflow = w < -i64(max(i32)) || w > i64(max(i32))
+				spec.width = 0 if width_overflow else int(w)
 				if spec.width < 0 {
 					spec.minus = true
 					spec.width = -spec.width
@@ -376,9 +396,11 @@ native_printf :: proc(args: []string) -> int {
 				if i < len(format) && format[i] == '*' {
 					arg, _ := take(operands, &next)
 					p, ok := native_printf_int(arg)
-					if !ok {
-						rc = 1
+					if !ok || p > i64(max(i32)) {
+						fmt.eprintln("printf: invalid precision")
+						return 1
 					}
+
 					spec.precision = int(p) if p >= 0 else -1
 					i += 1
 				} else {
@@ -391,11 +413,21 @@ native_printf :: proc(args: []string) -> int {
 			for i < len(format) && strings.index_byte("hlLjzt", format[i]) >= 0 {
 				i += 1
 			}
-			if i >= len(format) {
-				strings.write_byte(&b, '%')
-				break
+			if i >= len(format) || strings.index_byte("%sbcdiouxX", format[i]) < 0 {
+				fmt.eprintln("printf: invalid or incomplete conversion")
+				_ = native_write_stdout("printf", strings.to_string(b))
+				return 1
 			}
+
 			spec.conv = format[i]
+			if width_overflow {
+				fmt.eprintln("printf: field width out of range")
+				if spec.conv != '%' {
+					_, _ = take(operands, &next)
+				}
+
+				continue
+			}
 
 			// A width or precision taken from an argument (*) can be huge: write
 			// what is formatted so far and let the printf program do this field.
@@ -439,7 +471,13 @@ native_printf :: proc(args: []string) -> int {
 				native_printf_pad(&b, spec, arg[:min(1, len(arg))])
 			case 'd', 'i', 'o', 'u', 'x', 'X':
 				arg, _ := take(operands, &next)
-				value, ok := native_printf_int(arg)
+				signed := spec.conv == 'd' || spec.conv == 'i'
+				overflow := false
+				value, ok := native_printf_int(arg, !signed, &overflow)
+				if overflow {
+					fmt.eprintln("printf: number out of range")
+				}
+
 				if !ok {
 					fmt.eprintfln("printf: %s: invalid number", arg)
 					rc = 1
@@ -518,7 +556,14 @@ NATIVE_PRINTF_MAX_FIELD :: 65536
 
 // A printf numeric operand: decimal, 0x hex, 0 octal, or 'c / "c for the
 // character's code. An empty operand is 0. ok is false for trailing junk.
-native_printf_int :: proc(arg: string) -> (value: i64, ok: bool) {
+native_printf_int :: proc(
+	arg: string,
+	unsigned := false,
+	overflow: ^bool = nil,
+) -> (
+	value: i64,
+	ok: bool,
+) {
 	s := strings.trim_left_space(arg)
 	if s == "" {
 		return 0, arg == ""
@@ -543,18 +588,33 @@ native_printf_int :: proc(arg: string) -> (value: i64, ok: bool) {
 		base = 8
 		s = s[1:]
 	}
+	limit := u64(max(i64)) + u64(neg)
+	if unsigned {
+		limit = max(u64)
+	}
+
+	magnitude: u64
 	n := 0
 	for n < len(s) {
 		d, isdigit := native_digit(s[n], base)
 		if !isdigit {
 			break
 		}
-		value = value * i64(base) + i64(d)
+		if magnitude > (limit - u64(d)) / u64(base) {
+			if overflow == nil {
+				return 0, false
+			}
+
+			overflow^ = true
+			magnitude = limit
+		} else {
+			magnitude = magnitude * u64(base) + u64(d)
+		}
+
 		n += 1
 	}
-	if neg {
-		value = -value
-	}
+
+	value = i64(0 - magnitude) if neg else i64(magnitude)
 	return value, n > 0 && strings.trim_right_space(s[n:]) == ""
 }
 
@@ -852,8 +912,8 @@ native_test_unary :: proc(t: ^Native_Test, op, operand: string) -> bool {
 	case 'z':
 		return operand == ""
 	case 't':
-		fd, ok := strconv.parse_int(operand)
-		if !ok {
+		fd, ok := native_test_int(operand)
+		if !ok || fd < i64(min(i32)) || fd > i64(max(i32)) {
 			t.err = fmt.tprintf("%s: integer expression expected", operand)
 			return false
 		}
@@ -963,8 +1023,9 @@ native_test_binary :: proc(t: ^Native_Test, lhs, op, rhs: string) -> bool {
 // An integer operand: optional blanks and sign around decimal digits.
 native_test_int :: proc(s: string) -> (i64, bool) {
 	trimmed := strings.trim_space(s)
-	if trimmed == "" {
+	if trimmed == "" || strings.contains(trimmed, "_") {
 		return 0, false
 	}
-	return strconv.parse_i64_of_base(strings.trim_prefix(trimmed, "+"), 10)
+
+	return strconv.parse_i64_of_base(trimmed, 10)
 }
