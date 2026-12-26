@@ -67,7 +67,7 @@ class PluginIntegrationTest
       test_plugin_check_with_plugins
       test_plugin_update_with_name
       test_plugin_update_all_flag
-      test_invalid_github_url
+      test_unknown_plugin_name
       test_plugin_with_custom_file
       test_help_command
       test_plugin_enable_cli_success
@@ -140,15 +140,8 @@ class PluginIntegrationTest
 
     output, status = run_wayu("plugin list")
 
-    if status.success? && (output.include?("No plugins installed") || output.include?("Plugins") && !output.include?("github.com"))
-      puts "✓"
-      @passed += 1
-    else
-      puts "✗"
-      puts "  Expected empty plugin list message"
-      puts "  Output: #{output}"
-      @failed += 1
-    end
+    ok = status.success? && output.include?("No plugins installed")
+    check("Expected empty plugin list message", ok, output, status)
   end
 
   def test_add_plugin_from_github
@@ -416,21 +409,13 @@ class PluginIntegrationTest
     end
   end
 
-  def test_invalid_github_url
-    print "Test 13: Invalid GitHub URL handling... "
+  def test_unknown_plugin_name
+    print "Test 13: Unknown plugin name exits 65... "
 
     output, status = run_wayu("--dry-run plugin add invalid-url")
 
-    # Should show error or validation message
-    if !status.success? || output.include?("invalid") || output.include?("github.com")
-      puts "✓"
-      @passed += 1
-    else
-      puts "✗"
-      puts "  Should validate GitHub URL"
-      puts "  Output: #{output}"
-      @failed += 1
-    end
+    ok = status.exitstatus == 65 && output.include?("Unknown plugin 'invalid-url'")
+    check("Expected the unknown plugin diagnostic", ok, output, status)
   end
 
   def test_plugin_with_custom_file
