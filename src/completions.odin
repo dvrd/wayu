@@ -10,6 +10,7 @@ import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:unicode/utf8"
 
 // One row per top-level command: the single source for command dispatch
 // (cli_parser: name → Command, action word → Action), the per-command flag
@@ -1468,6 +1469,14 @@ complete -c wayu -f -a '(__wayu_complete)'
 
 // Generate completions for wayu itself
 handle_completions_generate :: proc() {
+	if wayu.dry_run {
+		print_dry_run_lines(fmt.tprintf("Would generate zsh, bash and fish completions in %s/completions", wayu.data))
+		return
+	}
+
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
+
 	print_header("Generating wayu completions")
 	fmt.println()
 
@@ -1733,6 +1742,24 @@ collect_completion_names :: proc(kind: CompletionNames, arg := "") -> [dynamic]s
 }
 
 
+// A completion name is a single filename in the managed directory.
+completion_name_error :: proc(name: string) -> string {
+	if name == "" do return "is empty"
+	if !utf8.valid_string(name) do return "is not valid UTF-8"
+	if name == "." || name == ".." do return "is not a file name"
+	if strings.contains(name, "/") do return "contains '/'"
+	if completion_has_control(name) do return "contains a control character"
+	return ""
+}
+
+completion_has_control :: proc(s: string) -> bool {
+	for b in transmute([]byte)s {
+		if b < 0x20 || b == 0x7f do return true
+	}
+
+	return false
+}
+
 // Returns the on-disk filename a completion should have for the current shell.
 //
 // If `name` already carries a conventional prefix/extension, keep it as-is
@@ -1843,6 +1870,11 @@ handle_completions_command :: proc(action: Action, args: []string) {
 
 // Add completion from source file
 add_completion :: proc(name: string, source_path: string) {
+	if reason := completion_name_error(name); len(reason) > 0 {
+		print_error_simple("Invalid completion name: %q (%s)", name, reason)
+		wayu_exit(EXIT_DATAERR)
+	}
+
 	// Validate source file exists
 	if !os.exists(source_path) {
 		print_error_with_context(.FILE_NOT_FOUND, source_path)
@@ -1918,6 +1950,11 @@ add_completion :: proc(name: string, source_path: string) {
 
 // Remove completion file
 remove_completion :: proc(name: string) {
+	if reason := completion_name_error(name); len(reason) > 0 {
+		print_error_simple("Invalid completion name: %q (%s)", name, reason)
+		wayu_exit(EXIT_DATAERR)
+	}
+
 	// Build directory path
 	completions_dir := fmt.aprintf("%s/completions", wayu.data)
 	defer delete(completions_dir)

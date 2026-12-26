@@ -79,12 +79,7 @@ screen_flush :: proc(screen: ^Screen, force_full_render := false, output_file :=
 				fmt.sbprintf(&builder, "\x1b[%d;%dH", y + 1, x + 1)
 				screen.cursor_x = x
 				screen.cursor_y = y
-				// After a cursor jump we don't know what terminal state is,
-				// so reset our tracking to force re-emission of attributes.
-				active_fg = ""
-				active_bg = ""
-				active_bold = false
-				active_dim = false
+				// Cursor positioning leaves colors and text attributes intact.
 			}
 
 			// Reset all attributes if the cell has none but terminal has some

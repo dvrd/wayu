@@ -11,7 +11,7 @@ import "core:unicode/utf8"
 warp_jump :: proc(args: []string, session: ^Native_Session = nil) -> int {
 	cwd, err := os.get_working_directory(context.temp_allocator)
 	if err != nil {
-		return EXIT_OSERR
+		cwd = ""
 	}
 	dir := native_jump_match(cwd, args)
 	if dir == "" {

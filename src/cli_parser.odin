@@ -528,15 +528,17 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 			parsed.unknown_flag = "--host-only"
 		}
 	}
-	if len(parsed.args) > 0 && action_takes_no_args(parsed.command, parsed.action) {
-		parsed.extra_arg = parsed.args[0]
+	if limit := operand_limit(parsed.command,parsed.action,parsed.args); limit >= 0 && len(parsed.args) > limit {
+		extra := parsed.args[limit]
+		parsed.extra_arg = extra if extra!="" else "\"\""
 		for a in parsed.args {
-			if is_help_word(a) {
-				parsed.extra_arg = "" // `path list --help` shows help
+			if is_help_word(a) && limit == 0 {
+				parsed.extra_arg = ""
 				break
 			}
 		}
 	}
+
 	wayu.reveal_secrets = false
 	if flags.reveal {
 		if command_accepts_flag(parsed.command, "--reveal") {
@@ -558,21 +560,51 @@ source_filter_applies :: proc(command: Command, action: Action) -> bool {
 	return false
 }
 
-// Actions that take no positional argument: a stray word (`path list x`,
-// `secrets lock x`, `export eval check`) is a usage error (OKAMI-353).
-@(private = "file")
-action_takes_no_args :: proc(command: Command, action: Action) -> bool {
+// Maximum operands after global flags and the action word. A negative
+// limit leaves validation to a command with its own option or value grammar.
+@(private="file")
+operand_limit :: proc(command: Command, action: Action, args: []string) -> int {
+	if action == .HELP do return -1
 	#partial switch command {
-	case .PATH, .ALIAS, .CONSTANTS, .PLUGIN, .SCRIPT, .FUNCTION, .HOOKS, .TEMPLATE, .COMPLETIONS:
-		return action == .LIST
+	case .PATH,.ALIAS,.CONSTANTS:
+		if action == .LIST || action == .CLEAN || action == .DEDUP do return 0
+		if action == .GET || action == .REMOVE || command == .PATH do return 1
+	case .CONFIG:
+		if action == .CHECK && len(args)>0 && args[0]=="--fix" do return 1
+		return 0
+	case .HOOKS,.VERSION,.TOML,.EXPORT:
+		return 0
+	case .SEARCH,.RELOAD:
+		return 1
+	case .TEMPLATE,.FUNCTION:
+		return 0 if action == .LIST else 1
+	case .PLUGIN:
+		#partial switch action {
+		case .LIST,.RESTORE,.CHECK: return 0
+		case .GET,.REMOVE,.ENABLE,.DISABLE,.UPDATE: return 1
+		case .PRIORITY: return 2
+		}
+	case .SCRIPT:
+		if action == .LIST do return 0
+		if action == .REMOVE || action == .UPDATE do return 1
+	case .COMPLETIONS:
+		if action == .FPATH {
+			if len(args)>0 && (args[0]=="list" || args[0]=="ls") do return 1
+			return 2
+		}
+
+		if action == .SEARCH || action == .ADD do return 2
+		if action == .REMOVE do return 1
+		return 0
+	case .BACKUP:
+		return 2 if action == .RESTORE else 1
 	case .SECRETS:
-		return action == .LIST || action == .CLEAN || action == .ADOPT
-	case .EXPORT:
-		return action != .HELP && action != .UNKNOWN
-	case .TOML:
-		return action == .CHECK || action == .GET || action == .LIST
+		if action == .LIST || action == .CLEAN || action == .ADOPT || action == .UPDATE do return 0
+	case .WARP:
+		if action == .UPDATE do return 0
 	}
-	return false
+
+	return -1
 }
 
 @(private = "file")

@@ -42,14 +42,8 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 		config_lock_release()
 	}
 
-	if !ensure_wayu_toml_exists() {
-		print_error_simple("Failed to create wayu.toml")
-		wayu_exit(EXIT_IOERR)
-	}
-	// Before `wayu init`: one "not initialized" error (exit 78) like alias/
-	// const, not a file-not-found plus a read error (OKAMI-237). `add`
-	// checks after validating its argument (bad input is reported first).
-	if action != .HELP && action != .UNKNOWN && action != .ADD && !check_wayu_initialized() {
+	// Native-only installs use the store without a host startup config.
+	if action != .HELP && action != .UNKNOWN && action != .ADD && !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -80,9 +74,6 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 		if portable && path_portable_value(expanded) == "" {
 			print_error_simple("--portable requires a directory inside HOME")
 			wayu_exit(EXIT_DATAERR)
-		}
-		if !check_wayu_initialized() {
-			wayu_exit(EXIT_CONFIG)
 		}
 		// pre-hook only for an add that will really change the entries
 		// (duplicates / bad names are reported by the write below).
@@ -425,7 +416,7 @@ path_prune :: proc(
 	mask: proc(entries: []StorePath, consts: []ConfigEntry) -> []bool,
 	report: proc(entries: []StorePath, consts: []ConfigEntry) = nil,
 ) {
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 	config_lock_acquire_or_exit()
@@ -659,7 +650,7 @@ path_get_value :: proc(search_path: string) {
 		print_cli_usage_error(&PATH_SPEC, "get")
 		wayu_exit(EXIT_USAGE)
 	}
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -697,6 +688,18 @@ path_list :: proc() {
 		delete(paths)
 	}
 
+	// Match expanded directories against the running shell, while keeping
+	// the stored spelling in output so it can be passed back to path rm.
+	consts := read_env_entries()
+	defer cleanup_entries(&consts)
+
+	expanded := make(map[string]string,context.temp_allocator)
+	for p in paths {
+		dir := doctor_expand_path(p,consts)
+		expanded[p] = strings.clone(dir,context.temp_allocator) if dir!="" else p
+		delete(dir)
+	}
+
 	// Snapshot current PATH for cross-reference
 	path_entries := snapshot_path_entries()
 
@@ -704,11 +707,11 @@ path_list :: proc() {
 	wayu_set := make(map[string]bool)
 	defer delete(wayu_set)
 	for p in paths {
-		wayu_set[p] = true
+		wayu_set[expanded[p]] = true
 	}
 
 	if wayu.json_output {
-		print_paths_json(paths[:], path_entries[:], wayu_set)
+		print_paths_json(paths[:], path_entries[:], wayu_set,expanded)
 		return
 	}
 
@@ -737,7 +740,7 @@ path_list :: proc() {
 	active_count := 0
 	inactive_count := 0
 	for p in paths {
-		if _, found := env_path_set[p]; found {
+		if _, found := env_path_set[expanded[p]]; found {
 			active_count += 1
 		} else {
 			inactive_count += 1
@@ -787,7 +790,7 @@ path_list :: proc() {
 
 	if show_wayu || show_inactive {
 		for p in paths {
-			found := p in env_path_set
+			found := expanded[p] in env_path_set
 			if found && !show_wayu {
 				continue
 			}
@@ -796,7 +799,7 @@ path_list :: proc() {
 			}
 
 			status := " "
-			if !path_exists_expanded(p) {
+			if !path_exists_expanded(expanded[p]) {
 				status = "✗"
 			}
 
@@ -845,7 +848,7 @@ path_list :: proc() {
 	print_list_footer(summary, hint)
 }
 
-print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[string]bool) {
+print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[string]bool,expanded:map[string]string) {
 	fmt.println("{")
 	fmt.println("  \"paths\": [")
 
@@ -862,7 +865,7 @@ print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[
 		for p in paths {
 			found := false
 			for env_path in path_entries {
-				if env_path == p {
+				if env_path == expanded[p] {
 					found = true
 					break
 				}
@@ -875,7 +878,7 @@ print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[
 			}
 
 			source := found ? "wayu" : "wayu (inactive)"
-			exists := path_exists_expanded(p)
+			exists := path_exists_expanded(expanded[p])
 
 			if !first_entry {
 				fmt.println(",")
@@ -1106,7 +1109,9 @@ path_add_result :: proc(
 	}
 
 	append(&store.paths, StorePath{key = new_key, dir = strings.clone(stored_path)}) // the store owns both
-	if !entries_save(&store) {
+	invalid := false
+	if !entries_save(&store,&invalid) {
+		if invalid do return .INVALID
 		return .IO_ERROR
 	}
 	return .OK

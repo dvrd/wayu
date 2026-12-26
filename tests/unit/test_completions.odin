@@ -551,3 +551,65 @@ test_collect_completion_names :: proc(t: ^testing.T) {
 	expect_names(t, .PLUGIN, {})
 	expect_names(t, .NONE, {})
 }
+
+@(test)
+test_completion_name_error :: proc(t: ^testing.T) {
+	for name in ([]string {
+			"jj",
+			"_jj",
+			"git-lfs",
+			"kubectl.fish",
+			"npm.bash-completion",
+			"x.bash",
+			"g++",
+			"python3.12",
+			"my tool",
+			"..x",
+			"x..",
+		}) {
+		testing.expect_value(t, wayu.completion_name_error(name), "")
+	}
+
+	for name in ([]string {
+			"",
+			".",
+			"..",
+			"../x",
+			"../x.fish",
+			"a/b",
+			"/abs",
+			"x/",
+			"_/x",
+			"x\n",
+			"x\ty",
+			"x\x1b[0m",
+			"x\x7f",
+			"\xff",
+		}) {
+		testing.expectf(t, wayu.completion_name_error(name) != "", "accepted %q", name)
+	}
+}
+
+@(test)
+test_fpath_add_dir :: proc(t: ^testing.T) {
+	for c in ([]struct {
+			dir, cwd, want: string,
+		} {
+			{"/abs/comp", "/w", "/abs/comp"},
+			{"~", "/w", "~"},
+			{"~/comp", "/w", "~/comp"},
+			{"comp", "/w", "/w/comp"},
+			{"./comp", "/w", "/w/comp"},
+			{"../x", "/w/sub", "/w/x"},
+			{"..", "/w/sub", "/w"},
+			{"comp", "/w/a:b", ""},
+			{"comp", "/w/a*b", ""},
+			{"x\x1b[0m", "/w", ""},
+			{"/a*b", "/w", ""},
+			{"comp", "", ""},
+		}) {
+		got, reason := wayu.fpath_add_dir(c.dir, c.cwd)
+		testing.expect_value(t, got, c.want)
+		testing.expect_value(t, reason == "", c.want != "")
+	}
+}

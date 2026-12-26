@@ -216,8 +216,7 @@ main :: proc() {
 	if len(os.args) == 2 {
 		a := os.args[1]
 		if a == "--version" || a == "-v" || a == "version" {
-			fmt.printfln("wayu v%s", VERSION)
-			fmt.println("Shell configuration management tool")
+			print_version()
 			return
 		}
 	}
@@ -297,6 +296,10 @@ main :: proc() {
 	if len(shell_args) != len(os.args) - 1 {
 		fmt.eprintln("wayu: expected -c after login flag")
 		wayu_exit(EXIT_USAGE)
+	}
+
+	if wayu.shell == .UNKNOWN {
+		set_active_shell(manager_shell())
 	}
 
 	parsed := parse_args(os.args[1:])
@@ -632,22 +635,9 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	notes := make([dynamic]string, context.temp_allocator)
 	append(&notes, fmt.tprintf("Would regenerate init files in %s", optimize_tilde(wayu.data)))
 
-	rc_file_path := get_rc_file_path(shell)
-	defer delete(rc_file_path)
-
-	if wayu_loading_startup_file(shell) == "" {
-		if data, err := read_entire_file_capped(rc_file_path, context.allocator); err == nil {
-			defer delete(data)
-
-			append(
-				&notes,
-				fmt.tprintf(
-					"Would offer to append '%s' to %s (backup first)",
-					bootstrap_source_line(ext),
-					optimize_tilde(rc_file_path),
-				),
-			)
-		}
+	for path in startup_targets(shell) {
+		if startup_has_loader(path) || (shell!=.BASH && wayu_loading_startup_file(shell)!="") do continue
+		append(&notes,fmt.tprintf("Would offer to append '%s' to %s (backup first)",startup_source_line(path,ext),optimize_tilde(path)))
 	}
 
 	help_notes("Also", notes[:])
@@ -726,21 +716,72 @@ wayu_loading_startup_file :: proc(shell: ShellType) -> string {
 	return ""
 }
 
-update_shell_rc :: proc(shell: ShellType, ext: string) {
-	if loader := wayu_loading_startup_file(shell); loader != "" {
-		print_success("wayu is already loaded by %s", optimize_tilde(loader))
-		return
+// Bash reads only the first applicable login file. A shared .profile
+// must remain usable by other shells. Non-login Bash reads .bashrc alone.
+startup_targets :: proc(shell: ShellType) -> []string {
+	if shell != .BASH {
+		path := get_rc_file_path(shell)
+		defer delete(path)
+
+		out:=make([]string,1,context.temp_allocator)
+		out[0]=strings.clone(path,context.temp_allocator)
+		return out
 	}
 
-	rc_file_path := get_rc_file_path(shell)
-	defer delete(rc_file_path)
+	home:=os.get_env("HOME",context.temp_allocator)
+	out:=make([]string,2,context.temp_allocator)
+	out[0]=fmt.tprintf("%s/.bashrc",home)
+	for name in ([]string{".bash_profile",".bash_login",".profile"}) {
+		path:=fmt.tprintf("%s/%s",home,name)
+		if out[1]=="" do out[1]=path
+		if os.exists(path) {
+			out[1]=path
+			break
+		}
+	}
 
-	source_line := bootstrap_source_line(ext)
+	return out
+}
+
+startup_has_loader :: proc(path:string) -> bool {
+	data,err:=read_entire_file_capped(path,context.temp_allocator)
+	return err==nil && rc_loads_wayu(string(data))
+}
+
+startup_source_line :: proc(path,ext:string) -> string {
+	line := bootstrap_source_line(ext)
+	if ext=="bash" && !strings.has_suffix(path,"/.bashrc") {
+		return strings.concatenate({`[ -n "${BASH_VERSION-}" ] && [ -z "${_WAYU_BASH_LOADED-}" ] && `,line},context.temp_allocator)
+	}
+
+	return line
+}
+
+update_shell_rc :: proc(shell: ShellType, ext: string) {
+	if shell!=.BASH {
+		if loader := wayu_loading_startup_file(shell); loader != "" {
+			print_success("wayu is already loaded by %s", optimize_tilde(loader))
+			return
+		}
+	}
+
+	for path in startup_targets(shell) {
+		if startup_has_loader(path) {
+			print_success("wayu is already loaded by %s",optimize_tilde(path))
+			continue
+		}
+
+		update_startup_file(path, startup_source_line(path,ext),shell==.BASH)
+	}
+}
+
+update_startup_file :: proc(rc_file_path, source_line:string, offer_create:bool) {
 	rc_shown := optimize_tilde(rc_file_path)
 	manual := fmt.tprintf("To initialize wayu manually, add this line to your %s:", rc_shown)
 
 	// Check if RC file exists
-	if !os.exists(rc_file_path) {
+	missing := !os.exists(rc_file_path)
+	if missing && (!offer_create || !os.is_tty(os.stdin)) {
 		print_init_next_step(
 			fmt.tprintf("No %s found. Create one and add the following line:", rc_shown),
 			source_line,
@@ -750,7 +791,7 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	// Read RC file
 	data, read_err := read_entire_file_capped(rc_file_path, context.allocator)
-	if read_err != nil {
+	if read_err != nil && !missing {
 		print_error_simple("Failed to read %s", rc_file_path)
 		wayu_exit(EXIT_NOINPUT)
 	}
@@ -783,6 +824,22 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 		new_content := fmt.aprintf("%s\n# Wayu shell configuration\n%s\n", content, source_line)
 		defer delete(new_content)
 
+		if missing {
+			if create_file_exclusive(rc_file_path,new_content,0o600)!=.NONE {
+				print_error_simple("Failed to create %s",rc_file_path)
+				wayu_exit(EXIT_IOERR)
+			}
+
+			print_success("Added wayu to %s",rc_file_path)
+			return
+		}
+
+		current,read_error:=read_entire_file_capped(rc_file_path,context.temp_allocator)
+		if read_error!=nil || string(current)!=content {
+			print_error_simple("%s changed while waiting. Run wayu init again.",rc_file_path)
+			wayu_exit(EXIT_IOERR)
+		}
+
 		// The RC file is the user's, not ours: never modify it without a
 		// restorable copy.
 		if !create_backup_cli(rc_file_path) {
@@ -809,7 +866,6 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 print_version :: proc() {
 	fmt.printfln("wayu v%s", VERSION)
-	fmt.printfln("Shell configuration management tool")
 }
 
 print_init_help :: proc() {
@@ -1016,6 +1072,11 @@ handle_build_command :: proc(action: Action) {
 	turbo_mode := action == .TURBO
 	profile_mode := action == .CHECK
 
+	if wayu.dry_run && !turbo_mode {
+		print_dry_run_lines("Would run the requested build action")
+		return
+	}
+
 	if profile_mode {
 		profile_startup_performance()
 		return
@@ -1070,9 +1131,7 @@ handle_build_command :: proc(action: Action) {
 	if os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1" {
 		scripts_build_stale_in_background()
 	} else {
-		config_lock_acquire_or_exit()
 		_, failed := scripts_build_stale(quiet = true)
-		config_lock_release()
 		if failed > 0 {
 			print_warning("%d script(s) failed to build (run: wayu script build)", failed)
 		}

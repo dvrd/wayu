@@ -142,3 +142,24 @@ test_table_cells_term_safe :: proc(t: ^testing.T) {
 	testing.expect(t, !strings.contains(out, "pwned\x07"), "raw BEL in table output")
 	testing.expect(t, strings.contains(out, "\\x1B]0;pwned"), "escaped value missing")
 }
+
+@(test)
+test_table_rows_keep_the_frame_aligned :: proc(t:^testing.T) {
+	table:=wayu.new_table({"Alias","Command"})
+	defer wayu.table_destroy(&table)
+
+	wayu.table_add_row(&table,{"wide","echo 日本語日本語日本語日本語日本語日本語日本語日本語"})
+	wayu.table_add_row(&table,{"plain","echo abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"})
+	for w in 30..=50 {
+		rendered:=wayu.table_render(table,w)
+		defer delete(rendered)
+
+		width:=-1
+		lines:=rendered
+		for line in strings.split_lines_iterator(&lines) {
+			if len(line)==0 do continue
+			if width<0 do width=wayu.visual_width(line)
+			testing.expect_value(t,wayu.visual_width(line),width)
+		}
+	}
+}

@@ -19,6 +19,12 @@ import "core:strings"
 import "core:time"
 
 handle_config_extra_command :: proc(action: Action, args: []string) {
+	if wayu.dry_run && (action==.ADD || action==.UPDATE) {
+		target := fmt.tprintf("extra.%s",wayu.shell_ext) if action==.ADD else "wayu.toml"
+		print_dry_run_lines(fmt.tprintf("Would edit %s/%s",wayu.config,target))
+		return
+	}
+
 	#partial switch action {
 	case .ADD:
 		// extend (extra.zsh)
@@ -29,7 +35,24 @@ handle_config_extra_command :: proc(action: Action, args: []string) {
 		// edit (wayu.toml)
 		toml_file := fmt.aprintf("%s/wayu.toml", wayu.config)
 		defer delete(toml_file)
-		edit_toml_config(toml_file)
+		if !edit_toml_config(toml_file) do return
+		config_lock_acquire_or_exit()
+		defer config_lock_release()
+
+		data,err:=read_entire_file_capped(toml_file,context.temp_allocator)
+		if err!=nil {
+			print_error_simple("Cannot read %s after editing",toml_file)
+			wayu_exit(EXIT_NOINPUT)
+		}
+
+		if valid,problem:=toml_check(string(data)); !valid {
+			print_error_simple("%s:%d: %s",toml_file,problem.line,term_safe(problem.msg))
+			delete(problem.msg)
+			wayu_exit(EXIT_DATAERR)
+		}
+
+		if !validate_tools_args() do wayu_exit(EXIT_CONFIG)
+
 		// Apply the edit: regenerate init files for every initialized shell
 		// (open shells pick up PATH changes at their next prompt via path_sync).
 		if !regenerate_init_core_silently() {
@@ -78,41 +101,42 @@ extract_scan_flags :: proc(args: []string) -> (bool, bool, bool) {
 
 edit_extra_config :: proc(extra_file: string) {
 	// Create file if doesn't exist
-	if !os.exists(extra_file) {
+	existing := os.exists(extra_file)
+	if !existing {
 		content := "# Extra configuration - runs at end of shell initialization\n# Add custom scripts, conda initialization, etc. here\n"
 		// 0600 like the extra.<ext> `wayu init` creates: it may hold secrets.
-		if write_ok := os.write_entire_file_from_string(extra_file, content, SECRET_FILE_PERMS);
-		   write_ok != nil {
+		if write_ok := create_file_exclusive(extra_file,content,0o600);write_ok != .NONE {
 			print_error_simple("Failed to create extra config: %s", extra_file)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 		print_success("Created extra config: %s", extra_file)
 	}
 
-	if !launch_editor(extra_file) {
+	_,ok := editor_maybe_open(extra_file,backup=existing)
+	if !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
 }
 
-edit_toml_config :: proc(toml_file: string) {
+edit_toml_config :: proc(toml_file: string) -> bool {
 	// Create file with default content if doesn't exist
-	if !os.exists(toml_file) {
+	existing := os.exists(toml_file)
+	if !existing {
 		default_content := wayu_toml_scaffold(wayu.shell)
 		defer delete(default_content)
-		if write_ok := os.write_entire_file_from_string(
-			toml_file,
-			default_content,
-			SECRET_FILE_PERMS,
-		); write_ok != nil {
+		if create_file_exclusive(toml_file,default_content,0o600)!=.NONE {
 			print_error_simple("Failed to create wayu.toml: %s", toml_file)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 		print_success("Created wayu.toml: %s", toml_file)
 	}
 
-	if !launch_editor(toml_file) {
+	opened,ok := editor_maybe_open(toml_file,backup=existing)
+	if !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
+
+	return opened || !existing
 }
 
 // Patterns used by both scan procs. Lines that contain any of these substrings

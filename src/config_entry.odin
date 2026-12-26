@@ -70,9 +70,8 @@ ConfigEntrySpec :: struct {
 // all four `toml_*` fields set; falls back to `handle_config_command` for
 // actions outside ADD/REMOVE/LIST/GET (e.g. HELP, UNKNOWN).
 handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) {
-	if !ensure_wayu_toml_exists() {
-		print_error_simple("Failed to create wayu.toml")
-		wayu_exit(EXIT_IOERR)
+	if action == .REMOVE && len(args)>0 && !check_entries_initialized() {
+		wayu_exit(EXIT_CONFIG)
 	}
 
 	if spec.toml_add != nil {
@@ -122,7 +121,7 @@ handle_toml_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: 
 			return
 		case .LIST:
 			spec.toml_list()
-			if spec.list_epilogue != nil do spec.list_epilogue()
+			if !wayu.json_output && spec.list_epilogue != nil do spec.list_epilogue()
 			return
 		case .GET:
 			if len(args) == 0 {

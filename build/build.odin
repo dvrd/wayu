@@ -463,7 +463,7 @@ test_time_limit :: proc(default_limit: time.Duration) -> time.Duration {
 	}
 
 	seconds, ok := strconv.parse_int(value, 10)
-	if !ok || seconds <= 0 {
+	if !ok || seconds <= 0 || seconds > int(max(time.Duration) / time.Second) {
 		bld.log_error("WAYU_TEST_TIME_LIMIT must be a whole number of seconds above zero")
 		os.exit(1)
 	}

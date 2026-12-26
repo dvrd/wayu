@@ -12,7 +12,7 @@ startup_median :: proc(t: ^testing.T, env: []string, command: []string) -> f64 {
 	samples: [9]f64
 	for i in 0 ..< len(samples) + 2 {
 		start := time.tick_now()
-		state, _, stderr, err := os.process_exec(
+		state, _, stderr, err := capture_command(
 			{command = command, env = env},
 			context.temp_allocator,
 		)

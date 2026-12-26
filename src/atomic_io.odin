@@ -272,7 +272,89 @@ _config_lock: struct {
 	depth: int,
 }
 
-// Block until this process holds the config lock. Returns false (after
+// Notify a user when a second writer is taking longer than usual.
+CONFIG_LOCK_NOTICE_MS :: 1000
+// Bound an unattended writer's wait by default.
+CONFIG_LOCK_WAIT_SECONDS :: 60
+// Limit explicit waits to a day (zero requests an unlimited wait).
+CONFIG_LOCK_WAIT_MAX_SECONDS :: 86400
+
+config_lock_wait_limit :: proc(value: string) -> (seconds: int, ok: bool) {
+	if value == "" do return CONFIG_LOCK_WAIT_SECONDS, true
+	for c in value {
+		if c < '0' || c > '9' do return CONFIG_LOCK_WAIT_SECONDS, false
+		seconds = seconds * 10 + int(c - '0')
+		if seconds > CONFIG_LOCK_WAIT_MAX_SECONDS do return CONFIG_LOCK_WAIT_SECONDS, false
+	}
+
+	return seconds, true
+}
+
+@(private = "file")
+config_lock_holder :: proc(fd: posix.FD) -> int {
+	lock := posix.flock {
+		l_type = .WRLCK,
+	}
+	if posix.fcntl(fd, .GETLK, &lock) == -1 || lock.l_type == .UNLCK do return 0
+	return int(lock.l_pid)
+}
+
+wayu_lock_wait :: proc(fd: posix.FD, path: string) -> bool {
+	start := time.tick_now()
+	limit := -1
+	notified := false
+	for {
+		if posix.lockf(fd, .TLOCK, 0) == .OK do return true
+		err := posix.errno()
+		if err == .EINTR do continue
+		if err != .EACCES && err != .EAGAIN {
+			print_error("Cannot lock %s: %s", path, posix.strerror(err))
+			return false
+		}
+
+		if limit < 0 {
+			raw, _ := os.lookup_env("WAYU_LOCK_WAIT", context.temp_allocator)
+			seconds, ok := config_lock_wait_limit(raw)
+			if !ok {
+				print_warning(
+					"WAYU_LOCK_WAIT must be a whole number of seconds from 0 to %d (got %q); using %d",
+					CONFIG_LOCK_WAIT_MAX_SECONDS,
+					raw,
+					seconds,
+				)
+			}
+
+			limit = seconds
+		}
+
+		elapsed := time.tick_since(start)
+		if !notified && elapsed >= CONFIG_LOCK_NOTICE_MS * time.Millisecond {
+			pid := config_lock_holder(fd)
+			holder :=
+				fmt.tprintf("pid %d holds %s", pid, path) if \
+					pid > 0 else \
+					fmt.tprintf("%s is locked", path)
+			print_warning("Waiting for another wayu command to finish (%s)", holder)
+			notified = true
+		}
+
+		if limit > 0 && elapsed >= time.Duration(limit) * time.Second {
+			pid := config_lock_holder(fd)
+			who := fmt.tprintf(" (pid %d)", pid) if pid > 0 else ""
+			print_error(
+				"Another wayu command%s still holds %s after %d s; giving up",
+				who,
+				path,
+				limit,
+			)
+			return false
+		}
+
+		time.sleep(20 * time.Millisecond)
+	}
+}
+
+// Wait up to WAYU_LOCK_WAIT for the config lock. Returns false (after
 // printing why) when the lock file cannot be opened or locked. Under
 // --dry-run nothing is written, so no lock is taken. Pair every successful
 // call with config_lock_release.
@@ -301,15 +383,7 @@ config_lock_acquire :: proc() -> bool {
 		return false
 	}
 
-	fd := posix.FD(os.fd(f))
-	for {
-		if posix.lockf(fd, .LOCK, 0) == .OK {
-			break
-		}
-		if posix.errno() == .EINTR {
-			continue
-		}
-		print_error("Cannot lock %s: %s", lock_path, posix.strerror(posix.errno()))
+	if !wayu_lock_wait(posix.FD(os.fd(f)), lock_path) {
 		os.close(f)
 		return false
 	}

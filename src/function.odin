@@ -83,6 +83,7 @@ add_function :: proc(name: string) {
 	func_file := function_file_path(name)
 	defer delete(func_file)
 
+	existing := os.exists(func_file)
 	// Seed a skeleton if nothing is there yet (lstat: a dangling symlink
 	// counts, and is never written through).
 	if _, lerr := os.lstat(func_file, context.temp_allocator); lerr == nil {
@@ -111,7 +112,7 @@ add_function :: proc(name: string) {
 
 	// No $EDITOR/$VISUAL and no terminal: print the file instead of running
 	// vi (like `script new`).
-	opened, edit_ok := editor_maybe_open(func_file)
+	opened, edit_ok := editor_maybe_open(func_file,backup=existing)
 	if !edit_ok {
 		wayu_exit(EXIT_FAILURE)
 	}
@@ -170,7 +171,7 @@ create_file_error_text :: proc(errno: posix.Errno) -> string {
 // Open the editor unless there is none to open: no $EDITOR/$VISUAL and no
 // terminal (scripts, CI), where the file's path is printed instead.
 // ok=false when the editor failed.
-editor_maybe_open :: proc(file: string) -> (opened: bool, ok: bool) {
+editor_maybe_open :: proc(file: string,backup:=false) -> (opened: bool, ok: bool) {
 	has_editor :=
 		len(strings.trim_space(os.get_env("EDITOR", context.temp_allocator))) > 0 ||
 		len(strings.trim_space(os.get_env("VISUAL", context.temp_allocator))) > 0
@@ -178,6 +179,14 @@ editor_maybe_open :: proc(file: string) -> (opened: bool, ok: bool) {
 		fmt.println(file)
 		return false, true
 	}
+
+	if backup {
+		config_lock_acquire_or_exit()
+		ok = create_backup_cli(file)
+		config_lock_release()
+		if !ok do wayu_exit(EXIT_IOERR)
+	}
+
 	return true, launch_editor(file)
 }
 
@@ -241,6 +250,9 @@ remove_function :: proc(name: string) {
 		fmt.printfln(" This will delete %s. Pass --yes to confirm.", func_file)
 		wayu_exit(EXIT_USAGE)
 	}
+
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
 
 	// Backup before deleting so the user can recover the function body.
 	// No backup → no delete (the file is the only copy of the user's code).

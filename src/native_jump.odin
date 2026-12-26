@@ -265,7 +265,7 @@ native_jump :: proc(s: ^Native_Session, args: []string) -> int {
 	} else if len(args) > 1 {
 		cwd, err := os.get_working_directory(context.temp_allocator)
 		if err != nil {
-			return 1
+			cwd = ""
 		}
 		dest = native_jump_match(cwd, args[1:])
 		if dest == "" {

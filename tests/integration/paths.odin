@@ -80,7 +80,7 @@ path_add_refuses_a_directory_the_store_cannot_hold :: proc(t: ^testing.T) {
 	parent := fmt.tprintf("%s/we:ird", cli.home)
 	testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/bin", parent)), nil)
 
-	state, stdout, stderr, err := os.process_exec(
+	state, stdout, stderr, err := capture_command(
 		{command = {cli.binary, "path", "add", "bin"}, env = cli.env, working_dir = parent},
 		context.temp_allocator,
 	)

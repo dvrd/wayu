@@ -45,6 +45,7 @@ package wayu
 import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
+import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -2561,6 +2562,22 @@ emit_rc_watch :: proc(b: ^strings.Builder, shell: ShellType) {
 // `wayu completions fpath [list|add DIR|rm DIR]`
 // ============================================================================
 
+// Resolve a relative completion directory at add time, never at shell startup.
+fpath_add_dir :: proc(dir, cwd: string) -> (stored, reason: string) {
+	if completion_has_control(dir) do return "", "contains a control character"
+	candidate := dir
+	if dir != "~" && !strings.has_prefix(dir, "~/") && !strings.has_prefix(dir, "/") {
+		if cwd == "" do return "", "the current directory is unknown"
+		joined, err := filepath.join({cwd, dir}, context.temp_allocator)
+		if err != nil do return "", "could not resolve the directory"
+		candidate = joined
+	}
+
+	if completion_has_control(candidate) do return "", "contains a control character"
+	if problem := fpath_entry_error(candidate); problem != "" do return "", problem
+	return candidate, ""
+}
+
 handle_completions_fpath :: proc(args: []string) {
 	sub := args[0] if len(args) > 0 else "list"
 	rest := args[1:] if len(args) > 0 else nil
@@ -2583,17 +2600,29 @@ handle_completions_fpath :: proc(args: []string) {
 			print_error_simple("Invalid directory: %q (empty)", dir)
 			wayu_exit(EXIT_DATAERR)
 		}
+
+		cwd, _ := os.getwd(context.temp_allocator)
+		resolved, problem := fpath_add_dir(dir, cwd)
 		if sub == "add" {
-			if reason := fpath_entry_error(dir); len(reason) > 0 {
-				print_error_simple("Invalid directory: %q (%s)", dir, reason)
+			if problem != "" {
+				print_error_simple("Invalid directory: %q (%s)", dir, problem)
 				wayu_exit(EXIT_DATAERR)
 			}
+
+			dir = resolved
 		}
+
 		config_lock_acquire_or_exit()
 		defer config_lock_release()
 		store := entries_load()
 		defer entries_store_destroy(&store)
 		idx := optimize_index(store.fpath[:], dir)
+		// Prefer removing a legacy relative entry exactly as listed.
+		if sub != "add" && idx < 0 && problem == "" && resolved != dir {
+			dir = resolved
+			idx = optimize_index(store.fpath[:], dir)
+		}
+
 		if sub == "add" {
 			if idx >= 0 {
 				print_info("Already on the managed fpath: %s", dir)

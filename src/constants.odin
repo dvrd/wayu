@@ -15,10 +15,6 @@ import "core:strings"
 // in config_specs.odin).
 handle_constants_command :: proc(action: Action, args: []string) {
 	if action == .ADD && wayu.secret_flag {
-		if !ensure_wayu_toml_exists() {
-			print_error_simple("Failed to create wayu.toml")
-			wayu_exit(EXIT_IOERR)
-		}
 		const_add_secret(args) // secrets_store.odin
 		return
 	}
@@ -174,7 +170,7 @@ toml_constant_remove :: proc(name: string) -> (bool, string) {
 }
 
 list_toml_constants :: proc() {
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -532,7 +528,7 @@ get_toml_constant_value :: proc(name: string) {
 		print_cli_usage_error(&CONSTANTS_SPEC, "get")
 		wayu_exit(EXIT_USAGE)
 	}
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 

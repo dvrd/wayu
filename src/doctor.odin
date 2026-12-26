@@ -1004,6 +1004,28 @@ check_shell_config :: proc(results: ^[dynamic]CheckResult) {
 	}
 
 	found_in, existing := doctor_find_wayu_source()
+	if wayu.shell == .BASH && found_in!="" {
+		targets:=startup_targets(.BASH)
+		rc,login:=targets[0],targets[1]
+		rc_ok,login_ok:=startup_has_loader(rc),startup_has_loader(login)
+		if rc_ok && !login_ok {
+			// A common login file delegates to the interactive one.
+			data,_:=read_entire_file_capped(login,context.temp_allocator)
+			it:=make_line_iter(string(data))
+			for line in line_iter_next(&it) {
+				code:=rc_active_code(line)
+				if rc_runs_loader(code) && strings.contains(code,".bashrc") do login_ok=true
+			}
+		}
+
+		if !rc_ok || !login_ok {
+			missing:=rc if !rc_ok else login
+			msg:=fmt.tprintf("wayu sourced in %s. Check %s for %s shells or run wayu init --shell bash",doctor_tilde(found_in),doctor_tilde(missing),"non-login" if !rc_ok else "login")
+			append(results,CheckResult{name=clone_arena("shell configuration"),status=.WARNING,message=clone_arena(msg)})
+			return
+		}
+	}
+
 	if len(found_in) > 0 {
 		append(
 			results,
@@ -1730,6 +1752,12 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 	// Same parser as `wayu toml validate` and every reader; name the line.
 	if valid, perr := toml_check(string(content)); !valid {
 		defer delete(perr.msg)
+
+		restore := ""
+		if has_restore_point(toml_path) {
+			restore = " or restore with `wayu backup restore toml --yes`"
+		}
+
 		append(
 			results,
 			CheckResult {
@@ -1737,9 +1765,10 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 				status = .ERROR,
 				message = clone_arena(
 					fmt.tprintf(
-						"wayu.toml is malformed (line %d: %s) — run `wayu toml validate` or restore with `wayu backup restore toml --yes`",
+						"wayu.toml is malformed (line %d: %s) — run `wayu toml validate`%s",
 						perr.line,
 						term_safe(perr.msg),
+						restore,
 					),
 				),
 				fixable = false,
@@ -1799,20 +1828,25 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 }
 
 // Check: the entry store (<data>/entries.json) parses and is private.
+has_restore_point :: proc(path: string) -> bool {
+	backups := list_backups_for_file(path)
+	defer free_backup_infos(backups)
+
+	return select_backup(backups, "") >= 0
+}
+
 check_entries_store :: proc(results: ^[dynamic]CheckResult) {
 	ensure_arena_initialized()
 	name :: "entries"
 	file := entries_file_path()
-	store, err, ok := entries_read()
+	store, err, ok := entries_read(doctor=true)
 	if !ok {
 		append(
 			results,
 			CheckResult {
 				name = clone_arena(name),
 				status = .ERROR,
-				message = clone_arena(
-					fmt.tprintf("%s — restore it with `wayu backup restore entries --yes`", err),
-				),
+				message = clone_arena(err),
 				fixable = false,
 			},
 		)

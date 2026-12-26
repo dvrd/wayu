@@ -321,6 +321,9 @@ generate_runtime_files_for_active_shell :: proc(plugins := false) -> (files: She
 //
 regenerate_init_core_silently :: proc() -> bool {
 	if wayu.dry_run do return true
+	if !config_lock_acquire() do return false
+	defer config_lock_release()
+
 
 	// Only makes sense when there's a wayu.toml to read from - without it
 	// the generators would just write empty files.

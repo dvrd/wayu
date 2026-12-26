@@ -860,3 +860,23 @@ native_alias_runs_wayu_alias :: proc(t: ^testing.T) {
 	)
 	testing.expect_value(t, err, "")
 }
+
+@(test)
+warp_from_a_removed_directory :: proc(t:^testing.T) {
+	cli:=new_cli(t)
+	defer os.remove_all(cli.home)
+
+	set_cli_env(&cli,"PATH","/usr/bin:/bin")
+	set_cli_env(&cli,"W",cli.binary)
+	dir:=fmt.tprintf("%s/alpha/project",cli.home)
+	testing.expect_value(t,os.make_directory_all(dir),nil)
+	expect_exit(t,cli,0,"__warp_visit",dir)
+	for cmd,i in ([]string{`"$W" warp project`,"wayu warp project && pwd","z project && pwd",`"$W" warp absent-directory`}) {
+		out,status:=run_cli(t,cli,"-c",fmt.tprintf(`mkdir "$HOME/gone"; cd "$HOME/gone"; rmdir "$HOME/gone"; %s`,cmd))
+		if i<3 {
+			testing.expectf(t,status==0 && strings.has_suffix(strings.trim_space(out),"/alpha/project"),"%s: %d %s",cmd,status,out)
+		} else {
+			testing.expectf(t,status==1 && strings.contains(out,"no matching directory"),"%s: %d %s",cmd,status,out)
+		}
+	}
+}

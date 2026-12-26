@@ -44,7 +44,7 @@ build_lock :: proc(t: ^testing.T) {
 	if posix.lockf(fd, .ULOCK, 0) != .OK {
 		testing.fail_now(t, "cannot release config lock")
 	}
-	state, wait_err := os.process_wait(child)
+	state, wait_err := wait_command(child)
 	testing.expectf(
 		t,
 		wait_err == nil && state.exit_code == 0,

@@ -123,6 +123,9 @@ TEMPLATE_TABLE_HEADERS := [?]string{"🧩 Entry", "Kind", "Value", "Status"}
 // has, or a constant already set in the environment wayu runs in.
 // --dry-run prints what would be added/skipped and writes nothing.
 apply_template :: proc(name: string) {
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
+
 	template_added, template_skipped = 0, 0
 	template_table = new_table(TEMPLATE_TABLE_HEADERS[:])
 	defer table_destroy(&template_table)
@@ -194,8 +197,9 @@ template_add_paths :: proc(paths: []string) {
 		expanded, check_err, code := path_add_check(p)
 		delete(expanded)
 		if code != EXIT_SUCCESS {
-			delete(check_err)
-			why := "not on this machine" if code == EXIT_NOINPUT else "not a directory"
+			defer delete(check_err)
+
+			why := "not on this machine" if code == EXIT_NOINPUT else check_err
 			template_report("path", p, skipped_why = why)
 			continue
 		}
@@ -216,7 +220,7 @@ template_add_paths :: proc(paths: []string) {
 		case .NOOP:
 			template_report("path", p, skipped_why = "already added")
 		case .INVALID, .NOT_FOUND, .IO_ERROR, .BAD_STORE:
-			print_warning("skipped (could not write): %s", p)
+			wayu_exit(EXIT_IOERR)
 		}
 	}
 }
@@ -231,8 +235,8 @@ template_add_aliases :: proc(aliases: []struct {
 			continue
 		}
 
-		template_report("alias", a.name, a.command)
 		if wayu.dry_run {
+			template_report("alias", a.name, a.command)
 			continue
 		}
 
@@ -243,9 +247,10 @@ template_add_aliases :: proc(aliases: []struct {
 		}
 		// Saved here, published once by template_finish.
 		if ok, err := alias_add(entry, publish = false); !ok {
-			print_warning("skipped %s: %s", a.name, err)
-			delete(err)
+			exit_with_entry_error(err)
 		}
+
+		template_report("alias", a.name, a.command)
 	}
 }
 
@@ -269,8 +274,8 @@ template_add_constants :: proc(consts: []struct {
 			continue
 		}
 
-		template_report("constant", c.name, c.value)
 		if wayu.dry_run {
+			template_report("constant", c.name, c.value)
 			continue
 		}
 
@@ -280,9 +285,10 @@ template_add_constants :: proc(consts: []struct {
 			value = c.value,
 		}
 		if ok, err := constant_add(entry, publish = false); !ok {
-			print_warning("skipped %s: %s", c.name, err)
-			delete(err)
+			exit_with_entry_error(err)
 		}
+
+		template_report("constant", c.name, c.value)
 	}
 }
 

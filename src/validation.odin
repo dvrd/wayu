@@ -546,8 +546,8 @@ print_error_with_context :: proc(
 
 // Safe file read with detailed error reporting. One open, through the capped
 // reader: a FIFO is refused instead of waited for.
-safe_read_file :: proc(file_path: string) -> (content: []byte, ok: bool) {
-	data, read_err := read_entire_file_capped(file_path, context.allocator)
+safe_read_file :: proc(file_path: string,max_bytes:=CONFIG_FILE_BYTES_MAX) -> (content: []byte, ok: bool) {
+	data, read_err := read_entire_file_capped(file_path, context.allocator,max_bytes)
 	if read_err == nil {
 		return data, true
 	}

@@ -25,9 +25,7 @@ plugin_restore :: proc() -> (int, string) {
 	config, ok := read_plugin_config_json(relocate = true)
 	defer cleanup_plugin_config_json(&config)
 	if !ok do return EXIT_CONFIG, "Cannot restore invalid plugins.json"
-	if config.version != "1.0" {
-		return EXIT_CONFIG, "Unsupported plugins.json version; upgrade wayu before restoring"
-	}
+
 	if len(config.plugins) == 0 {
 		print_info("No plugins to restore")
 		return EXIT_SUCCESS, ""

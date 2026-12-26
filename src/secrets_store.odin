@@ -249,10 +249,9 @@ secrets_store_parse :: proc(text: string) -> (store: Secrets_Store, err: string)
 	if v_ok && version > SECRETS_VERSION_MAX {
 		// A newer format (e.g. a store another machine upgraded): name the
 		// fix instead of calling the file malformed.
-		return {}, fmt.tprintf(
-			"version %d was written by a newer wayu (this one reads up to version %d): upgrade wayu on this machine (brew upgrade wayu, or see the README's Upgrade section)",
-			version,
-			SECRETS_VERSION_MAX,
+		return {}, newer_data_version(
+			fmt.tprintf("%d", version),
+			fmt.tprintf("%d", SECRETS_VERSION_MAX),
 		)
 	}
 	if !v_ok {

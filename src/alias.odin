@@ -45,7 +45,7 @@ toml_alias_remove :: proc(name: string) -> (bool, string) {
 }
 
 list_toml_aliases :: proc() {
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -312,7 +312,7 @@ get_toml_alias_value :: proc(name: string) {
 		print_cli_usage_error(&ALIAS_SPEC, "get")
 		wayu_exit(EXIT_USAGE)
 	}
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
