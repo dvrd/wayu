@@ -670,7 +670,15 @@ jsc_number :: proc(p: ^Json_Strict) -> bool {
 // Read entries.json without exiting or printing. Missing file = empty store
 // (ok). Unreadable or malformed: ok=false and `err` (temp allocator) is the
 // full message, naming the file.
-entries_read :: proc(doctor := false) -> (store: EntryStore, err: string, ok: bool) {
+entries_read :: proc(
+	doctor := false,
+	newer_out: ^bool = nil,
+) -> (
+	store: EntryStore,
+	err: string,
+	ok: bool,
+) {
+	if newer_out != nil do newer_out^ = false
 	file := entries_file_path()
 	data, rerr := read_entire_file_capped(file, context.allocator)
 	if rerr != nil {
@@ -682,6 +690,7 @@ entries_read :: proc(doctor := false) -> (store: EntryStore, err: string, ok: bo
 	defer delete(data)
 	newer := false
 	s, perr, pok := entries_parse_versioned(string(data), &newer)
+	if newer_out != nil do newer_out^ = newer
 	if !pok && (newer || (doctor && !has_restore_point(file))) {
 		return {}, fmt.tprintf("%s: %s", file, perr), false
 	}
@@ -875,6 +884,11 @@ entries_save :: proc(s: ^EntryStore, invalid: ^bool = nil) -> bool {
 	content := entries_serialize(s)
 	defer delete(content)
 
+	if len(content) > CONFIG_FILE_BYTES_MAX {
+		print_error("%s would exceed the 16 MiB read limit. Nothing was written.", ENTRIES_FILE)
+		return false
+	}
+
 	parsed, reason, valid := entries_parse(content)
 	if !valid {
 		print_error("%s was not saved: %s; nothing was written", ENTRIES_FILE, reason)
@@ -957,6 +971,7 @@ entries_as_config_entries :: proc(s: ^EntryStore, kind: EntryKind) -> []ConfigEn
 
 StoreEditResult :: enum {
 	OK,
+	INVALID, // the serialized result would be unreadable
 	NOT_FOUND, // delete: no such name
 	BAD_STORE, // entries.json unreadable / malformed; reason printed, nothing written
 	IO_ERROR,
@@ -1047,8 +1062,9 @@ entries_kv_upsert :: proc(
 			append(&store.env, StoreEnv{name = strings.clone(name), value = strings.clone(value)})
 		}
 	}
-	if !entries_save(&store) {
-		return .IO_ERROR, existed
+	invalid := false
+	if !entries_save(&store, &invalid) {
+		return .INVALID if invalid else .IO_ERROR, existed
 	}
 	return .OK, existed
 }
@@ -1117,6 +1133,8 @@ entries_entry_upsert :: proc(
 	switch res {
 	case .BAD_STORE:
 		return false, strings.clone(ENTRY_ERROR_CONFIG_PREFIX + "nothing was written")
+	case .INVALID:
+		return false, strings.clone("Refusing to save an invalid entry store")
 	case .IO_ERROR, .NOT_FOUND:
 		return false, fmt.aprintf("I/O error: could not update %s", ENTRIES_FILE)
 	case .OK:
@@ -1151,7 +1169,7 @@ entries_entry_remove :: proc(kind: EntryKind, name, noun: string) -> (bool, stri
 		return false, fmt.aprintf("%s not found: %s", noun, name)
 	case .BAD_STORE:
 		return false, strings.clone(ENTRY_ERROR_CONFIG_PREFIX + "nothing was written")
-	case .IO_ERROR:
+	case .IO_ERROR, .INVALID:
 		return false, fmt.aprintf("I/O error: could not update %s", ENTRIES_FILE)
 	case .OK:
 	}

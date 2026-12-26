@@ -1465,13 +1465,7 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 		}
 	}
 
-	if wayu.dry_run {
-		print_backup_note(shared_note)
-		restore_from_backup(config_file, selector)
-		return
-	}
-
-	if !wayu.yes_flag {
+	if !wayu.dry_run && !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
 		name := get_base_name(config_file)
@@ -1499,15 +1493,31 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 		wayu_exit(EXIT_USAGE)
 	}
 
-	// Serialize with every other writer: without the lock a
-	// concurrent `wayu const add` that read the file before the restore
-	// overwrites it afterwards and the restore is silently lost. The backup
-	// is re-selected under the lock (restore_from_backup).
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	// Select the backup again under the lock, as with every other writer.
+	// Preview must not create a lock file.
+	if !wayu.dry_run {
+		config_lock_acquire_or_exit()
+	}
+
+	defer if !wayu.dry_run do config_lock_release()
+
+	// Malformed stores can be repaired by restoring a backup. An intact
+	// newer format must instead be opened by a newer wayu.
+	if is_entries {
+		newer := false
+		store, err, ok := entries_read(newer_out = &newer)
+		if ok {
+			entries_store_destroy(&store)
+		}
+
+		if newer {
+			print_error_simple("%s", err)
+			wayu_exit(EXIT_CONFIG)
+		}
+	}
 
 	print_backup_note(shared_note)
-	if !restore_from_backup(config_file, selector) {
+	if !restore_from_backup(config_file, selector) && !wayu.dry_run {
 		wayu_exit(EXIT_IOERR)
 	}
 }
