@@ -411,6 +411,10 @@ run: doctor does not execute rc file content), directory permissions (a config/d
 dir, or a subdir of them two levels deep, symlinks not followed, that is
 group- or other-writable is an error: another user could change startup code
 or put commands in `bin/`; wayu creates its dirs `0700` whatever the umask).
+Doctor asks the selected shell to parse `init`, `core`, `path_sync`,
+`plugins`, `turbo`, `tools` and `extra` startup files with `-n`, without
+sourcing them. Syntax errors and missing `core` or `path_sync` files for
+an initialized shell are errors. A missing interpreter is a warning.
 Exits `78` when any
 check reports an error (warnings don't), so it can gate CI. Supports `--json`.
 

@@ -47,6 +47,7 @@ class GeneratedShellTest
       test_alias_starting_with_plus
       test_export_eval_skips_without_commenting
       test_fresh_init_has_no_error_output
+      test_doctor_startup_syntax
       test_script_path_sync_after_path_add
       test_path_sync_retries_after_bad_save
       test_path_sync_ignores_aliases
@@ -372,6 +373,33 @@ class GeneratedShellTest
       ok = syntax.empty? && st.success? && err.strip.empty? &&
            lines == [want_env, "fn-#{sh}", 'path-ok']
       check("env #{sh}", ok, "syntax=#{syntax.map { |f| File.basename(f) }} out=#{out.inspect} err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_doctor_startup_syntax
+    (%w[zsh bash] + (FISH_BIN ? ['fish'] : [])).each do |sh|
+      print "Test: doctor parses #{sh} startup files without executing or printing them... "
+      home = "#{@tmp_home}/syntax_#{sh}"
+      FileUtils.mkdir_p(home)
+      data = "#{home}/.local/share/wayu"
+      env = clean_env(home, 'SHELL' => "/bin/#{sh}")
+      env['PATH'] = "#{File.dirname(FISH_BIN)}:#{env['PATH']}" if sh == 'fish'
+      Open3.capture3(env, @wayu_bin, 'init', '--shell', sh)
+      doctor = lambda do
+        out, err, st = Open3.capture3(env, @wayu_bin, 'doctor', '--shell', sh, '--json')
+        row = JSON.parse(out)['checks'].find { |c| c['name'] == 'startup syntax' }
+        [row, st.exitstatus, out + err]
+      end
+      File.open("#{data}/core.#{sh}", 'a') { |f| f.puts 'touch "$HOME/.doctor_ran"' }
+      clean, = doctor.call
+      File.open("#{data}/core.#{sh}", 'a') { |f| f.puts "echo 'SYNTHETIC_PRIVATE_LINE" }
+      bad, status, output = doctor.call
+      FileUtils.rm_f("#{data}/path_sync.#{sh}")
+      missing, = doctor.call
+      check(sh, clean && clean['status'] == 'ok' && bad && status == 78 && bad['status'] == 'error' &&
+            bad['message'].include?("core.#{sh}") && !output.include?('SYNTHETIC_PRIVATE_LINE') &&
+            missing['message'].include?("path_sync.#{sh} missing") && !File.exist?("#{home}/.doctor_ran"),
+            "#{clean.inspect}, #{bad.inspect}, #{missing.inspect}")
     end
   end
 

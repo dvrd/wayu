@@ -735,6 +735,7 @@ CheckEntry :: struct {
 CHECKS := []CheckEntry {
 	{"installation", check_wayu_installation, "wayu is on PATH (version)"},
 	{"shell", check_shell_config, "A startup file loads wayu (init.<ext>)"},
+	{"startup", check_generated_startup, "Startup files parse in the selected shell"},
 	{"promptcmd", check_bash_prompt_command, "bash: PROMPT_COMMAND not replaced after wayu loads"},
 	{"path", check_path_entries, "PATH entries: missing directories, duplicates"},
 	{

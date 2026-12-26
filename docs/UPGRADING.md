@@ -8,6 +8,9 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`wayu doctor` checks startup syntax** for the selected shell and exits
+  `78` if parsing fails or required generated files are missing. Correct
+  errors in your own scripts and run `wayu build` to refresh managed files.
 - **`config scan --fix` copies complete blocks** and checks syntax before
   writing. If an earlier scan copied only part of a block, compare
   `extra.<ext>` with the original in your startup file.
