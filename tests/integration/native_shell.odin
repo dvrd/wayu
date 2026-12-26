@@ -999,3 +999,38 @@ native_refused_constructs :: proc(t: ^testing.T) {
 		testing.expect(t, len(checked_cli(t, cli, "-c", "/usr/bin/ulimit -n")) > 0)
 	}
 }
+
+@(test)
+native_parameter_fields :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cases := [?][2]string {
+		{`printf '[%s]' "$@"`, "[x y][][z]"},
+		{`printf '[%s]' "${@}"`, "[x y][][z]"},
+		{`printf '[%s]' "a$@b"`, "[ax y][][zb]"},
+		{`printf '[%s]' "a${@}b"`, "[ax y][][zb]"},
+		{`printf '[%s]' $@`, "[x][y][z]"},
+		{`printf '[%s]' ${@}`, "[x][y][z]"},
+		{`printf '[%s]' $*`, "[x][y][z]"},
+		{`printf '[%s]' "$*"`, "[x y  z]"},
+		{`IFS=,; printf '[%s]' "${*}"`, "[x y,,z]"},
+		{`f() { for a in "${@}"; do echo unexpected; done; }; f`, ""},
+		{`f() { printf '[%s]' "x$@y"; }; f`, "[xy]"},
+		{`t=$(echo $$); [ "$$" = "$t" ] && [ "$$" -gt 1 ] && echo same`, "same\n"},
+		{`echo "${#1}" "${#@}" "${#*}"`, "3 3 3\n"},
+		{`v='a b'; export X=$v; printf '[%s]' "$X"`, "[a b]"},
+		{`v=~:~/bin; export a=~/x; [ "$v:$a" = "$HOME:$HOME/bin:$HOME/x" ] && echo ok`, "ok\n"},
+		{`v='~/bin'; printf '%s' "$v"`, "~/bin"},
+	}
+
+	for c in cases {
+		out := checked_cli(t, cli, "-c", c[0], "zero", "x y", "", "z")
+		testing.expect_value(t, out, c[1])
+	}
+
+	out, err, rc := cli_streams(t, cli, "-c", `echo "${1#x}" || echo handled`, "zero", "xyz")
+	testing.expect_value(t, rc, 0)
+	testing.expect_value(t, out, "handled\n")
+	testing.expect(t, strings.contains(err, "unsupported parameter expansion"))
+}

@@ -916,6 +916,11 @@ Run scripts written for other shells with their interpreter (`bash script.sh`,
 A standalone assignment such as `editor=vim` sets a shell variable. Use
 `export editor` to pass it to children or `EDITOR=vim git commit` for one command.
 `${editor:-vi}` supplies a default when the variable is unset or empty.
+`${#editor}` counts characters. `$$` is the shell PID. Use `"$@"` or `"${@}"`
+for separate arguments, including empty ones. `"$*"` joins them with a space
+by default. Unquoted values split on spaces, tabs and newlines. An unquoted
+`~` before a slash or by itself expands to `$HOME`, including after `=` or `:`
+in `path=~/bin:~/tools`.
 `branch=$(git branch --show-current)` captures stdout and trims trailing newlines. Double-quote a substitution to keep its output in one argument.
 Set `[settings] capture_bytes` in `wayu.toml` to cap each substitution, including nested ones. An overflow discards the expansion and returns 65. Use `||` to recover. A streaming pipeline can pass any amount of data.
 Use `type name`, `where name`, or `command -v name` to look up a command.

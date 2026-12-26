@@ -1,14 +1,7 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 72 loud, 60 silent, 4 varies
-q-unquoted-split	silent	unquoted parameter expansions keep spaces
-q-unquoted-args	silent	unquoted parameter expansions keep spaces
-q-tilde-assign	silent	tilde after assignment is literal
-q-default-unquoted-split	silent	unquoted parameter expansions keep spaces
-q-length	loud	no parameter length expansion
-q-dollar-dollar	loud	$$ is literal
+# 68 loud, 51 silent, 4 varies
 q-glob-in-var	silent	glob characters from a variable stay literal
-q-unicode	loud	no parameter length expansion
 cs-backtick	loud	use $(...) instead of backquotes
 ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
 pl-status-first-fails	loud	a failed pipeline stage stops the script
@@ -28,8 +21,6 @@ bi-read	loud	-c, line 1: unsupported shell construct {
 bi-read-file	silent	read retains leading and trailing spaces
 bi-source-args	loud	usage: . FILE
 bi-source-return	loud	return can only end a function. Use exit to end a script.
-bi-args-star	silent	$* is literal
-as-tilde	silent	tilde after assignment is literal
 mf-redirect-only	loud	-c, line 1: expected a command
 mf-for-bad-name	loud	-c, line 1: expected a loop variable
 mf-backslash-end	loud	-c, line 1: trailing backslash
@@ -51,10 +42,6 @@ mf-clobber	loud	-c, line 1: expected a redirection target
 mf-rw	loud	-c, line 1: expected a redirection target
 mf-param-ops	loud	unsupported parameter operator
 mf-param-default-noncolon	loud	unsupported parameter operator
-mf-dollar-star	silent	$* is literal
-mf-dollar-at-unquoted	silent	unquoted $@ does not split arguments
-mf-dollar-at-embedded	silent	quoted $@ inside a word joins arguments
-mf-pid	loud	$$ is literal
 mf-eval	loud	unsupported shell builtin
 mf-exec	loud	unsupported shell builtin
 mf-trap	loud	unsupported shell builtin

@@ -111,6 +111,11 @@ releases, so they are listed here too.
   diagnostic even in `if` or before `||`. On macOS the files `ulimit`,
   `getopts`, `hash`, `unalias` and `fc` in `/usr/bin` could succeed without
   changing the session. Use a path such as `/usr/bin/ulimit` to run the file.
+- **Native parameter expansion now preserves boundaries in `"$@"` and
+  `"${@}"`, including inside a word.** Quote argument and variable expansions
+  to keep their spaces. Unquoted expansions split on spaces, tabs and
+  newlines. `$$` expands to the shell PID, `$*` joins arguments, and `~`
+  now expands at the start of an assignment value and after `:` in it.
 
 ## 16.0.0
 

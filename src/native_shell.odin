@@ -9,6 +9,7 @@ import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
+import "core:unicode/utf8"
 
 native_interrupted: bool
 
@@ -26,6 +27,7 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	pid:                                                       posix.pid_t,
 	eval_depth:                                                int,
 	prompt_gap:                                                bool,
 	editor_draw:                                               virtual.Arena,
@@ -217,9 +219,69 @@ native_parse :: proc(stmts: []ShellStatement) -> ([]Native_Pipeline, string) {
 	return result[:], ""
 }
 
+Native_Field_Cut :: struct {
+	offset:     int,
+	keep_empty: bool,
+}
+
 Native_Field_Splits :: struct {
-	offsets:          [dynamic]int,
-	unquoted_capture: bool,
+	cuts:      [dynamic]Native_Field_Cut,
+	keep_last: bool,
+}
+
+// Store field boundaries before globbing. An empty quoted positional
+// parameter keeps its field, unlike consecutive unquoted whitespace.
+native_split_expansion :: proc(
+	b: ^strings.Builder,
+	value: string,
+	pattern: bool,
+	splits: ^Native_Field_Splits,
+) {
+	from := 0
+	for byte_value, j in transmute([]u8)value {
+		if byte_value == ' ' || byte_value == '\t' || byte_value == '\n' {
+			native_expand_literal(b, value[from:j], pattern)
+			append(&splits.cuts, Native_Field_Cut{len(b.buf), splits.keep_last})
+			splits.keep_last = false
+			from = j + 1
+		}
+	}
+
+	native_expand_literal(b, value[from:], pattern)
+}
+
+native_write_parameter :: proc(
+	b: ^strings.Builder,
+	s: ^Native_Session,
+	name, value: string,
+	pattern, quoted: bool,
+	splits: ^Native_Field_Splits,
+) {
+	if splits == nil {
+		native_expand_literal(b, value, pattern)
+		return
+	}
+
+	if name == "@" && quoted {
+		for arg, i in s.positional {
+			if i > 0 {
+				append(&splits.cuts, Native_Field_Cut{len(b.buf), true})
+			}
+
+			splits.keep_last = true
+			native_expand_literal(b, arg, pattern)
+		}
+
+		return
+	}
+
+	if !quoted {
+		native_split_expansion(b, value, pattern, splits)
+		return
+	}
+
+	splits.keep_last = true
+	native_expand_literal(b, value, pattern)
 }
 
 native_expand :: proc(
@@ -234,50 +296,35 @@ native_expand :: proc(
 ) {
 	b := strings.builder_make(context.temp_allocator)
 	saw_capture := false
+	assignment := native_assignment(w)
 	for i := 0; i < len(w.text); i += 1 {
 		ch := w.text[i]
 		if ch == '`' && w.active[i] {
 			return "", false
 		}
-		if ch == '~' && i == 0 && w.active[i] && (len(w.text) == 1 || w.text[1] == '/') {
-			native_expand_literal(&b, os.get_env("HOME", context.temp_allocator), pattern)
+		if ch == '~' &&
+		   w.active[i] &&
+		   (i == 0 ||
+				   assignment &&
+					   w.active[i - 1] &&
+					   (w.text[i - 1] == ':' || i == strings.index_byte(w.text, '=') + 1)) &&
+		   (i + 1 == len(w.text) || w.text[i + 1] == '/' || assignment && w.text[i + 1] == ':') {
+			native_expand_literal(&b, native_value(s, "HOME"), pattern)
 		} else if ch == '$' && w.active[i] && i + 1 < len(w.text) {
 			start := i + 1
-			if w.text[start] == '?' && w.active[start] {
-				strings.write_string(&b, fmt.tprintf("%d", last))
-				i += 1
-				continue
-			}
-			if w.text[start] == '!' && w.active[start] {
-				if s != nil && s.last_background_pid > 0 {
-					strings.write_string(&b, fmt.tprintf("%d", s.last_background_pid))
-				}
-
-				i += 1
-				continue
-			}
-
-			if strings.index_byte("#@0123456789", w.text[start]) >= 0 {
-				if s == nil {
+			quoted := !w.active[start]
+			if strings.index_byte("?!#@*$0123456789", w.text[start]) >= 0 {
+				if s == nil && w.text[start] != '?' {
 					return "", false
 				}
-				symbol := w.text[start]
-				if symbol == '#' {
-					strings.write_string(&b, fmt.tprintf("%d", len(s.positional)))
-				} else if symbol == '@' {
-					native_expand_literal(
-						&b,
-						strings.join(s.positional, " ", context.temp_allocator),
-						pattern,
-					)
-				} else if symbol == '0' {
-					strings.write_string(&b, s.shell_name)
-				} else if n := int(symbol - '1'); n < len(s.positional) {
-					native_expand_literal(&b, s.positional[n], pattern)
-				}
+
+				name := w.text[start:start + 1]
+				value := native_braced_value(s, name, true, last)
+				native_write_parameter(&b, s, name, value, pattern, quoted, splits)
 				i += 1
 				continue
 			}
+
 			if w.text[start] == '(' {
 				if s == nil {
 					return "", false
@@ -332,20 +379,7 @@ native_expand :: proc(
 				if !ok {
 					return "", false
 				}
-				if splits != nil && w.active[start] {
-					splits.unquoted_capture = true
-					from := 0
-					for byte_value, j in transmute([]u8)value {
-						if byte_value == ' ' || byte_value == '\t' || byte_value == '\n' {
-							native_expand_literal(&b, value[from:j], pattern)
-							append(&splits.offsets, len(strings.to_string(b)))
-							from = j + 1
-						}
-					}
-					native_expand_literal(&b, value[from:], pattern)
-				} else {
-					native_expand_literal(&b, value, pattern)
-				}
+				native_write_parameter(&b, s, "", value, pattern, quoted, splits)
 				i = end - 1
 				continue
 			}
@@ -353,13 +387,22 @@ native_expand :: proc(
 			if braced {
 				start += 1
 			}
+			length :=
+				braced &&
+				start + 1 < len(w.text) &&
+				w.text[start] == '#' &&
+				w.text[start + 1] != '}'
+			if length {
+				start += 1
+			}
+
 			end := start
 			for end < len(w.text) && w.active[end] && is_env_var_char(w.text[end]) {end += 1}
 			if braced &&
 			   end == start &&
 			   start + 1 < len(w.text) &&
 			   w.active[start] &&
-			   (w.text[start] == '#' || w.text[start] == '@') {
+			   strings.index_byte("?!#@*$", w.text[start]) >= 0 {
 				end = start + 1
 			}
 			name := w.text[start:end]
@@ -370,12 +413,12 @@ native_expand :: proc(
 			if positional && s == nil {
 				return "", false
 			}
-			if braced && strings.has_prefix(w.text[end:], ":-") {
+			if braced && !length && strings.has_prefix(w.text[end:], ":-") {
 				close := shell_expansion_end(w.text, start - 1)
 				if close < 0 {
 					return "", false
 				}
-				value := native_braced_value(s, name, positional)
+				value := native_braced_value(s, name, positional, last)
 				if value == "" {
 					fallback, ok := native_default_word(w.text[end + 2:close - 1], last, s)
 					if !ok {
@@ -383,18 +426,32 @@ native_expand :: proc(
 					}
 					value = fallback
 				}
-				native_expand_literal(&b, value, pattern)
+				native_write_parameter(&b, s, "", value, pattern, quoted, splits)
 				i = close - 1
 				continue
 			}
 			if braced && (end >= len(w.text) || w.text[end] != '}') {
+				if s != nil {
+					fmt.eprintln("wayu: unsupported parameter expansion operator")
+				}
+
 				return "", false
 			}
 			if end == start {
 				strings.write_byte(&b, ch)
 				continue
 			}
-			native_expand_literal(&b, native_braced_value(s, name, positional), pattern)
+			value := native_braced_value(s, name, positional, last)
+			if length {
+				count :=
+					len(s.positional) if \
+						positional && (name == "@" || name == "*") else \
+						utf8.rune_count_in_string(value)
+				value = fmt.tprintf("%d", count)
+				name = ""
+			}
+
+			native_write_parameter(&b, s, name, value, pattern, quoted, splits)
 			i = end - 1
 			if braced {
 				i += 1
@@ -417,7 +474,7 @@ native_expand :: proc(
 
 // `${1}`, `${10}`, `${0}`, `${#}` and `${@}`: all digits, or exactly `#` / `@`.
 native_is_parameter_name :: proc(name: string) -> bool {
-	if name == "#" || name == "@" {
+	if len(name) == 1 && strings.index_byte("?!#@*$", name[0]) >= 0 {
 		return true
 	}
 	if name == "" {
@@ -434,15 +491,38 @@ native_is_parameter_name :: proc(name: string) -> bool {
 
 // Value of a braced parameter: a positional/special parameter (s is non-nil)
 // or a variable name.
-native_braced_value :: proc(s: ^Native_Session, name: string, positional: bool) -> string {
+native_braced_value :: proc(
+	s: ^Native_Session,
+	name: string,
+	positional: bool,
+	last: int,
+) -> string {
 	if !positional {
 		return native_value(s, name)
 	}
 	switch name {
 	case "#":
 		return fmt.tprintf("%d", len(s.positional))
-	case "@":
-		return strings.join(s.positional, " ", context.temp_allocator)
+	case "$":
+		return fmt.tprintf("%d", s.pid)
+	case "?":
+		return fmt.tprintf("%d", last)
+	case "!":
+		if s.last_background_pid > 0 {
+			return fmt.tprintf("%d", s.last_background_pid)
+		}
+
+		return ""
+	case "@", "*":
+		sep := " "
+		if name == "*" {
+			if ifs, set := s.locals["IFS"]; set {
+				_, n := utf8.decode_rune_in_string(ifs)
+				sep = ifs[:min(n, len(ifs))]
+			}
+		}
+
+		return strings.join(s.positional, sep, context.temp_allocator)
 	}
 	n, ok := strconv.parse_int(name)
 	if !ok {
@@ -472,7 +552,7 @@ native_expand_literal :: proc(b: ^strings.Builder, v: string, pattern: bool) {
 }
 
 native_arguments :: proc(w: ShellWord, s: ^Native_Session, args: ^[dynamic]string) -> bool {
-	if w.text == "$@" && w.active[0] {
+	if (w.text == "$@" || w.text == "${@}") && w.active[0] && !w.active[1] {
 		append(args, ..s.positional)
 		return true
 	}
@@ -494,29 +574,30 @@ native_arguments :: proc(w: ShellWord, s: ^Native_Session, args: ^[dynamic]strin
 		}
 	}
 	splits := Native_Field_Splits {
-		offsets = make([dynamic]int, context.temp_allocator),
+		cuts = make([dynamic]Native_Field_Cut, context.temp_allocator),
 	}
+
 	value, ok := native_expand(w, s.status, glob, s, &splits)
 	if !ok || strings.contains(value, "\x00") {
 		return false
 	}
-	if !splits.unquoted_capture {
-		if value == "" && !w.quoted {
-			return true
-		}
 
-		return native_glob_field(value, glob, args)
-	}
 	begin := 0
-	for cut in splits.offsets {
-		if cut > begin && !native_glob_field(value[begin:cut], glob, args) {
+	for cut in splits.cuts {
+		if (cut.offset > begin || cut.keep_empty) &&
+		   !native_glob_field(value[begin:cut.offset], glob, args) {
 			return false
 		}
-		begin = cut
+
+		begin = cut.offset
 	}
-	if len(value) > begin || (value == "" && w.quoted) {
+
+	if len(value) > begin ||
+	   splits.keep_last ||
+	   (value == "" && w.quoted && len(splits.cuts) == 0) {
 		return native_glob_field(value[begin:], glob, args)
 	}
+
 	return true
 }
 
@@ -969,6 +1050,17 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		for prefix < len(cmd.words) && native_assignment(cmd.words[prefix]) {prefix += 1}
 		s.sub_status = 0
 		for w in cmd.words[prefix:] {
+			if len(args) > 0 && args[0] == "export" && native_assignment(w) {
+				value, ok := native_expand(w, s.status, false, s)
+				if !ok || strings.contains(value, "\x00") {
+					failed = true
+					break
+				}
+
+				append(&args, value)
+				continue
+			}
+
 			if !native_arguments(w, s, &args) {
 				if s.expansion_failure == 0 && native_should_explain(s) {
 					fmt.eprintln("wayu: invalid word expansion")
@@ -1323,6 +1415,7 @@ run_native_shell :: proc(
 	source_name := "-c",
 ) {
 	s: Native_Session
+	s.pid = posix.getpid()
 	s.shell_name = "wayu"
 	if len(parameters) > 0 {
 		s.shell_name = parameters[0]
