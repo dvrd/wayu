@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Generated .zshrc lines expand in the benchmarked shell.
+# shellcheck disable=SC2016
 # zsh startup: wayu vs other ways of setting up zsh, measured with zsh-bench.
 #
 # Every contender loads the same workload in its own throwaway HOME:
@@ -78,7 +80,7 @@ ZINIT_REPO=https://github.com/zdharma-continuum/zinit.git            ZINIT_SHA=c
 ANTIDOTE_REPO=https://github.com/mattmc3/antidote.git                ANTIDOTE_SHA=e6612794db27e6fae70eddbcff08201a6cba0748 # v2.3.0+3
 ZSA_REPO=https://github.com/zsh-users/zsh-autosuggestions.git        ZSA_SHA=85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5 # v0.7.1+6
 ZSH_HL_REPO=https://github.com/zsh-users/zsh-syntax-highlighting.git ZSH_HL_SHA=e6683f20e5c38d3e5447f45845d04ddda75d0f23 # 0.8.0+8
-FSH_REPO=https://github.com/zdharma-continuum/fast-syntax-highlighting.git FSH_SHA=4672ad5dd9ad68a7effc1476d65afb7c584ce2b3 # v1.56+
+FSH_SHA=4672ad5dd9ad68a7effc1476d65afb7c584ce2b3 # v1.56+
 ZSH_DEFER_REPO=https://github.com/romkatv/zsh-defer.git              ZSH_DEFER_SHA=53a26e287fbbe2dcebb3aa1801546c6de32416fa
 ZSH_BENCH_REPO=https://github.com/romkatv/zsh-bench.git              ZSH_BENCH_SHA=28b1b1bc888159f0a2cf50f9d29381758341aba1
 
@@ -269,8 +271,8 @@ setup_zinit() { # $1 = HOME, $2 = turbo (0|1)
 		echo 'source "${ZINIT_HOME}/zinit.zsh"'
 		workload_rc "$1"
 		if [ "$2" = 1 ]; then
-			echo 'zinit wait lucid for \'
-			echo '  atinit"ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay" zsh-users/zsh-syntax-highlighting \'
+			printf '%s \\\n' 'zinit wait lucid for'
+			printf '%s \\\n' '  atinit"ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay" zsh-users/zsh-syntax-highlighting'
 			echo '  atload"!_zsh_autosuggest_start" zsh-users/zsh-autosuggestions'
 		else
 			echo 'zinit light zsh-users/zsh-autosuggestions'

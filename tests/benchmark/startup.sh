@@ -103,7 +103,7 @@ for sh in $SHELLS; do
 	# Interactive: completion (compinit) and the prompt are set up only there.
 	[ "$sh" = bash ] || names="$names empty-i init-i turbo-i"
 	# Warm the compinit dump (+ its .zwc) / evalcache.
-	"$exe" $f -i -c "source '$data/init.$sh'" >/dev/null 2>&1 </dev/null || true
+	"$exe" "$f" -i -c "source '$data/init.$sh'" >/dev/null 2>&1 </dev/null || true
 	sleep 1
 	cmd_of() {
 		case $1 in
@@ -124,11 +124,11 @@ for sh in $SHELLS; do
 	else
 		for n in $names; do
 			c=$(cmd_of "$n")
-			fl=$f
-			case $n in *-i) fl="$f -i" ;; esac
+			set -- "$f"
+			case $n in *-i) set -- "$f" -i ;; esac
 			t0=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1e6')
 			i=0
-			while [ $i -lt "$RUNS" ]; do "$exe" $fl -c "$c" >/dev/null 2>&1; i=$((i + 1)); done
+			while [ $i -lt "$RUNS" ]; do "$exe" "$@" -c "$c" >/dev/null 2>&1; i=$((i + 1)); done
 			t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1e6')
 			awk -v n="$sh $n" -v d=$((t1 - t0)) -v r="$RUNS" 'BEGIN { printf "%-18s %.1f ms mean\n", n, d / r / 1000 }'
 		done
