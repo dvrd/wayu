@@ -27,6 +27,7 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	tty:                                                       posix.FD,
 	pid:                                                       posix.pid_t,
 	eval_depth:                                                int,
 	prompt_gap:                                                bool,
@@ -1017,6 +1018,12 @@ native_restore_fd :: proc(s: ^Native_Session, saved, target: posix.FD) {
 	posix.close(saved)
 }
 
+// Shell-private copies must survive builtin redirection but never an exec.
+// Keep them above all three standard descriptors even when one was closed.
+native_saved_fd :: proc(fd: posix.FD) -> posix.FD {
+	return posix.FD(posix.fcntl(fd, .DUPFD_CLOEXEC, c.int(3)))
+}
+
 native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	s.failed_stage = 0
 	s.failure_sigpipe = false
@@ -1037,9 +1044,21 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 	grouped := s.terminal || p.background
 	job: Native_Job
 	gate: [2]posix.FD
-	if grouped && posix.pipe(&gate) != .OK {
-		return 1
+	if grouped {
+		if posix.pipe(&gate) != .OK {
+			return 1
+		}
+
+		// A later stage may evaluate a substitution while the gate is open.
+		for fd in gate {
+			if posix.fcntl(fd, .SETFD, c.int(posix.FD_CLOEXEC)) < 0 {
+				posix.close(gate[0])
+				posix.close(gate[1])
+				return 1
+			}
+		}
 	}
+
 	previous := posix.FD(-1)
 	failed := false
 	for cmd, idx in p.commands {
@@ -1115,18 +1134,21 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			if len(cmd.redirects) == 0 {
 				return s.sub_status if only else native_builtin(s, args[:])
 			}
-			in_fd := posix.dup(posix.STDIN_FILENO)
-			out_fd := posix.dup(posix.STDOUT_FILENO)
+			in_fd := native_saved_fd(posix.STDIN_FILENO)
+			out_fd := native_saved_fd(posix.STDOUT_FILENO)
 			defer if in_fd >= 0 {
 				native_restore_fd(s, in_fd, posix.STDIN_FILENO)
 			}
+
 			defer if out_fd >= 0 {
 				native_restore_fd(s, out_fd, posix.STDOUT_FILENO)
 			}
-			err_fd := posix.dup(posix.STDERR_FILENO)
+
+			err_fd := native_saved_fd(posix.STDERR_FILENO)
 			defer if err_fd >= 0 {
 				native_restore_fd(s, err_fd, posix.STDERR_FILENO)
 			}
+
 			if in_fd < 0 || out_fd < 0 || err_fd < 0 || !native_redirect(cmd, s) {
 				return max(s.expansion_failure, 1)
 			}
@@ -1274,7 +1296,7 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		for member in job.members {posix.kill(member.pid, .SIGKILL)}
 	}
 	if grouped {
-		if !failed && !p.background && s.terminal && posix.tcsetpgrp(0, job.group) != .OK {
+		if !failed && !p.background && s.terminal && posix.tcsetpgrp(s.tty, job.group) != .OK {
 			failed = true
 			posix.killpg(job.group, .SIGKILL)
 		}
@@ -1452,7 +1474,16 @@ run_native_shell :: proc(
 	prompt_arena: virtual.Arena
 	interactive := bool(posix.isatty(posix.STDIN_FILENO))
 	if interactive {
-		s.terminal = posix.tcgetpgrp(0) == posix.getpgrp() && posix.tcgetattr(0, &s.modes) == .OK
+		if posix.tcgetpgrp(0) == posix.getpgrp() && posix.tcgetattr(0, &s.modes) == .OK {
+			s.tty = native_saved_fd(posix.STDIN_FILENO)
+			if s.tty < 0 {
+				fmt.eprintln("wayu: cannot save the controlling terminal")
+				wayu_exit(EXIT_OSERR)
+			}
+
+			s.terminal = true
+		}
+
 		if s.terminal {
 			s.suggest = native_suggest_defaults()
 			if content, ok := get_cached_toml_content(); ok {

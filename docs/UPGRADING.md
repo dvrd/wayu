@@ -116,6 +116,10 @@ releases, so they are listed here too.
   to keep their spaces. Unquoted expansions split on spaces, tabs and
   newlines. `$$` expands to the shell PID, `$*` joins arguments, and `~`
   now expands at the start of an assignment value and after `:` in it.
+- **Native foreground jobs keep terminal control across input redirection.**
+  A function or sourced file can launch a program while reading from a file.
+  Successful `stty` changes persist, and a child that leaves standard input
+  nonblocking no longer ends the session.
 
 ## 16.0.0
 

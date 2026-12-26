@@ -1215,3 +1215,42 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 	testing.expectf(t, !strings.contains(raw, "plain-value-123"), "secret in file: %s", raw)
 	testing.expect(t, os.exists(fmt.tprintf("%s/secrets.json", data)))
 }
+
+@(test)
+native_redirected_terminal :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	write_fixture(t, fmt.tprintf("%s/in", cli.home), "through-file\n")
+	write_fixture(t, fmt.tprintf("%s/run.wy", cli.home), "cat\n")
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	for command in ([]string {
+			"f() { cat | cat; }; f < ~/in",
+			"source ~/run.wy < ~/in",
+			"g() { echo \"$(cat)\"; }; g < ~/in",
+		}) {
+		send(t, fd, fmt.tprintf("%s\r", command))
+		expect_text(t, fd, "\x1b[?2004lthrough-file\r\n")
+		expect_text(t, fd, "wayu> ")
+	}
+
+	send(t, fd, "stty intr '^X'\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	modes: posix.termios
+	testing.expect_value(t, posix.tcgetattr(fd, &modes), .OK)
+	testing.expect_value(t, int(modes.c_cc[.VINTR]), 24)
+	send(t, fd, "python3 -c 'import os; os.set_blocking(0,False)'\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo alive\r")
+	expect_text(t, fd, "\x1b[?2004lalive\r\n")
+}

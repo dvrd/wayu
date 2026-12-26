@@ -1,5 +1,6 @@
 package wayu
 
+import "core:c"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:strings"
@@ -317,6 +318,17 @@ native_key_byte :: proc() -> (u8, bool) {
 		if n < 0 && posix.errno() == .EINTR {
 			continue
 		}
+		if n < 0 && posix.errno() == .EAGAIN {
+			input := posix.pollfd {
+				fd     = 0,
+				events = {.IN},
+			}
+
+			if posix.poll(&input, 1, -1) >= 0 || posix.errno() == .EINTR {
+				continue
+			}
+		}
+
 		return ch, n == 1
 	}
 }
@@ -389,6 +401,13 @@ native_editor_signal :: proc "c" (sig: posix.Signal) {
 }
 
 native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, bool) {
+	// A child shares the terminal's open file description. Reset a flag it
+	// may have left behind before the editor's first read.
+	flags := posix.fcntl(s.tty, .GETFL)
+	if flags >= 0 && flags & c.int(posix.O_NONBLOCK) != 0 {
+		_ = posix.fcntl(s.tty, .SETFL, flags &~ c.int(posix.O_NONBLOCK))
+	}
+
 	native_saved_modes = s.modes
 	signals := [?]posix.Signal {
 		.SIGTERM,
