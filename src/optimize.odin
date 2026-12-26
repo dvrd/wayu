@@ -1486,6 +1486,15 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 		if !e.secret do assigned[e.name] = true
 	}
 
+	// The generated shell runs generators after constants and paths, and
+	// before aliases. Crossing a generator can change either side's values.
+	// Include previously moved generators so a second pass is safe too.
+	has_generator := false
+	for g in store.generators {
+		if g.shell == shell_config_name(shell) do has_generator = true
+	}
+
+	has_alias := len(store.aliases) > 0
 	ctx := RcContext {
 		shell      = shell,
 		known_vars = known[:],
@@ -1546,13 +1555,19 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 		// A constant wayu already keeps encrypted stays a secret (and is
 		// masked in the diff and the plan).
 		for &fd, index in findings {
-			if fd.class.kind == .ENV {
-				if assigned[fd.class.name] {
-					plan.kept_file, plan.kept_line = f.path, fd.first_line
-					findings = findings[:index]
-					break
-				}
+			kind := fd.class.kind
+			early := kind == .ENV || kind == .PATH || kind == .FPATH || kind == .COMPINIT
+			if (kind == .ENV && assigned[fd.class.name]) ||
+			   (has_generator && early && !ctx.eval_only) ||
+			   (has_alias && kind == .GENERATOR) {
+				plan.kept_file, plan.kept_line = f.path, fd.first_line
+				findings = findings[:index]
+				break
+			}
 
+			if kind == .GENERATOR do has_generator = true
+			if kind == .ALIAS do has_alias = true
+			if kind == .ENV {
 				assigned[fd.class.name] = true
 				if i := entries_find(store, .ENV, fd.class.name); i >= 0 && store.env[i].secret {
 					fd.class.secret = true
@@ -1926,22 +1941,34 @@ optimize_apply :: proc(
 	}
 	defer config_lock_release()
 
-	// The files must still be what the plan was computed from.
-	for f in plan.files {
-		data, rerr := read_entire_file_capped(f.path, context.temp_allocator)
-		if rerr != nil || string(data) != f.content {
-			return 0, false, fmt.tprintf(
-				"%s changed while optimizing; run 'wayu optimize' again",
-				optimize_tilde(f.path),
-			)
-		}
-	}
-
 	store, serr, sok := entries_read()
 	if !sok {
 		return 0, false, serr
 	}
 	defer entries_store_destroy(&store)
+
+	// A competing writer can change which lines may be moved, even when
+	// the rc file itself has not changed. Check the selected prefix again
+	// under the lock. --notify may have selected only the first few files.
+	fresh := optimize_build_plan(plan.shell, &store)
+	if fresh.loader_file != plan.loader_file ||
+	   fresh.loader_line != plan.loader_line ||
+	   len(fresh.files) < len(plan.files) {
+		return 0, false, "Startup files or entries changed. Run 'wayu optimize' again."
+	}
+
+	for f, i in plan.files {
+		now := fresh.files[i]
+		if now.path != f.path || now.content != f.content || len(now.findings) != len(f.findings) {
+			return 0, false, fmt.tprintf(
+				"%s or its entries changed while optimizing. Run 'wayu optimize' again.",
+				optimize_tilde(f.path),
+			)
+		}
+	}
+
+	resize(&fresh.files, len(plan.files))
+	plan^ = fresh
 
 	// Secrets this run created (not secret before, not in secrets.json): the
 	// ones to remove again when entries.json cannot be saved.

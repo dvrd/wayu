@@ -423,6 +423,12 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
 
+	rc, err := read_entire_file_capped(rc_file, context.temp_allocator)
+	if err != nil || string(rc) != string(content) {
+		print_error_simple("%s changed during validation. Run config scan again.", rc_file)
+		wayu_exit(EXIT_IOERR)
+	}
+
 	current, read_err := read_file_capped(
 		extra_file,
 		CONFIG_FILE_BYTES_MAX,

@@ -17,22 +17,30 @@ class OptimizeIntegrationTest
 
   LOADER = "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n"
 
-  ZSHRC = <<~'RC'
+  INSTALLER_START = <<~'RC'
     # installers appended these
     fpath=(~/.grok/completions/zsh $fpath)
     autoload -Uz compinit && compinit
     export PATH="$HOME/.grok/bin:$PATH"
-    source <(fakegen completion zsh)
-    eval "$(fakegen init zsh)"
-    alias ll='ls -la'
+  RC
+  INSTALLER_EXPORTS = <<~'RC'
     export EDITOR=nvim
     export NVM_DIR="$HOME/.nvm"
     export OPENAI_API_KEY=sk-testabcdefghijklmnopqrstuvwxyz012345
+  RC
+  INSTALLER_GENERATORS = <<~'RC'
+    source <(fakegen completion zsh)
+    eval "$(fakegen init zsh)"
+    alias ll='ls -la'
+  RC
+  INSTALLER_REST = <<~'RC'
     [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
     if [[ -n $ZSH_VERSION ]]; then
       alias inside_if=yes
     fi
   RC
+
+  ZSHRC = INSTALLER_START + INSTALLER_EXPORTS + INSTALLER_GENERATORS + INSTALLER_REST
 
   # Shell state compared before/after: PATH, fpath, aliases, the constants
   # and the generators' effects, the grok completion.
@@ -73,6 +81,8 @@ class OptimizeIntegrationTest
       test_scan_concurrent_edit
       test_eval_loader_limits
       test_constant_reassignment
+      test_generator_precedence
+      test_optimize_concurrent_update
     ensure
       teardown_test_env
     end
@@ -137,11 +147,13 @@ class OptimizeIntegrationTest
     check('Test 1: optimize without --yes shows the diff and exits 64',
           st.exitstatus == 64 && out.include?('@@ -5,1 +1,0 @@') && out.include?('--yes') &&
             File.read("#{home}/.zshrc") == ZSHRC, "exit=#{st.exitstatus} out=#{out[0, 600]}")
+    entries = "#{home}/.local/share/wayu/entries.json"
+    before = File.binread(entries) if File.exist?(entries)
     out, st = wayu(env, 'optimize', '--dry-run')
+    after = File.binread(entries) if File.exist?(entries)
     check('Test 2: --dry-run prints the plan, exits 0, writes nothing',
           st.success? && out.match?(/generator\s*│\s*fakegen/) && out.match?(/compinit\s*│\s*removed/) &&
-            File.read("#{home}/.zshrc") == ZSHRC && !File.exist?("#{home}/.local/share/wayu/entries.json") ||
-            (st.success? && File.read("#{home}/.zshrc") == ZSHRC && !File.read("#{home}/.local/share/wayu/entries.json").include?('fakegen')),
+            File.read("#{home}/.zshrc") == ZSHRC && before == after,
           "exit=#{st.exitstatus} out=#{out[0, 600]}")
     check('Test 2b: the diff and the plan never show a secret value',
           !out.include?('sk-test') && out.include?('(line of secret OPENAI_API_KEY, value hidden)'),
@@ -455,7 +467,7 @@ class OptimizeIntegrationTest
   # nothing changed.
   def test_prompt_notice_once
     home, env = make_home('notice')
-    File.write("#{home}/.zshrc", "alias kept_one=x\n")
+    File.write("#{home}/.zshrc", "export KEPT_ONE=x\n")
     wayu(env, 'optimize', '--yes') # moves it, writes the stamp
     hook = 'for f in $precmd_functions; do $f; done'
     _, err1 = zsh_probe(env, hook)
@@ -522,7 +534,7 @@ class OptimizeIntegrationTest
 
   # A validator runs outside the config lock. Simulate an edit during that interval.
   def test_scan_concurrent_edit
-    %w[replace create remove].each do |mode|
+    %w[replace create remove source].each do |mode|
       home, env = make_home("scan_#{mode}")
       extra = "#{home}/.config/wayu/extra.zsh"
       File.write("#{home}/.zshrc", "export PATH=\"$HOME/bin:$PATH\"\n")
@@ -531,7 +543,9 @@ class OptimizeIntegrationTest
       File.write(validator, <<~'SH')
         #!/bin/sh
         if [ "$1" = -fn ]; then
-          if [ "$CHANGE" = remove ]; then
+          if [ "$CHANGE" = source ]; then
+            echo '# changed' >> "$HOME/.zshrc"
+          elif [ "$CHANGE" = remove ]; then
             rm "$EXTRA"
           else
             echo 'export EDITED=two' >> "$EXTRA"
@@ -541,6 +555,7 @@ class OptimizeIntegrationTest
       SH
       File.chmod(0o755, validator)
       expected = (File.file?(extra) ? File.read(extra) : '') + "export EDITED=two\n"
+      expected = File.read(extra) if mode == 'source'
       env.update('EXTRA' => extra, 'CHANGE' => mode)
       out, st = wayu(env, 'config', 'scan', '--fix', '--yes')
       kept = mode == 'remove' ? !File.exist?(extra) : File.read(extra) == expected
@@ -570,6 +585,66 @@ class OptimizeIntegrationTest
           st.success? && before.start_with?('yes:1:') && before == after &&
             !content.include?('EVAL_MOVED') && content.include?('fakegen') &&
             content.include?('fpath=') && content.include?('compinit'), "#{out} #{before.inspect} #{after.inspect}")
+  end
+
+  def test_generator_precedence
+    # The same nine installer lines in their original order. The exports
+    # cannot cross the generators, even when they happen to set other names.
+    old_home, old_env = make_home('generator_before_exports')
+    old_rc = "#{old_home}/.zshrc"
+    original = INSTALLER_START + INSTALLER_GENERATORS + INSTALLER_EXPORTS + INSTALLER_REST
+    expected = INSTALLER_START.lines.first + INSTALLER_EXPORTS + INSTALLER_REST
+    File.write(old_rc, original)
+    before, = zsh_probe(old_env)
+    out, st = wayu(old_env, 'optimize', '--yes')
+    after, = zsh_probe(old_env)
+    check('Test: original installer order keeps exports after the generators',
+          st.success? && out.include?('Moved 6 lines') && File.read(old_rc) == expected &&
+            before == after && after.include?('FAKEGEN_INIT=1'), out)
+    home, env = make_home('generator_order')
+    rc = "#{home}/.zshrc"
+    File.write(rc, <<~'RC')
+      eval "$(fakegen init zsh)"
+      export FAKEGEN_INIT=manual
+    RC
+    before, = zsh_probe(env, 'echo "$FAKEGEN_INIT"')
+    out, first = wayu(env, 'optimize', '--yes')
+    _, second = wayu(env, 'optimize', '--yes')
+    after, = zsh_probe(env, 'echo "$FAKEGEN_INIT"')
+    check('Test: two optimize runs preserve the export following a generator',
+          first.success? && second.success? && before.strip == 'manual' && after == before &&
+            File.read(rc).include?('export FAKEGEN_INIT=manual'), "#{out} #{after.inspect}")
+  end
+
+  def test_optimize_concurrent_update
+    py = `command -v python3 2>/dev/null`.strip
+    return puts('skipped: optimizer lock test requires python3') if py.empty?
+    home, env = make_home('plan_lock')
+    rc = "#{home}/.zshrc"
+    File.write(rc, "export ITER=last\n")
+    data = "#{home}/.local/share/wayu"
+    log = "#{home}/waiting"
+    holder = IO.popen([py, '-I', '-c',
+      'import fcntl, sys; f = open(sys.argv[1], "a+"); fcntl.lockf(f, fcntl.LOCK_EX); print("locked", flush=True); sys.stdin.readline()',
+      "#{data}/.wayu.lock"], 'r+')
+    raise 'could not take optimizer lock' unless holder.gets
+    pid = Process.spawn(env, @wayu_bin, 'optimize', '--yes', in: File::NULL, out: log, err: [:child, :out])
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    until File.read(log).include?('Waiting for another wayu command')
+      raise 'optimizer did not wait for the lock' if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep 0.02
+    end
+    write_entries(data: data, env: { 'ITER' => 'first', 'COPY' => '$ITER' })
+    prior = File.binread("#{data}/entries.json")
+    holder.close
+    _, status = Process.wait2(pid)
+    pid = nil
+    check('Test: an optimizer waiting for the lock cannot overwrite a competing assignment',
+          status.exitstatus == 74 && File.read(rc) == "export ITER=last\n" &&
+            prior == File.binread("#{data}/entries.json"), File.read(log))
+  ensure
+    holder.close if holder && !holder.closed?
+    Process.waitpid(pid) if pid
   end
 
   def test_constant_reassignment
