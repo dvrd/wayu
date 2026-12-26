@@ -17,6 +17,9 @@ releases, so they are listed here too.
   `fpath add` makes relative paths absolute. Remove an old relative entry
   using the exact string in `fpath list` and add it from the desired directory.
 - **Extra arguments exit `64`.** Pass only the documented operands.
+  Asking for action help no longer runs the action. `doctor --profile`
+  honors `--dry-run`. The optimizer's `--check` and `--dry-run` prevent
+  automatic changes even with `--notify`.
   The first entry add works before `init`. Lists and lookups need either
   configuration or an entry store. Read-only commands and `--dry-run`
   leave missing files alone. `alias list --json` prints one document
@@ -28,14 +31,20 @@ releases, so they are listed here too.
   an unlimited wait. Script builds and plugin downloads use separate
   locks so unrelated changes can proceed.
 - **Upgrade wayu when it reports a newer data version.** Older readers
-  refuse newer stores without rewriting them. An omitted `plugins.json`
+  refuse newer stores without rewriting them, including during
+  `backup restore entries`. A change that would put `entries.json` over
+  its 16 MiB read limit fails before writing. An omitted `plugins.json`
   version still means `"1.0"`.
 - **Editor commands back up existing files before opening them.** A
   backup failure stops the edit. After `config edit`, a config that fails
-  validation exits `65` and leaves the previous generated shell intact. `doctor` recommends a restore only when
-  it finds a corresponding backup. Script imports keep the original if
-  another process edits it during the import. A relative compiler path
-  starts in the scripts directory.
+  validation exits `65` and leaves the previous generated shell intact.
+  Watcher and prompt refreshes respect that validation. Manual
+  `reload regenerate` exits `78` on invalid settings. `watch stop` also
+  cancels an active build. `doctor` recommends a restore only when it
+  finds a corresponding backup. `config scan --fix` exits `74` when
+  either file changes during validation. Script imports keep the original
+  if another writer claims the command name or edits the source during
+  import. A relative compiler path starts in the scripts directory.
 - **Hooks reject placeholders inside command substitutions.** Use the
   corresponding quoted `WAYU_HOOK_*` environment variable there. Template
   application now reports failures and counts only successful changes.
@@ -170,15 +179,18 @@ releases, so they are listed here too.
   earlier version moved by mistake is now an unconditional entry in wayu:
   look for it with `wayu const list` and `wayu alias list`, and compare with
   the startup file's backup (`wayu backup list`).
-- **`wayu optimize` moves a line only when it keeps its shells and its
-  priority.** It now leaves in place: every line when wayu is loaded under a
-  condition (`[[ … ]] && source …`, inside an `if`, `zsh-defer`); the lines
-  of a file that shells without wayu also read (`.bashrc` when
-  `.bash_profile` loads wayu, `.zlogin` when `.zshrc` does); a line that
-  appends a directory to `PATH` or `fpath`, which wayu would put in front;
-  and, in bash, lines of a function whose body has a `}` that is not a
-  closing brace (`echo }`). These lines keep working where they are, and
-  `wayu optimize` says why it leaves the first two kinds. A line an earlier
+- **Native reload applies removals before expansion.** A constant that
+  references a removed name sees the change on the first reload. Session
+  overrides are preserved.
+- **`wayu optimize` preserves startup order.** With an `export --eval`
+  loader, generators and completion setup stay in the startup file.
+  Reassignments of plain constants and statements that would move across
+  a generator also stay. A conflicting edit while waiting for the lock
+  stops the command with exit `74`. Wayu also leaves lines in place when
+  a condition controls loading, when only some shells load wayu or when
+  moving a directory to the front of `PATH` or `fpath` would change its
+  priority. Bash function bodies containing a literal brace (`echo }`)
+  stay intact. A line an earlier
   version moved in one of these situations is now in wayu and may apply in
   other shells or with another priority than before: compare
   `wayu path list`, `wayu const list`, `wayu alias list` and

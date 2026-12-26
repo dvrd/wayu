@@ -147,6 +147,9 @@ and <code class="nw">rm</code> reject paths, dot entries and control bytes with 
 using the exact string in <code class="nw">fpath list</code> and add it from the desired directory.</p>
 </li>
 <li><p><strong>Extra arguments exit <code class="nw">64</code>.</strong> Pass only the documented operands.
+Asking for action help no longer runs the action. <code class="nw">doctor --profile</code>
+honors <code class="nw">--dry-run</code>. The optimizer&#39;s <code class="nw">--check</code> and <code class="nw">--dry-run</code> prevent
+automatic changes even with <code class="nw">--notify</code>.
 The first entry add works before <code class="nw">init</code>. Lists and lookups need either
 configuration or an entry store. Read-only commands and <code class="nw">--dry-run</code>
 leave missing files alone. <code class="nw">alias list --json</code> prints one document
@@ -160,15 +163,21 @@ an unlimited wait. Script builds and plugin downloads use separate
 locks so unrelated changes can proceed.</p>
 </li>
 <li><p><strong>Upgrade wayu when it reports a newer data version.</strong> Older readers
-refuse newer stores without rewriting them. An omitted <code class="nw">plugins.json</code>
+refuse newer stores without rewriting them, including during
+<code class="nw">backup restore entries</code>. A change that would put <code class="nw">entries.json</code> over
+its 16 MiB read limit fails before writing. An omitted <code class="nw">plugins.json</code>
 version still means <code class="nw">&quot;1.0&quot;</code>.</p>
 </li>
 <li><p><strong>Editor commands back up existing files before opening them.</strong> A
 backup failure stops the edit. After <code class="nw">config edit</code>, a config that fails
-validation exits <code class="nw">65</code> and leaves the previous generated shell intact. <code class="nw">doctor</code> recommends a restore only when
-it finds a corresponding backup. Script imports keep the original if
-another process edits it during the import. A relative compiler path
-starts in the scripts directory.</p>
+validation exits <code class="nw">65</code> and leaves the previous generated shell intact.
+Watcher and prompt refreshes respect that validation. Manual
+<code class="nw">reload regenerate</code> exits <code class="nw">78</code> on invalid settings. <code class="nw">watch stop</code> also
+cancels an active build. <code class="nw">doctor</code> recommends a restore only when it
+finds a corresponding backup. <code class="nw">config scan --fix</code> exits <code class="nw">74</code> when
+either file changes during validation. Script imports keep the original
+if another writer claims the command name or edits the source during
+import. A relative compiler path starts in the scripts directory.</p>
 </li>
 <li><p><strong>Hooks reject placeholders inside command substitutions.</strong> Use the
 corresponding quoted <code class="nw">WAYU_HOOK_*</code> environment variable there. Template
@@ -321,15 +330,19 @@ earlier version moved by mistake is now an unconditional entry in wayu:
 look for it with <code class="nw">wayu const list</code> and <code class="nw">wayu alias list</code>, and compare with
 the startup file&#39;s backup (<code class="nw">wayu backup list</code>).</p>
 </li>
-<li><p><strong><code class="nw">wayu optimize</code> moves a line only when it keeps its shells and its
-priority.</strong> It now leaves in place: every line when wayu is loaded under a
-condition (<code class="nw">[[ … ]] &amp;&amp; source …</code>, inside an <code class="nw">if</code>, <code class="nw">zsh-defer</code>); the lines
-of a file that shells without wayu also read (<code class="nw">.bashrc</code> when
-<code class="nw">.bash_profile</code> loads wayu, <code class="nw">.zlogin</code> when <code class="nw">.zshrc</code> does); a line that
-appends a directory to <code class="nw">PATH</code> or <code class="nw">fpath</code>, which wayu would put in front;
-and, in bash, lines of a function whose body has a <code class="nw">}</code> that is not a
-closing brace (<code class="nw">echo }</code>). These lines keep working where they are, and
-<code class="nw">wayu optimize</code> says why it leaves the first two kinds. A line an earlier
+<li><p><strong>Native reload applies removals before expansion.</strong> A constant that
+references a removed name sees the change on the first reload. Session
+overrides are preserved.</p>
+</li>
+<li><p><strong><code class="nw">wayu optimize</code> preserves startup order.</strong> With an <code class="nw">export --eval</code>
+loader, generators and completion setup stay in the startup file.
+Reassignments of plain constants and statements that would move across
+a generator also stay. A conflicting edit while waiting for the lock
+stops the command with exit <code class="nw">74</code>. Wayu also leaves lines in place when
+a condition controls loading, when only some shells load wayu or when
+moving a directory to the front of <code class="nw">PATH</code> or <code class="nw">fpath</code> would change its
+priority. Bash function bodies containing a literal brace (<code class="nw">echo }</code>)
+stay intact. A line an earlier
 version moved in one of these situations is now in wayu and may apply in
 other shells or with another priority than before: compare
 <code class="nw">wayu path list</code>, <code class="nw">wayu const list</code>, <code class="nw">wayu alias list</code> and
