@@ -7,7 +7,9 @@ class ConfigLockTest
   def run
     setup_test_env
     build_project
-    initialize_wayu
+    # A background Zsh bytecode publisher can legitimately take the lock
+    # between commands. Use Bash so only the explicit holder competes here.
+    initialize_wayu(shell: 'bash')
     @python = `command -v python3 2>/dev/null`.strip
     return puts('skipped: python3 not installed') if @python.empty?
 
@@ -37,7 +39,8 @@ class ConfigLockTest
       raise 'failed to lock' unless holder.gets
     end
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    stdout, err, status = TestCommand.capture3({'HOME' => @tmp_home, 'WAYU_LOCK_WAIT' => limit}, @wayu_bin, *args.split)
+    env = { 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'WAYU_LOCK_WAIT' => limit }
+    stdout, err, status = TestCommand.capture3(env, @wayu_bin, *args.split)
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
     if yield(stdout + err, status.exitstatus, elapsed, holder&.pid, stdout)
       @passed += 1

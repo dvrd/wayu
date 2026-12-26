@@ -15,7 +15,7 @@
 # Also: every unknown action word exits 64, `wayu toml` validates, and
 # `wayu toml keys` lists the file's real top-level keys.
 
-require 'open3'
+require 'timeout'
 require 'fileutils'
 require 'shellwords'
 require_relative 'test_helper'
@@ -24,7 +24,7 @@ class HelpExamplesIntegrationTest
   include WayuTestHelper
 
   ROOT = File.expand_path('../..', __dir__)
-  TIMEOUT = 10 # seconds; a watcher still running by then has parsed fine
+  TIMEOUT = 10
   EXIT_USAGE = 64
   PLACEHOLDER = /[<>\[\]|…]|\.\.\./.freeze
   SEARCH_WORDS = %w[search find f].freeze
@@ -111,34 +111,54 @@ class HelpExamplesIntegrationTest
   end
 
   # Runs a documented command line through sh (so quoting and $HOME behave as
-  # in a shell), with `wayu` replaced by the binary under test. Returns
-  # [stdout+stderr, status], status nil when it was still running at TIMEOUT.
+  # in a shell), with `wayu` replaced by the binary under test.
   def run_in(home, cmdline)
     bin = Shellwords.escape(@wayu_bin)
     script = cmdline.sub(/\Awayu(?=\s|\z)/, bin).gsub(/\$\(wayu(?=\s)/, "$(#{bin}")
-    out = ''
-    status = nil
-    Open3.popen2e(env_for(home), '/bin/sh', '-c', script,
-                  chdir: home, unsetenv_others: true, pgroup: true) do |stdin, io, thr|
-      # Interactive secret examples read their value from stdin in this harness.
-      stdin.puts('test-fixture-value') if cmdline.match?(/\Awayu const add \S+ --(?:secret|run-only)\z/)
-      stdin.close
-      reader = Thread.new { io.read }
-      if thr.join(TIMEOUT)
-        status = thr.value
-      else
-        begin
-          Process.kill('TERM', -thr.pid)
-          sleep 0.2
-          Process.kill('KILL', -thr.pid)
-        rescue Errno::ESRCH
-          nil
-        end
-        thr.join
-      end
-      out = reader.value.to_s
+    if cmdline.match?(/\Awayu (?:watch|reload|hot-reload)(?: start)?\z/)
+      return run_watcher(home, script)
     end
+
+    # Interactive secret examples read their value from stdin in this harness.
+    input = cmdline.match?(/\Awayu const add \S+ --(?:secret|run-only)\z/) ? "test-fixture-value\n" : ''
+    out, status = TestCommand.capture2e(env_for(home), '/bin/sh', '-c', script,
+                                        stdin_data: input, chdir: home, unsetenv_others: true)
     [out.force_encoding('UTF-8'), status]
+  end
+
+  # Watchers are the only examples intended to keep running. Wait for the
+  # actual startup message and signal only our unreaped child. A second
+  # signal to the old process group can fail after a clean shutdown on macOS.
+  def run_watcher(home, script)
+    log = File.join(home, 'watcher.log')
+    pid = Process.spawn(env_for(home), '/bin/sh', '-c', "exec #{script}", chdir: home,
+                        unsetenv_others: true, in: File::NULL, out: log, err: [:child, :out])
+    status = nil
+    Timeout.timeout(TIMEOUT) do
+      until File.read(log).include?('Hot reload watcher started')
+        status = Process.wait2(pid, Process::WNOHANG)&.last
+        raise "Watcher exited before startup: #{File.read(log)}" if status
+        sleep 0.02
+      end
+      Process.kill('TERM', pid)
+      status = Process.wait2(pid).last
+    end
+    unless status.termsig == Signal.list.fetch('TERM') && !File.exist?("#{home}/.local/share/wayu/watcher.pid")
+      raise "Watcher did not stop cleanly: #{status} #{File.read(log)}"
+    end
+    [File.read(log), nil]
+  ensure
+    if pid && !status
+      begin
+        # A timeout may have interrupted wait2 just after it reaped the child.
+        unless Process.waitpid(pid, Process::WNOHANG)
+          Process.kill('KILL', pid)
+          Process.wait(pid)
+        end
+      rescue Errno::ECHILD
+        # The watcher was already reaped.
+      end
+    end
   end
 
   def wayu_pristine(args)
@@ -296,7 +316,7 @@ class HelpExamplesIntegrationTest
     name = "#{e[:source]}: #{e[:cmd]}"
     expected = e[:comment][/\bexit (\d+)\b/, 1]&.to_i
     if st.nil?
-      check(name, !out.match?(/Unknown (command|option)|Unknown \w+ action/), "still running after #{TIMEOUT}s: #{out[0, 300]}")
+      check(name, expected.nil?, "expected exit #{expected} from a long-running watcher")
     elsif st.signaled?
       check(name, false, "killed by signal #{st.termsig}: #{out[0, 300]}")
     elsif expected
