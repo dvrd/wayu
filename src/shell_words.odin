@@ -643,13 +643,14 @@ shell_read_dq :: proc(
 				if e := shell_copy_expansion(s, i, line, w, dialect, true); len(e) > 0 {
 					return e
 				}
-				if native_parameters && strings.to_string(w.text)[opening] == '(' {
+				// The marker after the dollar sign records whether to split the result.
+				if native_parameters {
 					w.active[opening] = false
 				}
 				continue
 			}
 			if native_parameters {
-				shell_native_parameter(s, i, w)
+				shell_native_parameter(s, i, w, true)
 			} else {
 				wb_put(w, d, true); i^ += 1
 			}
@@ -726,12 +727,12 @@ shell_read_ansi_c :: proc(s: string, i: ^int, line: ^int, w: ^WordBuf) -> string
 // Delimit unbraced names before quote removal joins adjacent fragments:
 // "$HOME"'suffix' expands HOME alone.
 @(private = "file")
-shell_native_parameter :: proc(source: string, i: ^int, w: ^WordBuf) {
+shell_native_parameter :: proc(source: string, i: ^int, w: ^WordBuf, quoted := false) {
 	i^ += 1
 	start := i^
-	if start < len(source) && (strings.index_byte("?!#@0123456789", source[start]) >= 0) {
+	if start < len(source) && (strings.index_byte("?!#@*$0123456789", source[start]) >= 0) {
 		wb_put(w, '$', true)
-		wb_put(w, source[start], true)
+		wb_put(w, source[start], !quoted)
 		i^ += 1
 		return
 	}
@@ -740,7 +741,7 @@ shell_native_parameter :: proc(source: string, i: ^int, w: ^WordBuf) {
 		return
 	}
 	wb_put(w, '$', true)
-	wb_put(w, '{', true)
+	wb_put(w, '{', !quoted)
 	for i^ < len(source) && is_env_var_char(source[i^]) {
 		wb_put(w, source[i^], true)
 		i^ += 1
@@ -761,7 +762,15 @@ shell_expansion_end :: proc(text: string, start: int) -> int {
 	return i
 }
 
-native_default_word :: proc(text: string, status: int, s: ^Native_Session) -> (string, bool) {
+native_default_word :: proc(
+	text: string,
+	status: int,
+	s: ^Native_Session,
+	preview := false,
+) -> (
+	string,
+	bool,
+) {
 	b := strings.builder_make(context.temp_allocator)
 	i, line := 0, 1
 	for i < len(text) {
@@ -776,7 +785,7 @@ native_default_word :: proc(text: string, status: int, s: ^Native_Session) -> (s
 			return "", false
 		}
 
-		value, ok := native_expand(w, status, false, s)
+		value, ok := native_expand(w, status, false, s, preview = preview)
 		delete(w.text)
 		delete(w.active)
 		if !ok {

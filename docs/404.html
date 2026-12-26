@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!-- GitHub Pages serves this file for every address that does not exist, at
+     any depth: every link in it is absolute. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Page not found · wayu</title>
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="shortcut icon" href="/favicon.ico" />
+  <meta name="theme-color" content="#fbf9fa" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f0b0f" media="(prefers-color-scheme: dark)" />
+  <meta name="color-scheme" content="light dark" />
+  <link rel="preload" href="/fonts/recursive.woff2" as="font" type="font/woff2" crossorigin />
+  <script>
+    document.documentElement.classList.add('js');
+    try {
+      var t = localStorage.getItem('wayu-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/ui.css" />
+  <style>
+    main {
+      padding-block: clamp(48px, 9vw, 112px) clamp(56px, 9vw, 120px);
+    }
+
+    h1 {
+      max-width: 14ch;
+      font-size: clamp(2.5rem, 1.6rem + 4vw, 4.5rem);
+      font-weight: 850;
+      letter-spacing: -0.035em;
+      line-height: 1;
+    }
+
+    .lead {
+      max-width: 52ch;
+      margin-top: 18px;
+      color: var(--ink-2);
+      font-size: 1.125rem;
+    }
+
+    .term {
+      max-width: 46rem;
+      margin-top: 36px;
+    }
+
+    .go {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 40px;
+    }
+
+    .broken {
+      margin-top: 28px;
+      color: var(--ink-3);
+      font-size: 0.9375rem;
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="wayu home"><span class="brand-dot" aria-hidden="true"></span>wayu</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="/docs/">Docs</a>
+      </nav>
+      <div class="header-end">
+        <a class="btn btn--primary btn--sm" href="/#install">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <h1>There is no page at this address.</h1>
+      <p class="lead">The link may be old, or the address mistyped. Every docs page is listed on the docs overview.</p>
+      <div class="term">
+        <pre class="term-body term-body--wrap">wayu&gt; cd <span class="path">/this/page</span>
+cd: cannot enter <span class="path">/this/page</span>
+wayu: cd exited with status 1. The current command stopped.</pre>
+      </div>
+      <p class="go">
+        <a class="btn btn--primary" href="/docs/">Docs overview</a>
+        <a class="btn btn--line" href="/docs/quickstart/">Quickstart</a>
+        <a class="btn btn--line" href="/">Home</a>
+      </p>
+      <p class="broken">Followed a link on this site? <a href="https://github.com/dvrd/wayu/issues">Report it on GitHub</a>.</p>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var path = location.pathname;
+      try { path = decodeURIComponent(path); } catch (e) {}
+      if (path.length > 80) path = path.slice(0, 79) + '…';
+      document.querySelectorAll('.path').forEach(function (el) { el.textContent = path; });
+    })();
+  </script>
+</body>
+</html>

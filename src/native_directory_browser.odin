@@ -11,7 +11,7 @@ import "core:unicode/utf8"
 warp_jump :: proc(args: []string, session: ^Native_Session = nil) -> int {
 	cwd, err := os.get_working_directory(context.temp_allocator)
 	if err != nil {
-		return EXIT_OSERR
+		cwd = ""
 	}
 	dir := native_jump_match(cwd, args)
 	if dir == "" {
@@ -252,7 +252,7 @@ warp_editor :: proc(path: string) -> int {
 	context.temp_allocator = fail_stop_arena(&arena_stop, &arena)
 	tui_init()
 	defer tui_cleanup()
-	width, height, _ := get_terminal_size(probe = false)
+	width, height, _ := get_terminal_size()
 	screen := screen_create(width, height)
 	defer screen_destroy(&screen)
 	filter: [dynamic]u8
@@ -288,7 +288,7 @@ warp_editor :: proc(path: string) -> int {
 			}
 			dirty := true
 			for {
-				w, h, _ := get_terminal_size(probe = false)
+				w, h, _ := get_terminal_size()
 				if w != screen.width || h != screen.height {
 					screen_resize(&screen, w, h)
 					full = true

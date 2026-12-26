@@ -4,6 +4,10 @@ require_relative 'entry_model'
 
 module PublicationPhases
   def self.build(dir)
+    if (prebuilt = ENV['WAYU_TEST_PREBUILT_DIR'])
+      return File.expand_path('wayu-phase', prebuilt)
+    end
+
     path = File.join(dir, 'wayu-phase')
     raise 'instrumented build failed' unless system('odin', 'build', 'src', '-define:WAYU_TEST_PUBLICATION_PHASES=true', "-out:#{path}")
     path

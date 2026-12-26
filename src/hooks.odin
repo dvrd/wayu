@@ -217,6 +217,10 @@ hook_render_command_ex :: proc(
 	// Inside '...': is the inner shell's text within "..."? Kept across
 	// adjacent quoted segments of the same word ('sh -c "a'"$x"' {v}"').
 	inner_double := false
+	// A substitution starts another shell quoting context. A placeholder
+	// in it cannot be quoted using the outer command's quote state.
+	substitution_depth := 0
+	backtick := false
 	i := 0
 	outer: for i < len(cmd) {
 		c := cmd[i]
@@ -227,6 +231,9 @@ hook_render_command_ex :: proc(
 				}
 				ref := strings.concatenate({"${", p.env, "}"}, context.temp_allocator)
 				switch {
+				case substitution_depth > 0 || backtick:
+					if double_token == "" do double_token = p.token
+					strings.write_string(&b, ref)
 				case in_single && inner_double:
 					// "..." inside '...': the inner shell expands the value
 					// there and a shell nested in it (`sh -c 'sh -c "echo
@@ -257,6 +264,17 @@ hook_render_command_ex :: proc(
 				continue outer
 			}
 		}
+		if !in_single {
+			switch {
+			case c == 0x60:
+				backtick = !backtick
+			case c == '(' && (substitution_depth > 0 || (i > 0 && cmd[i - 1] == '$')):
+				substitution_depth += 1
+			case c == ')' && substitution_depth > 0:
+				substitution_depth -= 1
+			}
+		}
+
 		switch {
 		case in_single:
 			// The text is a script for an inner shell: track its "..."
@@ -703,7 +721,13 @@ edit_hooks_config :: proc() {
 	hook_path := fmt.aprintf("%s/%s", wayu.config, HOOK_CONFIG_FILE)
 	defer delete(hook_path)
 
-	if !os.exists(hook_path) {
+	if wayu.dry_run {
+		print_dry_run_lines(fmt.tprintf("Would edit %s", hook_path))
+		return
+	}
+
+	existing := os.exists(hook_path)
+	if !existing {
 		// Create example hooks file
 		example := `# wayu hooks configuration
 # Uncomment and modify lines to enable hooks
@@ -732,16 +756,13 @@ edit_hooks_config :: proc() {
 # Seconds a hook may run before it is killed (default 30)
 # timeout = 30
 `
-		write_ok := safe_write_file(hook_path, transmute([]byte)(example))
-		if !write_ok {
+		if create_file_exclusive(hook_path, example, 0o600) != .NONE {
 			print_error("Failed to create hooks config")
 			wayu_exit(EXIT_IOERR)
 		}
 	}
 
-	// Open in editor (inherits the terminal; see launch_editor).
-	print_info("Opening hooks config in %s...", editor_command())
-	if !launch_editor(hook_path) {
+	if _, ok := editor_maybe_open(hook_path, backup = existing); !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
 }

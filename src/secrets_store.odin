@@ -33,14 +33,20 @@ import "core:encoding/base64"
 import "core:encoding/json"
 import "core:fmt"
 import "core:hash"
+import "core:math/rand"
 import "core:mem/virtual"
 import "core:os"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
 
 SECRETS_STORE_FILE :: "secrets.json"
+// Bound memory while reading stdin, before encryption and base64 encoding.
+// The separately checked aggregate limit is shared with the store reader.
+SECRET_VALUE_BYTES_MAX :: 1024 * 1024
+SECRET_VALUE_TOO_LARGE :: "Secret input exceeds the 1 MiB limit"
 SECRETS_CIPHER :: "chacha20poly1305"
 SECRETS_VERSION :: 1 // one machine: the master key is the data key
 SECRETS_VERSION_MULTI :: 2 // + recipients (secrets_recipients.odin), opt-in
@@ -249,10 +255,9 @@ secrets_store_parse :: proc(text: string) -> (store: Secrets_Store, err: string)
 	if v_ok && version > SECRETS_VERSION_MAX {
 		// A newer format (e.g. a store another machine upgraded): name the
 		// fix instead of calling the file malformed.
-		return {}, fmt.tprintf(
-			"version %d was written by a newer wayu (this one reads up to version %d): upgrade wayu on this machine (brew upgrade wayu, or see the README's Upgrade section)",
-			version,
-			SECRETS_VERSION_MAX,
+		return {}, newer_data_version(
+			fmt.tprintf("%d", version),
+			fmt.tprintf("%d", SECRETS_VERSION_MAX),
 		)
 	}
 	if !v_ok {
@@ -397,11 +402,12 @@ secrets_store_format :: proc(s: ^Secrets_Store, allocator := context.allocator) 
 
 // Read <data>/secrets.json. A missing file is an empty store; an unreadable
 // or malformed one is an error (never treated as empty).
-secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string) {
+secrets_store_load :: proc(recover := true) -> (store: Secrets_Store, exists: bool, err: string) {
 	path := secrets_store_path()
-	if os.exists(secrets_rekey_pending_path()) {
-		secrets_rekey_recover()
+	if recover && !secrets_rekey_ready() {
+		return {}, true, SECRETS_REKEY_PENDING_ERROR
 	}
+
 	if !os.exists(path) {
 		return {}, false, ""
 	}
@@ -418,8 +424,8 @@ secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string
 }
 
 // secrets_store_load, exiting EXIT_CONFIG on a malformed store.
-secrets_store_load_or_exit :: proc() -> (store: Secrets_Store, exists: bool) {
-	s, ex, err := secrets_store_load()
+secrets_store_load_or_exit :: proc(recover := true) -> (store: Secrets_Store, exists: bool) {
+	s, ex, err := secrets_store_load(recover)
 	if len(err) > 0 {
 		print_error_simple("%s", err)
 		wayu_exit(EXIT_CONFIG)
@@ -445,8 +451,20 @@ secrets_store_save :: proc(s: ^Secrets_Store) -> (ok: bool, err: string) {
 
 // Write the store text to `path` (atomic, 0600), creating the data dir.
 secrets_store_write_to :: proc(path: string, s: ^Secrets_Store) -> (ok: bool, err: string) {
+	if len(s.recipients) > SECRETS_MAX_RECIPIENTS {
+		return false, fmt.tprintf(
+			"secrets.json supports up to %d recipients",
+			SECRETS_MAX_RECIPIENTS,
+		)
+	}
+
 	text := secrets_store_format(s)
 	defer delete(text)
+
+	if len(text) > CONFIG_FILE_BYTES_MAX {
+		return false, "secrets.json would exceed the 16 MiB read limit"
+	}
+
 	// A data dir created here is 0700 (it holds secrets.json).
 	if dok, derr := private_dir_make(wayu.data); !dok {
 		return false, fmt.tprintf("I/O error: %s", derr)
@@ -503,6 +521,45 @@ secrets_store_file_opens_with :: proc(path: string, key: [SECRETS_KEY_SIZE]byte)
 	return len(perr) == 0 && secrets_store_opens_with(&s, key)
 }
 
+// The pending file always lives beside the data-dir link. If the real
+// target is elsewhere (even on a different volume), publish through the
+// regular atomic writer, then discard the recovery copy.
+@(private = "file")
+secrets_publish_pending :: proc(pending: string) -> os.Error {
+	path := secrets_store_path()
+	if !is_regular_file_nofollow(pending) {
+		return os.General_Error.Invalid_Path
+	}
+
+	if !is_symlink_nofollow(path) {
+		return os.rename(pending, path)
+	}
+
+	data, err := read_entire_file_capped(pending, context.allocator)
+	if err != nil {
+		return err
+	}
+	defer delete(data)
+
+	write_file_atomic(path, data) or_return
+	restrict_file_mode(path)
+	return os.remove(pending)
+}
+
+SECRETS_REKEY_PENDING_ERROR :: "Cannot finish an interrupted rekey. Check the key backend and secrets.json.rekey before retrying"
+
+// Never prepare a rollback snapshot or a new write against the old
+// ciphertext while the backend may already hold the replacement key.
+secrets_rekey_ready :: proc() -> bool {
+	pending := secrets_rekey_pending_path()
+	if wayu.dry_run || !os.exists(pending) {
+		return true
+	}
+
+	secrets_rekey_recover()
+	return !os.exists(pending)
+}
+
 // An interrupted rekey left secrets.json.rekey: if its values decrypt with
 // the stored key, the key was already replaced, so the pending store is
 // moved into place; if secrets.json still decrypts with it, the key was not
@@ -537,21 +594,23 @@ secrets_rekey_recover :: proc() {
 	if status != .OK {
 		return
 	}
-	if secrets_store_opens_with(&ps, key) {
-		if os.rename(pending, secrets_store_path()) == nil {
-			secrets_cache_invalidate()
-		}
-		return
-	}
+	// Prefer the live store if a crash left two copies under the same
+	// key. The pending copy must never replace a later write.
 	if secrets_store_file_opens_with(secrets_store_path(), key) {
 		os.remove(pending)
+		return
+	}
+
+	if secrets_store_opens_with(&ps, key) && secrets_publish_pending(pending) == nil {
+		secrets_cache_invalidate()
+		backup_drop_secrets_companions()
 	}
 }
 
 // Names in the store (sorted, temp-allocated). Empty on a missing or
 // malformed store: callers that must report errors load the store.
 secrets_names :: proc() -> []string {
-	s, _, err := secrets_store_load()
+	s, _, err := secrets_store_load(recover = false)
 	if len(err) > 0 {
 		return {}
 	}
@@ -575,6 +634,7 @@ secrets_names :: proc() -> []string {
 // (keystore_decode_item; "" for a moved 6.0 key).
 secrets_key_load_item :: proc(
 	backend: Secrets_Backend,
+	migrate := true,
 ) -> (
 	key: [SECRETS_KEY_SIZE]byte,
 	state: string,
@@ -600,6 +660,10 @@ secrets_key_load_item :: proc(
 	if len(perr) > 0 || !secrets_store_opens_with(&s, old) {
 		return
 	}
+	if !migrate || wayu.dry_run {
+		return old, "", .OK, ""
+	}
+
 	if saved, serr := keystore_save(backend, old, false); !saved {
 		return key, "", .UNAVAILABLE, fmt.tprintf(
 			"could not move the wayu 6.0 master key to account %s: %s",
@@ -707,6 +771,10 @@ secrets_set :: proc(
 	ok: bool,
 	err: string,
 ) {
+	if len(value) > SECRET_VALUE_BYTES_MAX {
+		return false, false, SECRET_VALUE_TOO_LARGE
+	}
+
 	s, _, lerr := secrets_store_load()
 	if len(lerr) > 0 {
 		return false, false, lerr
@@ -800,14 +868,14 @@ secrets_private_run_dir :: proc() -> string {
 	return fmt.tprintf("%s/run", wayu.data)
 }
 
-// `${XDG_RUNTIME_DIR:-${TMPDIR:-<data>/run}}` with one trailing '/'
-// removed — the same expression core.<ext> evaluates (temp-allocated).
+// Only absolute runtime bases make sense across shells with different
+// working directories. Mirror the order in emit_secrets_loader.
 secrets_runtime_base :: proc() -> string {
 	base := os.get_env("XDG_RUNTIME_DIR", context.temp_allocator)
-	if len(base) == 0 {
+	if !strings.has_prefix(base, "/") {
 		base = os.get_env("TMPDIR", context.temp_allocator)
 	}
-	if len(base) == 0 {
+	if !strings.has_prefix(base, "/") {
 		base = secrets_private_run_dir()
 	}
 	if len(base) > 1 && strings.has_suffix(base, "/") {
@@ -841,12 +909,12 @@ secrets_cache_dir :: proc() -> string {
 
 // <runtime>/wayu-<uid>/secrets-<id>.<ext> (temp-allocated).
 secrets_cache_path :: proc(shell: ShellType) -> string {
-	return fmt.tprintf(
-		"%s/secrets-%s.%s",
-		secrets_cache_dir(),
-		secrets_cache_id(),
-		get_shell_extension(shell),
-	)
+	return fmt.tprintf("%s/%s", secrets_cache_dir(), secrets_cache_filename(shell))
+}
+
+@(private = "file")
+secrets_cache_filename :: proc(shell: ShellType) -> string {
+	return fmt.tprintf("secrets-%s.%s", secrets_cache_id(), get_shell_extension(shell))
 }
 
 // Create (0700) or verify the cache dir: a real directory (not a symlink),
@@ -855,11 +923,11 @@ secrets_cache_dir_ensure :: proc(dir: string) -> (ok: bool, err: string) {
 	// The private base under the data dir is ours to create (0700).
 	run := secrets_private_run_dir()
 	if strings.has_prefix(dir, run) && len(dir) > len(run) && dir[len(run)] == '/' {
-		crun := strings.clone_to_cstring(run, context.temp_allocator)
-		if posix.mkdir(crun, posix.S_IRWXU) != .OK && posix.errno() != .EEXIST {
-			return false, fmt.tprintf("cannot create %s: %s", run, posix.strerror(posix.errno()))
+		if rok, rerr := private_dir_ensure(run); !rok {
+			return false, rerr
 		}
 	}
+
 	cdir := strings.clone_to_cstring(dir, context.temp_allocator)
 	if posix.mkdir(cdir, posix.S_IRWXU) != .OK && posix.errno() != .EEXIST {
 		return false, fmt.tprintf("cannot create %s: %s", dir, posix.strerror(posix.errno()))
@@ -956,7 +1024,7 @@ secrets_cache_dirs_known :: proc() -> []string {
 	}
 	add(&dirs, secrets_cache_dir())
 	for var in ([]string{"XDG_RUNTIME_DIR", "TMPDIR"}) {
-		if base := os.get_env(var, context.temp_allocator); len(base) > 0 {
+		if base := os.get_env(var, context.temp_allocator); strings.has_prefix(base, "/") {
 			add(&dirs, uid_dir(base))
 		}
 	}
@@ -965,8 +1033,9 @@ secrets_cache_dirs_known :: proc() -> []string {
 	if data, err := read_entire_file_capped(secrets_cache_dirs_file(), context.temp_allocator);
 	   err == nil {
 		text := string(data)
+		suffix := fmt.tprintf("/wayu-%d", posix.getuid())
 		for line in strings.split_lines_iterator(&text) {
-			if strings.has_prefix(line, "/") {
+			if strings.has_prefix(line, "/") && strings.has_suffix(line, suffix) {
 				add(&dirs, line)
 			}
 		}
@@ -983,6 +1052,10 @@ secrets_cache_dir_record :: proc(dir: string) {
 		return
 	}
 	path := secrets_cache_dirs_file()
+	if is_symlink_nofollow(path) {
+		return
+	}
+
 	old: string
 	if data, err := read_entire_file_capped(path, context.temp_allocator); err == nil {
 		old = string(data)
@@ -1003,26 +1076,201 @@ secrets_cache_dir_record :: proc(dir: string) {
 	}
 }
 
-// Remove every shell's cache for this data dir (store changed, rekey, lock)
-// from every dir one may be in (secrets_cache_dirs_known). A dir is only
-// entered when lstat shows a real directory owned by us; unlink never
-// follows a symlinked cache file.
+// Cache operations stay relative to the verified directory descriptor,
+// including the final rename and cleanup. Never follow cache symlinks or
+// copy existing file permissions onto plaintext.
+@(private = "file")
+secrets_cache_open_dir :: proc(dir: string, writing: bool) -> posix.FD {
+	fd := posix.open(
+		strings.clone_to_cstring(dir, context.temp_allocator),
+		{.DIRECTORY, .NOFOLLOW, .CLOEXEC},
+	)
+	if fd < 0 {
+		return -1
+	}
+
+	st: posix.stat_t
+	if posix.fstat(fd, &st) != .OK ||
+	   !posix.S_ISDIR(st.st_mode) ||
+	   st.st_uid != posix.getuid() ||
+	   (writing && st.st_mode & (posix.S_IRWXG | posix.S_IRWXO) != {}) {
+		posix.close(fd)
+		return -1
+	}
+
+	return fd
+}
+
+// Temporary names match the cache writer and older write_file_atomic
+// releases. A writer still publishing its file must get to finish.
+@(private = "file")
+secrets_cache_abandoned :: proc(name, prefix: string) -> bool {
+	if !strings.has_prefix(name, prefix) {
+		return false
+	}
+
+	tail := name[len(prefix):]
+	dot := strings.index_byte(tail, '.')
+	if dot <= 0 || dot > 10 || len(tail) <= dot + 1 || len(tail) > dot + 17 {
+		return false
+	}
+
+	for c in tail[:dot] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	for c in tail[dot + 1:] {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+			return false
+		}
+	}
+
+	pid, ok := strconv.parse_int(tail[:dot], 10)
+	if !ok || pid < 1 || pid > int(max(posix.pid_t)) {
+		return false
+	}
+
+	return posix.kill(posix.pid_t(pid), {}) != .OK && posix.errno() == .ESRCH
+}
+
+// Count or sweep incomplete writes belonging to this data directory.
+@(private = "file")
+secrets_cache_temps :: proc(fd: posix.FD, clean: bool) -> (count: int) {
+	copy := posix.dup(fd)
+	if copy < 0 {
+		return
+	}
+
+	d := posix.fdopendir(copy)
+	if d == nil {
+		posix.close(copy)
+		return
+	}
+	defer posix.closedir(d)
+
+	prefixes := [?]string {
+		fmt.tprintf(".%s.tmp.", secrets_cache_filename(.ZSH)),
+		fmt.tprintf(".%s.tmp.", secrets_cache_filename(.BASH)),
+		fmt.tprintf(".%s.tmp.", secrets_cache_filename(.FISH)),
+	}
+
+	for e := posix.readdir(d); e != nil; e = posix.readdir(d) {
+		name := cstring(&e.d_name[0])
+		for prefix in prefixes {
+			if !secrets_cache_abandoned(string(name), prefix) {
+				continue
+			}
+
+			st: posix.stat_t
+			if posix.fstatat(fd, name, &st, {.SYMLINK_NOFOLLOW}) == .OK &&
+			   posix.S_ISREG(st.st_mode) &&
+			   st.st_uid == posix.getuid() &&
+			   (!clean || posix.unlinkat(fd, name, {}) == .OK) {
+				count += 1
+			}
+
+			break
+		}
+	}
+
+	return
+}
+
+// Remove every shell's cache for this data dir, including abandoned
+// temporary files. Invalidate even if the owner has widened the dir mode.
 secrets_cache_invalidate :: proc() -> (removed: int) {
 	for dir in secrets_cache_dirs_known() {
-		st: posix.stat_t
-		if posix.lstat(strings.clone_to_cstring(dir, context.temp_allocator), &st) != .OK ||
-		   !posix.S_ISDIR(st.st_mode) ||
-		   st.st_uid != posix.getuid() {
+		fd := secrets_cache_open_dir(dir, false)
+		if fd < 0 {
 			continue
 		}
+		defer posix.close(fd)
+
 		for sh in ([]ShellType{.ZSH, .BASH, .FISH}) {
-			p := fmt.tprintf("%s/secrets-%s.%s", dir, secrets_cache_id(), get_shell_extension(sh))
-			if posix.unlink(strings.clone_to_cstring(p, context.temp_allocator)) == .OK {
+			name := strings.clone_to_cstring(secrets_cache_filename(sh), context.temp_allocator)
+			if posix.unlinkat(fd, name, {}) == .OK {
 				removed += 1
 			}
 		}
+
+		removed += secrets_cache_temps(fd, true)
 	}
+
 	return
+}
+
+// A private temporary is created as 0600 even when replacing a file
+// with a wider mode. All operations refer to the same open directory.
+@(private = "file")
+secrets_cache_publish :: proc(
+	dir: posix.FD,
+	name: string,
+	content: string,
+	store_mtime: i64,
+) -> bool {
+	fd: posix.FD = -1
+	tmp: cstring
+	mode := posix.mode_t{.IRUSR, .IWUSR}
+
+	for _ in 0 ..< 8 {
+		tmp = strings.clone_to_cstring(
+			fmt.tprintf(".%s.tmp.%d.%x", name, os.get_pid(), rand.uint64()),
+			context.temp_allocator,
+		)
+		fd = posix.openat(dir, tmp, {.WRONLY, .CREAT, .EXCL, .NOFOLLOW, .CLOEXEC}, mode)
+		if fd >= 0 || posix.errno() != .EEXIST {
+			break
+		}
+	}
+
+	if fd < 0 {
+		return false
+	}
+	defer posix.close(fd)
+
+	published := false
+	defer if !published {
+		posix.unlinkat(dir, tmp, {})
+	}
+
+	rest := transmute([]byte)content
+	for len(rest) > 0 {
+		n := posix.write(fd, raw_data(rest), uint(len(rest)))
+		if n < 0 && posix.errno() == .EINTR {
+			continue
+		}
+
+		if n <= 0 {
+			return false
+		}
+
+		rest = rest[n:]
+	}
+
+	// Some shells compare whole seconds for -nt.
+	mtime := max(time.now()._nsec / 1e9, store_mtime / 1e9 + 1)
+	stamp := posix.timespec {
+		tv_sec = auto_cast mtime,
+	}
+
+	times := [2]posix.timespec{stamp, stamp}
+
+	if posix.fchmod(fd, mode) != .OK ||
+	   posix.futimens(fd, &times) != .OK ||
+	   posix.fsync(fd) != .OK {
+		return false
+	}
+
+	target := strings.clone_to_cstring(name, context.temp_allocator)
+	if posix.renameat(dir, tmp, dir, target) != .OK {
+		return false
+	}
+
+	published = true
+	_ = posix.fsync(dir)
+	return true
 }
 
 // Decrypt everything and write the cache for `shell`. The cache's mtime is
@@ -1090,7 +1338,10 @@ secrets_cache_write_once :: proc(
 		return "", false, lerr, false
 	}
 	defer secrets_store_destroy(&s)
-	path = secrets_cache_path(shell)
+
+	dir := secrets_cache_dir()
+	name := secrets_cache_filename(shell)
+	path = fmt.tprintf("%s/%s", dir, name)
 	if !exists {
 		return path,
 			false,
@@ -1102,12 +1353,14 @@ secrets_cache_write_once :: proc(
 	names := make([dynamic]string, 0, len(s.entries), context.temp_allocator)
 	values := make([dynamic]string, 0, len(s.entries), context.temp_allocator)
 	defer for v in values {secrets_wipe(v)}
+
 	if secrets_session_count(&s) > 0 {
 		key, kok, kerr := secrets_key_for_read(&s)
 		if !kok {
 			return path, false, kerr, false
 		}
 		defer crypto.zero_explicit(&key, size_of(key))
+
 		for e in s.entries {
 			if e.run_only {
 				continue
@@ -1124,38 +1377,29 @@ secrets_cache_write_once :: proc(
 		secrets_cache_race_hook()
 	}
 
-	dir := secrets_cache_dir()
+	// Verify precisely the directory selected before the backend call.
 	if dok, derr := secrets_cache_dir_ensure(dir); !dok {
 		return path, false, derr, false
 	}
-	secrets_cache_dir_record(dir)
-	// write_file_atomic follows symlinks: never write decrypted values
-	// through one (or keep a planted link the loader would refuse).
-	if st: posix.stat_t;
-	   posix.lstat(strings.clone_to_cstring(path, context.temp_allocator), &st) == .OK &&
-	   !posix.S_ISREG(st.st_mode) {
-		if rerr := os.remove(path); rerr != nil {
-			return path, false, fmt.tprintf("cannot replace %s: %v", path, rerr), false
-		}
+
+	fd := secrets_cache_open_dir(dir, true)
+	if fd < 0 {
+		return path, false, fmt.tprintf("cannot open a private cache directory at %s", dir), false
 	}
+	defer posix.close(fd)
+
+	secrets_cache_dir_record(dir)
+	_ = secrets_cache_temps(fd, true)
 	content := secrets_cache_content(shell, names[:], values[:])
 	defer secrets_wipe(content)
-	if werr := write_file_atomic(path, transmute([]byte)content); werr != nil {
-		return path, false, fmt.tprintf("cannot write %s: %v", path, werr), false
-	}
-	restrict_file_mode(path)
 
-	// Newer than the store we read, in whole seconds (some shells' -nt).
-	mtime := time.now()
-	after := time.from_nanoseconds((before.mtime / 1e9 + 1) * 1e9)
-	if time.diff(mtime, after) > 0 {
-		mtime = after
+	if !secrets_cache_publish(fd, name, content, before.mtime) {
+		return path, false, fmt.tprintf("cannot write %s", path), false
 	}
-	_ = os.chtimes(path, mtime, mtime)
 
 	// The store changed since it was read: these values may be stale.
 	if now, _ := secrets_store_stamp(); now != before {
-		os.remove(path)
+		posix.unlinkat(fd, strings.clone_to_cstring(name, context.temp_allocator), {})
 		return path, false, "", true
 	}
 	return path, true, "", false
@@ -1178,7 +1422,7 @@ secrets_session_count :: proc(s: ^Secrets_Store) -> (n: int) {
 // Does the store hold any value the shell exports? (Decides whether core
 // gets the loader; a store of only run-only secrets needs none.)
 secrets_store_nonempty :: proc() -> bool {
-	s, _, err := secrets_store_load()
+	s, _, err := secrets_store_load(recover = false)
 	if len(err) > 0 {
 		return false
 	}
@@ -1206,104 +1450,114 @@ emit_secrets_loader :: proc(b: ^strings.Builder, shell: ShellType, sep := "\n") 
 	if len(bin) == 0 {
 		bin = "wayu"
 	}
-	// The cache is only trusted in a directory we own that is not a symlink
-	// and has no group/other permission bits (else <data>/run/wayu-<uid>,
-	// the same choice secrets_cache_dir makes),
-	// and only when the file itself is ours, not a symlink, and newer than
-	// the store. There is no shared /tmp default: <data>/run instead.
-
+	// Each shell selects the same absolute runtime bases as Wayu. On a
+	// miss, check the directory again after the helper has finished. Its
+	// result is usable only if the helper succeeded and the file is fresh.
 	if shell == .FISH {
 		fq :: proc(s: string) -> string {return escape_fish_string(s, context.temp_allocator)}
-		qstore := fq(store)
+		private := fmt.tprintf(
+			`begin; test "$_wayu_sd" != %s; or not test -L %s; end; and test -d "$_wayu_sd"; and not test -L "$_wayu_sd"; and test -O "$_wayu_sd"; and string match -qr -- '^d...------' (command ls -ldn -- "$_wayu_sd" 2>/dev/null)`,
+			fq(fallback),
+			fq(run),
+		)
+		fresh := fmt.tprintf(
+			`test -f %s; and test -f "$_wayu_sc"; and test -O "$_wayu_sc"; and not test -L "$_wayu_sc"; and test "$_wayu_sc" -nt %s`,
+			fq(store),
+			fq(store),
+		)
 		fmt.sbprintln(b, "# === Secrets (encrypted store, per-session cache) ===")
-		fmt.sbprintfln(b, "set -l _wayu_sc %s", fq(run))
+		fmt.sbprintfln(b, "set -l _wayu_sd %s", fq(run))
 		fmt.sbprintln(
 			b,
-			`if test -n "$XDG_RUNTIME_DIR"; set _wayu_sc $XDG_RUNTIME_DIR; else if test -n "$TMPDIR"; set _wayu_sc $TMPDIR; end`,
+			`if string match -q '/*' -- "$XDG_RUNTIME_DIR"; set _wayu_sd "$XDG_RUNTIME_DIR"; else if string match -q '/*' -- "$TMPDIR"; set _wayu_sd "$TMPDIR"; end`,
 		)
 		fmt.sbprintfln(
 			b,
-			"set _wayu_sc (string replace -r '(.)/$' '$1' -- $_wayu_sc)%s",
+			`set _wayu_sd (string replace -r '(.)/$' '$1' -- "$_wayu_sd")%s`,
 			fq(uid_dir),
 		)
-		// fish has no fork-free way to read a mode: one `ls` when the dir
-		// exists.
-		fmt.sbprintln(
-			b,
-			"if test -L $_wayu_sc; or begin; test -e $_wayu_sc; and begin; not test -d $_wayu_sc; or not test -O $_wayu_sc; or not string match -qr -- '^d...------' (command ls -ldn -- $_wayu_sc 2>/dev/null); end; end",
-		)
-		fmt.sbprintfln(b, "    set _wayu_sc %s", fq(fallback))
+		fmt.sbprintln(b, "set -l _wayu_safe 0")
+		fmt.sbprintfln(b, "if %s", private)
+		fmt.sbprintln(b, "    set _wayu_safe 1")
+		fmt.sbprintln(b, `else if test -e "$_wayu_sd"; or test -L "$_wayu_sd"`)
+		fmt.sbprintfln(b, "    set _wayu_sd %s", fq(fallback))
+		fmt.sbprintfln(b, "    if %s; set _wayu_safe 1; end", private)
 		fmt.sbprintln(b, "end")
-		fmt.sbprintfln(b, "set _wayu_sc $_wayu_sc%s", fq(file))
+		fmt.sbprintfln(b, `set -l _wayu_sc "$_wayu_sd"%s`, fq(file))
+		fmt.sbprintfln(b, "if test $_wayu_safe = 1; and %s", fresh)
+		fmt.sbprintln(b, `    source "$_wayu_sc"`)
+		fmt.sbprintln(b, "else")
+		fmt.sbprintfln(b, "    if test -f %s; and test -x %s", fq(bin), fq(bin))
 		fmt.sbprintfln(
 			b,
-			"if not test -O $_wayu_sc; or test -L $_wayu_sc; or not test $_wayu_sc -nt %s",
-			qstore,
-		)
-		fmt.sbprintfln(
-			b,
-			"    command %s secrets cache --shell fish </dev/null >/dev/null",
+			"        command %s secrets cache --shell fish </dev/null >/dev/null",
 			fq(bin),
 		)
+		fmt.sbprintln(b, "    else")
+		fmt.sbprintln(b, "        command wayu secrets cache --shell fish </dev/null >/dev/null")
+		fmt.sbprintln(b, "    end")
+		fmt.sbprintfln(b, `    and begin; %s; end; and %s; and source "$_wayu_sc"`, private, fresh)
 		fmt.sbprintln(b, "end")
-		fmt.sbprintfln(
-			b,
-			"if test -O $_wayu_sc; and not test -L $_wayu_sc; and test $_wayu_sc -nt %s; source $_wayu_sc; end",
-			qstore,
-		)
-		fmt.sbprintln(b, "set -e _wayu_sc")
+		fmt.sbprintln(b, "set -e _wayu_sc _wayu_sd _wayu_safe")
 		fmt.sbprintln(b)
 		return
 	}
 
 	sq :: proc(s: string) -> string {return shell_single_quote(s, context.temp_allocator)}
-	// "$_wayu_sc" is a dir with no group/other permission bits. zsh: a glob
-	// qualifier (no fork; `/` does not follow a symlink). bash cannot read a
-	// mode without a fork: one `ls` when the dir exists.
-	private_dir :=
-		`() { emulate -L zsh; local -a m; m=( $1(N/f:go-rwx:) ); (( $#m )); } "$_wayu_sc"` if \
+	// zsh can check permissions without forking. Bash and fish use ls.
+	mode :=
+		`() { emulate -L zsh; local -a m; m=( $1(N/f:go-rwx:) ); (( $#m )); } "$_wayu_sd"` if \
 			shell == .ZSH else \
-			`case $(command ls -ldn -- "$_wayu_sc" 2>/dev/null) in d???------*) true ;; *) false ;; esac`
-	fresh := strings.concatenate(
-		{`[ -O "$_wayu_sc" ] && [ ! -h "$_wayu_sc" ] && [ "$_wayu_sc" -nt `, sq(store), " ]"},
+			`case $(command ls -ldn -- "$_wayu_sd" 2>/dev/null) in d???------*) true ;; *) false ;; esac`
+	private := strings.concatenate(
+		{
+			`{ [ "$_wayu_sd" != `,
+			sq(fallback),
+			" ] || [ ! -h ",
+			sq(run),
+			` ]; } && [ -d "$_wayu_sd" ] && [ ! -h "$_wayu_sd" ] && [ -O "$_wayu_sd" ] && `,
+			mode,
+		},
 		context.temp_allocator,
 	)
+	fresh := fmt.tprintf(
+		`[ -f %s ] && [ -f "$_wayu_sc" ] && [ -O "$_wayu_sc" ] && [ ! -h "$_wayu_sc" ] && [ "$_wayu_sc" -nt %s ]`,
+		sq(store),
+		sq(store),
+	)
+	helper := fmt.tprintf(
+		`if [ -f %s ] && [ -x %s ]; then command %s secrets cache --shell %s; else command wayu secrets cache --shell %s; fi </dev/null >/dev/null`,
+		sq(bin),
+		sq(bin),
+		sq(bin),
+		ext,
+		ext,
+	)
 	lines := [?]string {
-		strings.concatenate(
-			{`_wayu_sc=${XDG_RUNTIME_DIR:-${TMPDIR:-`, sq(run), "}}"},
-			context.temp_allocator,
+		fmt.tprintf(
+			`case "${{XDG_RUNTIME_DIR-}}" in /*) _wayu_sd=$XDG_RUNTIME_DIR ;; *) case "${{TMPDIR-}}" in /*) _wayu_sd=$TMPDIR ;; *) _wayu_sd=%s ;; esac ;; esac`,
+			sq(run),
 		),
-		`[ "$_wayu_sc" = / ] || _wayu_sc=${_wayu_sc%/}`,
-		strings.concatenate({`_wayu_sc="$_wayu_sc"`, sq(uid_dir)}, context.temp_allocator),
-		strings.concatenate(
-			{
-				`if [ -h "$_wayu_sc" ] || { [ -e "$_wayu_sc" ] && { [ ! -d "$_wayu_sc" ] || [ ! -O "$_wayu_sc" ] || ! `,
-				private_dir,
-				`; }; }; then _wayu_sc=`,
-				sq(fallback),
-				"; fi",
-			},
-			context.temp_allocator,
+		`[ "$_wayu_sd" = / ] || _wayu_sd=${_wayu_sd%/}`,
+		fmt.tprintf(`_wayu_sd="$_wayu_sd"%s`, sq(uid_dir)),
+		"_wayu_safe=0",
+		fmt.tprintf(
+			`if %s; then _wayu_safe=1; elif [ -e "$_wayu_sd" ] || [ -h "$_wayu_sd" ]; then _wayu_sd=%s; if %s; then _wayu_safe=1; fi; fi`,
+			private,
+			sq(fallback),
+			private,
 		),
-		strings.concatenate({`_wayu_sc="$_wayu_sc"`, sq(file)}, context.temp_allocator),
-		strings.concatenate(
-			{
-				"{ ",
-				fresh,
-				"; } || command ",
-				sq(bin),
-				" secrets cache --shell ",
-				ext,
-				" </dev/null >/dev/null",
-			},
-			context.temp_allocator,
+		fmt.tprintf(`_wayu_sc="$_wayu_sd"%s`, sq(file)),
+		fmt.tprintf(
+			`if [ "$_wayu_safe" = 1 ] && %s; then source "$_wayu_sc"; elif %s && %s && %s; then source "$_wayu_sc"; fi`,
+			fresh,
+			helper,
+			private,
+			fresh,
 		),
-		strings.concatenate(
-			{"if ", fresh, `; then source "$_wayu_sc"; fi`},
-			context.temp_allocator,
-		),
-		"unset _wayu_sc",
+		"unset _wayu_sc _wayu_sd _wayu_safe",
 	}
+
 	if sep == "\n" {
 		fmt.sbprintln(b, "# === Secrets (encrypted store, per-session cache) ===")
 	}
@@ -1366,7 +1620,7 @@ env_store_mark_secret :: proc(
 		return converted, false, fmt.tprintf("I/O error: could not update %s", ENTRIES_FILE)
 	}
 	if len(plain) > 0 {
-		scrub_entries_backups(plain)
+		scrub_entries_backups(name, plain)
 	}
 	return converted, true, ""
 }
@@ -1375,7 +1629,7 @@ env_store_mark_secret :: proc(
 // constant to a secret must not leave its plaintext behind in the backups
 // taken before the conversion.
 @(private = "file")
-scrub_entries_backups :: proc(plain: string) {
+scrub_entries_backups :: proc(name, plain: string) {
 	backups := list_backups_for_file(entries_file_path())
 	defer free_backup_infos(backups)
 	for b in backups {
@@ -1383,7 +1637,7 @@ scrub_entries_backups :: proc(plain: string) {
 		if rerr != nil {
 			continue
 		}
-		hit := entries_text_holds(string(data), plain)
+		hit := entries_text_holds(string(data), name, plain)
 		crypto.zero_explicit(raw_data(data), len(data))
 		delete(data)
 		if hit {
@@ -1392,12 +1646,10 @@ scrub_entries_backups :: proc(plain: string) {
 	}
 }
 
-// Does entries.json text hold `plain` in any of its strings? The text is
-// parsed and every decoded string compared, so the escaping the backup was
-// written with does not matter (\uXXXX vs raw UTF-8, `\r` vs `\u000d`, raw
-// DEL). Text that does not parse is searched for `plain` raw and in both
-// JSON escapings wayu has written (json_escape, json.marshal).
-entries_text_holds :: proc(text, plain: string) -> bool {
+// Match the converted name and its complete old value in decoded env
+// entries. An equal string in another constant or a substring of an alias
+// is not evidence that this backup contains the converted constant.
+entries_text_holds :: proc(text, name, plain: string) -> bool {
 	if len(plain) == 0 {
 		return false
 	}
@@ -1414,29 +1666,25 @@ entries_text_holds :: proc(text, plain: string) -> bool {
 	}
 	scratch := virtual.arena_allocator(&arena)
 
-	holds :: proc(v: json.Value, plain: string) -> bool {
-		#partial switch x in v {
-		case json.String:
-			return strings.contains(x, plain)
-		case json.Array:
-			for item in x {
-				if holds(item, plain) {
+	if json_strict_check(text) == "" {
+		if doc, err := json.parse_string(text, .JSON, true, scratch); err == nil {
+			root, _ := doc.(json.Object)
+			env, _ := root["env"].(json.Array)
+			for item in env {
+				obj, _ := item.(json.Object)
+				key, _ := obj["name"].(json.String)
+				value, _ := obj["value"].(json.String)
+				if key == name && value == plain {
 					return true
 				}
 			}
-		case json.Object:
-			for k, item in x {
-				if strings.contains(k, plain) || holds(item, plain) {
-					return true
-				}
-			}
+
+			return false
 		}
-		return false
 	}
-	if doc, perr := json.parse_string(text, .JSON, true, scratch);
-	   perr == nil && holds(doc, plain) {
-		return true
-	}
+
+	// Damaged backups can no longer be decoded. Retain the conservative
+	// raw and escaped checks for those files.
 	if strings.contains(text, plain) {
 		return true
 	}
@@ -1466,53 +1714,115 @@ env_store_unmark_secret :: proc(name: string) -> (ok: bool, err: string) {
 // `wayu const add --secret`, get, remove
 // ---------------------------------------------------------------------------
 
-// Read a secret value from stdin: no echo on a terminal, else all of stdin
-// (one trailing newline removed). Caller wipes the result.
-// `prompt` replaces the "Value for NAME" prompt.
+// Pipe input may contain several lines. Interactive input is exactly one
+// line, without the kernel's canonical line-length limit. Finish cleanup
+// before printing an error or exiting, so terminal settings are restored.
 read_secret_value :: proc(name: string, prompt := "") -> (value: string, ok: bool) {
 	secrets_disable_core_dumps()
+	v, problem := read_secret_input(name, prompt)
+	if problem != "" {
+		print_error_simple("%s", problem)
+		wayu_exit(EXIT_DATAERR)
+	}
+
+	return v, len(v) > 0
+}
+
+@(private = "file")
+read_secret_input :: proc(name, prompt: string) -> (string, string) {
 	tty := bool(posix.isatty(posix.STDIN_FILENO))
+	if tty && !no_echo_mode_enable() {
+		return "", "Cannot hide terminal input. No value was read."
+	}
+
+	defer if tty {
+		disable_raw_mode()
+		fmt.eprintln()
+	}
+
 	if tty {
 		if len(prompt) > 0 {
 			fmt.eprint(prompt)
 		} else {
 			fmt.eprintf("Value for %s (input hidden): ", name)
 		}
-		// Echo off; Ctrl+C / Ctrl+Z / SIGTERM restore it (fuzzy.odin).
-		no_echo_mode_enable()
 	}
+
 	b: [dynamic]byte
 	defer secret_buf_destroy(&b)
+
 	buf: [512]byte
+	defer crypto.zero_explicit(&buf, size_of(buf))
+
 	for {
 		n := posix.read(posix.STDIN_FILENO, raw_data(buf[:]), len(buf))
 		if n < 0 && posix.errno() == .EINTR {
-			continue // stopped (Ctrl+Z) and continued
+			continue
 		}
-		if n <= 0 {
+
+		if n < 0 || (tty && n == 0) {
+			return "", "Could not read the entire hidden input"
+		}
+
+		if n == 0 {
 			break
 		}
-		secret_buf_append(&b, buf[:n])
-		if tty && slice.contains(b[:], '\n') {
-			break
+
+		if !tty {
+			// Leave room for an optional CRLF after a maximum-length value.
+			if len(b) + int(n) > SECRET_VALUE_BYTES_MAX + 2 {
+				return "", SECRET_VALUE_TOO_LARGE
+			}
+
+			secret_buf_append(&b, buf[:n])
+			continue
+		}
+
+		for ch, i in buf[:n] {
+			switch ch {
+			case '\n', '\r', 4:
+				// Enter or Ctrl-D
+				input := posix.pollfd {
+					fd     = posix.STDIN_FILENO,
+					events = {.IN},
+				}
+
+				// A paste can span multiple reads. Reject trailing input,
+				// then flush the queue before returning control to the shell.
+				if i + 1 < int(n) || (posix.poll(&input, 1, 30) > 0 && .IN in input.revents) {
+					return "", "Enter one line only. Pipe multiline values on stdin."
+				}
+
+				return strings.clone(string(b[:])), ""
+			case 8, 127:
+				// Backspace, one UTF-8 code point
+				for len(b) > 0 {
+					tail := b[len(b) - 1]
+					b[len(b) - 1] = 0
+					_ = pop(&b)
+					if tail & 0xc0 != 0x80 do break
+				}
+
+			case 21:
+				// Ctrl-U
+				if len(b) > 0 {
+					crypto.zero_explicit(raw_data(b), len(b))
+					clear(&b)
+				}
+
+			case:
+				if len(b) >= SECRET_VALUE_BYTES_MAX do return "", SECRET_VALUE_TOO_LARGE
+				secret_buf_append(&b, buf[i:i + 1])
+			}
 		}
 	}
-	crypto.zero_explicit(&buf, size_of(buf))
-	if tty {
-		disable_raw_mode()
-		fmt.eprintln()
+
+	s := strings.trim_suffix(strings.trim_suffix(string(b[:]), "\n"), "\r")
+	if len(s) > SECRET_VALUE_BYTES_MAX {
+		return "", SECRET_VALUE_TOO_LARGE
 	}
-	s := string(b[:])
-	if tty {
-		if i := strings.index_byte(s, '\n'); i >= 0 {
-			s = s[:i]
-		}
-	} else {
-		s = strings.trim_suffix(s, "\n")
-	}
-	s = strings.trim_suffix(s, "\r")
-	value = strings.clone(s)
-	return value, len(value) > 0
+
+	return strings.clone(s), ""
 }
 
 // Append to a buffer that holds plaintext. On growth the old block is wiped
@@ -1569,6 +1879,11 @@ const_add_secret :: proc(args: []string) {
 	}
 	defer if owned {
 		secrets_wipe(value)
+	}
+
+	if len(value) > SECRET_VALUE_BYTES_MAX {
+		print_error_simple(SECRET_VALUE_TOO_LARGE)
+		wayu_exit(EXIT_DATAERR)
 	}
 
 	v := validate_constant(name, value if len(value) > 0 else "x")
@@ -1684,6 +1999,10 @@ Secrets_Store_Snapshot :: struct {
 }
 
 secrets_store_snapshot :: proc() -> (snap: Secrets_Store_Snapshot) {
+	if !secrets_rekey_ready() {
+		exit_with_secret_error(SECRETS_REKEY_PENDING_ERROR)
+	}
+
 	path := secrets_store_path()
 	if !os.exists(path) {
 		return {ok = true}
@@ -1819,7 +2138,7 @@ secrets_store_has_name :: proc(name: string) -> (is_secret: bool, err: string) {
 handle_secrets_command :: proc(action: Action, args: []string) {
 	#partial switch action {
 	case .LIST:
-		s, _ := secrets_store_load_or_exit()
+		s, _ := secrets_store_load_or_exit(recover = false)
 		defer secrets_store_destroy(&s)
 		if len(s.entries) == 0 {
 			if !wayu.plain_output {
@@ -1860,6 +2179,10 @@ handle_secrets_command :: proc(action: Action, args: []string) {
 		secrets_run_command(args)
 	case .IDENTITY, .RECIPIENT, .ADOPT, .RECOVERY:
 		for a in args {
+			if a == "--" {
+				break
+			}
+
 			if a == "-h" || a == "--help" || a == "help" {
 				print_secrets_help()
 				return
@@ -1884,11 +2207,8 @@ secrets_cache_command :: proc() {
 		print_info("[dry-run] Would write %s", secrets_cache_path(wayu.shell))
 		return
 	}
-	path, ok, err := secrets_cache_write(wayu.shell)
+	_, ok, err := secrets_cache_write(wayu.shell)
 	if !ok {
-		if len(path) > 0 && os.exists(path) {
-			os.remove(path)
-		}
 		fmt.eprintfln("wayu: secrets not loaded: %s", err)
 		wayu_exit(EXIT_CONFIG)
 	}
@@ -2003,6 +2323,10 @@ secrets_store_commit_new_key :: proc(
 	new_state := "",
 ) {
 	pending := strings.clone(secrets_rekey_pending_path(), context.temp_allocator)
+	if is_symlink_nofollow(pending) {
+		exit_with_secret_error("I/O error: refusing symlink at the pending rekey file")
+	}
+
 	if wok, werr := secrets_store_write_to(pending, s); !wok {
 		os.remove(pending)
 		exit_with_secret_error(werr)
@@ -2011,7 +2335,23 @@ secrets_store_commit_new_key :: proc(
 		os.remove(pending)
 		exit_with_secret_error(serr)
 	}
-	if rerr := os.rename(pending, secrets_store_path()); rerr != nil {
+	// Verify the backend write before replacing the live ciphertext. Keep
+	// both files on a transient read failure so recovery can choose later.
+	stored, local_state, status, _ := keystore_load_item(backend)
+	defer crypto.zero_explicit(&stored, size_of(stored))
+
+	expected := new_key
+	defer crypto.zero_explicit(&expected, size_of(expected))
+
+	if status != .OK ||
+	   crypto.compare_constant_time(stored[:], expected[:]) != 1 ||
+	   local_state != new_state {
+		exit_with_secret_error(
+			"I/O error: cannot verify the saved key, keeping both copies for recovery",
+		)
+	}
+
+	if rerr := secrets_publish_pending(pending); rerr != nil {
 		if secrets_store_file_opens_with(secrets_store_path(), new_key) {
 			// The rename took effect after all: the rekey is complete.
 			os.remove(pending)
@@ -2038,7 +2378,10 @@ print_secrets_help :: proc() {
 		"Encrypted secret constants: constants whose values are stored encrypted (ChaCha20-Poly1305) in <data>/secrets.json. The master key lives in the [secrets] backend.",
 	)
 	help_actions_panel(spec)
-	help_options_panel(spec, {{"--yes", "-y", "Confirm 'recipient rm' and 'adopt'"}})
+	help_options_panel(
+		spec,
+		{{"--yes", "-y", "Confirm recipient removal, adoption or recovery changes"}},
+	)
 	help_examples(
 		"Secret constants",
 		{
@@ -2076,7 +2419,12 @@ print_secrets_help :: proc() {
 			},
 			{"Rename a machine", "wayu secrets recipient rename OLD NEW"},
 			{"Accept the data key in this machine's stanza", "wayu secrets adopt --yes"},
-			{"Passphrase recovery (passphrase on stdin)", "wayu secrets recovery add|rm|unlock"},
+			{"Set a recovery passphrase (stdin)", "wayu secrets recovery add [--name NAME]"},
+			{"Remove recovery and rotate the key", "wayu secrets recovery rm --yes"},
+			{
+				"Recover with a trusted fingerprint",
+				"wayu secrets recovery unlock [FINGERPRINT --yes]",
+			},
 		},
 	)
 }
@@ -2110,7 +2458,7 @@ check_secrets :: proc(results: ^[dynamic]CheckResult) {
 		)
 		return
 	}
-	s, exists, err := secrets_store_load()
+	s, exists, err := secrets_store_load(recover = false)
 	defer secrets_store_destroy(&s)
 	if len(err) > 0 {
 		add(results, "secrets", .ERROR, err)
@@ -2175,7 +2523,7 @@ check_secrets :: proc(results: ^[dynamic]CheckResult) {
 		check_secrets_cache_dir(results, add)
 		return
 	}
-	key, local, status, msg := secrets_key_load_local(backend)
+	key, local, status, msg := secrets_key_load_local(backend, migrate = false)
 	defer crypto.zero_explicit(&key, size_of(key))
 	if status != .OK {
 		// A MISSING message already names the account.
@@ -2229,7 +2577,27 @@ check_secrets_cache_dir :: proc(
 		if ok, derr := secrets_cache_dir_check(dir); !ok {
 			add(results, "secrets cache", .ERROR, derr)
 		} else {
-			add(results, "secrets cache", .OK, fmt.tprintf("%s is private (0700)", dir))
+			fd := secrets_cache_open_dir(dir, true)
+			if fd < 0 {
+				add(results, "secrets cache", .ERROR, fmt.tprintf("cannot open %s", dir))
+				return
+			}
+			defer posix.close(fd)
+
+			if n := secrets_cache_temps(fd, false); n > 0 {
+				add(
+					results,
+					"secrets cache",
+					.WARNING,
+					fmt.tprintf(
+						"Found %d interrupted cache writes in %s. Run wayu secrets lock",
+						n,
+						dir,
+					),
+				)
+			} else {
+				add(results, "secrets cache", .OK, fmt.tprintf("%s is private (0700)", dir))
+			}
 		}
 	}
 }

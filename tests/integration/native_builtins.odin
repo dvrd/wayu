@@ -116,3 +116,208 @@ native_utility_builtins :: proc(t: ^testing.T) {
 		testing.expect_value(t, checked_cli(t, cli, "-c", `echo hi`), "managed hi\n")
 	}
 }
+
+// Bash versions disagree on these conversions. Pin Wayu's results directly
+// without asking the reference shell to print two gigabytes of padding.
+@(test)
+native_printf_boundaries :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	testing.expect_value(t, checked_cli(t, cli, "-c", `printf '[%c]' ""`), "[]")
+	out, err, code := cli_streams(t, cli, "-c", `printf '%d' 12abc`)
+	testing.expect_value(t, code, 1)
+	testing.expect_value(t, out, "12")
+	testing.expect(t, strings.contains(err, "invalid number"))
+
+	out, err, code = cli_streams(t, cli, "-c", `printf '[%*d]' 2147483648 42`)
+	testing.expect_value(t, code, 0)
+	testing.expect_value(t, out, "[]")
+	testing.expect(t, strings.contains(err, "field width out of range"))
+
+	// The system utility decides how to handle oversized literal fields.
+	// Check the actual delegation, including the operand and exit status.
+	utility := fmt.tprintf("%s/printf", cli.home)
+	write_fixture(t, utility, "#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 37\n")
+	testing.expect_value(t, os.chmod(utility, {.Read_User, .Execute_User}), nil)
+	set_cli_env(&cli, "PATH", cli.home)
+	for field in ([]string{"%99999999999d", "%.99999999999s"}) {
+		out, err, code = cli_streams(t, cli, "-c", fmt.tprintf("printf '%s' 1", field))
+		testing.expect_value(t, code, 37)
+		testing.expect_value(t, out, fmt.tprintf("%s\n1\n", field))
+		testing.expect(t, strings.contains(err, "printf exited with status 37"))
+	}
+}
+
+@(test)
+native_strict_numbers_and_environment :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	// Intel macOS Bash raises SIGFPE for both expressions. Wayu rejects the
+	// overflowing quotient, but the remainder is representable.
+	quotient := `x=-9223372036854775807; echo $(( (x - 1) / -1 )) || echo "rc=$?"`
+	remainder := `x=-9223372036854775807; echo $(( (x - 1) % -1 )) || echo "rc=$?"`
+	testing.expect_value(t, checked_cli(t, cli, "-c", quotient), "rc=1\n")
+	testing.expect_value(t, checked_cli(t, cli, "-c", remainder), "0\n")
+
+	set_cli_env(&cli, "PWD", "/not-the-current-directory")
+	out := checked_cli(t, cli, "-c", `test "$PWD" = "$(pwd -P)" && echo valid`)
+	testing.expect_value(t, out, "valid\n")
+	for script in ([]string {
+			"exit 1_0",
+			"exit 0x10",
+			"f() { return 0x10; }; f",
+			"exit +-3",
+			"exit 9223372036854775808",
+		}) {
+		expect_exit(t, cli, 64, "-c", script)
+	}
+
+	expect_exit(t, cli, 2, "-c", "test 1_0 -eq 10")
+	expect_exit(t, cli, 2, "-c", "test -t 0x1")
+
+	// These status and read semantics vary across the reference shells.
+	// Pin Wayu directly so upgrading Bash cannot change the expectation.
+	expect_exit(t, cli, 2, "-c", "[ -t abc ]")
+	expect_exit(t, cli, 2, "-c", "echo e |& cat")
+	expect_exit(t, cli, 127, "-c", "PATH=; wayu_no_such_external")
+	recovered, diagnostic, code := cli_streams(t, cli, "-c", `. "$HOME/nope.sh" || echo "$?"`)
+	testing.expect_value(t, code, 0)
+	testing.expect_value(t, recovered, "1\n")
+	testing.expect(t, strings.contains(diagnostic, "cannot read"))
+	write_fixture(t, fmt.tprintf("%s/binary", cli.home), "a\x00b\n")
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", `read -r x < "$HOME/binary"; echo "$x"`),
+		"ab\n",
+	)
+
+	expect_exit(t, cli, 1, "-c", `printf "%5"`)
+	expect_exit(t, cli, 1, "-c", `printf "%5-d" 42`)
+	numbers, err, rc := cli_streams(
+		t,
+		cli,
+		"-c",
+		`printf -- "-%d %d %u" 99999999999999999999 -9223372036854775808 18446744073709551615`,
+	)
+	testing.expect_value(t, rc, 0)
+	testing.expect_value(
+		t,
+		numbers,
+		"-9223372036854775807 -9223372036854775808 18446744073709551615",
+	)
+	testing.expect(t, strings.contains(err, "out of range"))
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "path", "add", cli.home)
+	set_cli_env(&cli, "PATH", "")
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", `echo "$PATH"`),
+		fmt.tprintf("%s\n", cli.home),
+	)
+}
+
+@(test)
+native_expands_constants :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "const", "add", "BASE", "~/one two")
+	checked_cli(t, cli, "const", "add", "CHILD", `${BASE}/$HOME:${MISSING:-${BASE}}`)
+	checked_cli(
+		t,
+		cli,
+		"const",
+		"add",
+		"STATIC",
+		`${MISSING:-$(touch $HOME/ran)} ${MISSING:=bad} $1 $$`,
+	)
+	checked_cli(t, cli, "const", "add", "UNICODE", "λx")
+	checked_cli(t, cli, "const", "add", "COUNT", `${#UNICODE}${UNICODE:+set}${MISSING+set}`)
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`echo "$CHILD"; echo "$STATIC"; echo "$COUNT"; test ! -e "$HOME/ran"`,
+	)
+	testing.expect_value(
+		t,
+		out,
+		fmt.tprintf(
+			"%s/one two/%s:%s/one two\n$(touch %s/ran) %s $1 $$\n2set\n",
+			cli.home,
+			cli.home,
+			cli.home,
+			cli.home,
+			`${MISSING:=bad}`,
+		),
+	)
+}
+
+@(test)
+native_reload_constant_dependencies :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "const", "add", "RELOAD_BASE", "seed")
+	checked_cli(t, cli, "const", "add", "RELOAD_PARENT", "${RELOAD_BASE:-fallback}")
+	checked_cli(t, cli, "const", "add", "RELOAD_LEAF", "$RELOAD_PARENT/bin")
+	script := `echo "$RELOAD_LEAF"
+"$W" const rm RELOAD_BASE > /dev/null
+echo "$RELOAD_LEAF"
+RELOAD_PARENT=local
+"$W" const rm RELOAD_PARENT > /dev/null
+echo "$RELOAD_PARENT:$RELOAD_LEAF"
+`
+	sh := cli
+	sh.binary = "/bin/sh"
+	out := checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, script)
+	testing.expect_value(t, out, "seed/bin\nfallback/bin\nlocal:local/bin\n")
+}
+
+// A reload replays the same ordered inputs. Only earlier assignments and
+// genuine session overrides can change what the next entry sees.
+@(test)
+native_reload_replays_inputs :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	set_cli_env(&cli, "REPLAY_ROOT", "/seed")
+	set_cli_env(&cli, "REPLAY_EMPTY", "")
+	checked_cli(t, cli, "const", "add", "REPLAY_ROOT", "$REPLAY_ROOT/bin")
+	checked_cli(t, cli, "const", "add", "REPLAY_SELF", "${REPLAY_SELF:-base}/lib")
+	checked_cli(t, cli, "const", "add", "REPLAY_FIRST", "${REPLAY_LAST:-${REPLAY_ROOT}}")
+	checked_cli(t, cli, "const", "add", "REPLAY_SET", "${REPLAY_EMPTY+set}")
+	checked_cli(t, cli, "const", "add", "REPLAY_EMPTY", "${REPLAY_EMPTY-absent}x")
+	checked_cli(t, cli, "const", "add", "REPLAY_LAST", "later")
+
+	probe := `echo "$REPLAY_ROOT:$REPLAY_SELF:$REPLAY_FIRST:$REPLAY_SET:$REPLAY_EMPTY:$REPLAY_LAST"`
+	script := fmt.tprintf(
+		"%s\nreload\n%s\n\"$W\" alias add unrelated true >/dev/null\n%s\n",
+		probe,
+		probe,
+		probe,
+	)
+	sh := cli
+	sh.binary = "/bin/sh"
+	out := checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, script)
+	line :: "/seed/bin:base/lib:/seed/bin:set:x:later\n"
+	testing.expect_value(t, out, line + line + line)
+
+	// A real change to a later binding must still be visible. Only the
+	// previous managed value is excluded from the next expansion.
+	override := `REPLAY_LAST=local
+reload
+echo "$REPLAY_FIRST:$REPLAY_LAST"
+"$W" alias add next_change true > /dev/null
+echo "$REPLAY_FIRST:$REPLAY_LAST"
+unset REPLAY_LAST
+reload
+echo "$REPLAY_FIRST:$REPLAY_LAST"
+`
+	out = checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, override)
+	testing.expect_value(t, out, "local:local\nlocal:local\n/seed/bin:\n")
+}

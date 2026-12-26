@@ -34,7 +34,7 @@ them with `<redacted>` before pasting.
   [`.github/odin-llvm`](.github/odin-llvm) (see "From source" in the README).
   Test with that one before opening a pull request; `./build_it` warns when
   your `odin` differs.
-- Ruby 3.x for the integration tests.
+- Ruby 3.x for the integration tests and Python 3 for startup benchmarks.
 - zsh, bash and fish on `PATH` (the integration tests source the generated
   shell code with each).
 
@@ -56,13 +56,14 @@ odin build build -out:build_it
 
 ## Test
 
-Run these before opening a pull request; CI runs the same set.
+Run these before opening a pull request. CI also runs AddressSanitizer,
+allocation failure tests, upgrade checks and the failure campaign.
 
 ```bash
 ./build_it test                                   # unit tests (tests/unit/); leaks and bad frees fail
 ./build_it test test_wayu.test_x,test_wayu.test_y # only these unit tests
 ./build_it integration                 # every integration suite
-odin build src -out:bin/lint -vet -warnings-as-errors   # the CI lint
+odin build src -out:bin/lint -o:speed -vet -warnings-as-errors   # the CI lint
 ./build_it docs --check                           # generated docs pages are current
 tests/benchmark/budget.sh                         # startup-time budget (uses bin/wayu)
 ```
@@ -73,7 +74,11 @@ max(30 ms, 2x the empty shell); CI runs it on Linux and macOS. Run it when you
 touch generated shell code (`src/init_generator.odin`, `src/preload.odin`, the
 prompt, plugins, secrets loading).
 
-The tests run in a temporary `HOME`. When you try wayu by hand, do the same so
+The tests run in a temporary `HOME`. A misspelled test name fails the run.
+`WAYU_TEST_TIME_LIMIT` sets the suite deadline in seconds. Individual
+captured integration commands have a second deadline, 120 seconds by
+default. Set `WAYU_TEST_COMMAND_TIMEOUT` to a whole number from 1 to 86400
+to override it. When you try wayu by hand, do the same so
 your real `~/.config/wayu` and shell startup are untouched:
 
 ```bash
@@ -120,7 +125,8 @@ The release version is derived from them by
 | Commit | Release |
 |---|---|
 | `feat: …` | minor |
-| `fix: …`, `refactor: …`, `docs: …`, anything else | patch |
+| `fix: …`, `refactor: …`, `perf: …`, `revert: …` | patch |
+| nonbreaking `docs: …`, `test: …`, `ci: …`, `chore: …` | skipped |
 | `type!: …` or a `BREAKING CHANGE: <what users must know>` footer | major |
 
 **Any user-visible behavior change is breaking**, even when it is a bug fix:

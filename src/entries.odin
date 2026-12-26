@@ -48,8 +48,8 @@ import "core:unicode/utf8"
 
 ENTRIES_FILE :: "entries.json"
 
-// Format marker of entries.json (not a migration hook: other values are
-// rejected).
+// Raise for any change an older reader could reject or misinterpret.
+// Keep the previous reader and migrate its files once, with a backup.
 ENTRIES_FORMAT_VERSION :: 1
 
 StorePath :: struct {
@@ -129,6 +129,18 @@ entries_store_destroy :: proc(s: ^EntryStore) {
 // ':' or newlines. `err` (temp allocator) says what is wrong when ok=false.
 // On success the store's strings are in context.allocator.
 entries_parse :: proc(content: string) -> (store: EntryStore, err: string, ok: bool) {
+	return entries_parse_versioned(content, nil)
+}
+
+@(private = "file")
+entries_parse_versioned :: proc(
+	content: string,
+	newer: ^bool,
+) -> (
+	store: EntryStore,
+	err: string,
+	ok: bool,
+) {
 	if serr := json_strict_check(content); len(serr) > 0 {
 		return {}, fmt.tprintf("not valid JSON (%s)", serr), false
 	}
@@ -145,7 +157,7 @@ entries_parse :: proc(content: string) -> (store: EntryStore, err: string, ok: b
 		return {}, fmt.tprintf("not valid JSON (%v)", perr), false
 	}
 	raw: EntryStore
-	if werr := entries_from_json(doc, &raw, scratch); len(werr) > 0 {
+	if werr := entries_from_json(doc, &raw, scratch, newer); len(werr) > 0 {
 		return {}, werr, false
 	}
 	for p, i in raw.paths {
@@ -284,21 +296,28 @@ entries_from_json :: proc(
 	doc: json.Value,
 	raw: ^EntryStore,
 	allocator: runtime.Allocator,
+	newer: ^bool,
 ) -> string {
 	root, is_obj := doc.(json.Object)
 	if !is_obj do return "the top level must be an object"
+	version, has_version := root["version"]
+	if !has_version do return "missing \"version\""
+	n, is_int := version.(json.Integer)
+	if is_int && n > ENTRIES_FORMAT_VERSION {
+		if newer != nil do newer^ = true
+		return newer_data_version(fmt.tprintf("%d", n), fmt.tprintf("%d", ENTRIES_FORMAT_VERSION))
+	}
+
+	if !is_int || n != ENTRIES_FORMAT_VERSION {
+		return fmt.tprintf("\"version\" must be the number %d", ENTRIES_FORMAT_VERSION)
+	}
+
 	for k in root {
 		switch k {
 		case "version", "paths", "aliases", "env", "fpath", "generators":
 		case:
 			return fmt.tprintf("unknown field %q", k)
 		}
-	}
-	version, has_version := root["version"]
-	if !has_version do return "missing \"version\""
-	n, is_int := version.(json.Integer)
-	if !is_int || n != ENTRIES_FORMAT_VERSION {
-		return fmt.tprintf("\"version\" must be the number %d", ENTRIES_FORMAT_VERSION)
 	}
 	raw.version = int(n)
 	raw.paths = make([dynamic]StorePath, allocator)
@@ -651,7 +670,15 @@ jsc_number :: proc(p: ^Json_Strict) -> bool {
 // Read entries.json without exiting or printing. Missing file = empty store
 // (ok). Unreadable or malformed: ok=false and `err` (temp allocator) is the
 // full message, naming the file.
-entries_read :: proc() -> (store: EntryStore, err: string, ok: bool) {
+entries_read :: proc(
+	doctor := false,
+	newer_out: ^bool = nil,
+) -> (
+	store: EntryStore,
+	err: string,
+	ok: bool,
+) {
+	if newer_out != nil do newer_out^ = false
 	file := entries_file_path()
 	data, rerr := read_entire_file_capped(file, context.allocator)
 	if rerr != nil {
@@ -661,7 +688,13 @@ entries_read :: proc() -> (store: EntryStore, err: string, ok: bool) {
 		return {}, fmt.tprintf("cannot read %s: %s", file, read_error_text(rerr)), false
 	}
 	defer delete(data)
-	s, perr, pok := entries_parse(string(data))
+	newer := false
+	s, perr, pok := entries_parse_versioned(string(data), &newer)
+	if newer_out != nil do newer_out^ = newer
+	if !pok && (newer || (doctor && !has_restore_point(file))) {
+		return {}, fmt.tprintf("%s: %s", file, perr), false
+	}
+
 	if !pok {
 		return {},
 			fmt.tprintf(
@@ -832,8 +865,11 @@ fpath_entry_error :: proc(dir: string) -> string {
 
 // Persist `s` to entries.json: backup of the current file (once per CLI
 // run), atomic replace, mode 0600. Caller holds the config lock and has
-// handled --dry-run. Prints the reason and returns false on failure.
-entries_save :: proc(s: ^EntryStore) -> bool {
+// handled --dry-run. Prints the reason and returns false on failure. The text
+// goes through entries_parse first: a store the reader would refuse is never
+// written (and makes no backup or directory).
+entries_save :: proc(s: ^EntryStore, invalid: ^bool = nil) -> bool {
+	if invalid != nil do invalid^ = true
 	if bad := entries_invalid_utf8(s); len(bad) > 0 {
 		print_error("%q: value is not valid UTF-8; nothing was written", bad)
 		return false
@@ -844,6 +880,24 @@ entries_save :: proc(s: ^EntryStore) -> bool {
 			return false
 		}
 	}
+
+	content := entries_serialize(s)
+	defer delete(content)
+
+	if len(content) > CONFIG_FILE_BYTES_MAX {
+		print_error("%s would exceed the 16 MiB read limit. Nothing was written.", ENTRIES_FILE)
+		return false
+	}
+
+	parsed, reason, valid := entries_parse(content)
+	if !valid {
+		print_error("%s was not saved: %s; nothing was written", ENTRIES_FILE, reason)
+		return false
+	}
+
+	entries_store_destroy(&parsed)
+	if invalid != nil do invalid^ = false
+
 	if !os.is_dir(wayu.data) {
 		if err := make_directory_all(wayu.data); err != nil {
 			print_error("Cannot create %s: %v", wayu.data, err)
@@ -854,8 +908,6 @@ entries_save :: proc(s: ^EntryStore) -> bool {
 	if !create_backup_cli(file) {
 		return false
 	}
-	content := entries_serialize(s)
-	defer delete(content)
 	if err := write_file_atomic(file, transmute([]byte)content); err != nil {
 		print_error("Failed to write %s: %v", file, err)
 		return false
@@ -919,6 +971,7 @@ entries_as_config_entries :: proc(s: ^EntryStore, kind: EntryKind) -> []ConfigEn
 
 StoreEditResult :: enum {
 	OK,
+	INVALID, // the serialized result would be unreadable
 	NOT_FOUND, // delete: no such name
 	BAD_STORE, // entries.json unreadable / malformed; reason printed, nothing written
 	IO_ERROR,
@@ -1009,8 +1062,10 @@ entries_kv_upsert :: proc(
 			append(&store.env, StoreEnv{name = strings.clone(name), value = strings.clone(value)})
 		}
 	}
-	if !entries_save(&store) {
-		return .IO_ERROR, existed
+
+	invalid := false
+	if !entries_save(&store, &invalid) {
+		return .INVALID if invalid else .IO_ERROR, existed
 	}
 	return .OK, existed
 }
@@ -1079,6 +1134,8 @@ entries_entry_upsert :: proc(
 	switch res {
 	case .BAD_STORE:
 		return false, strings.clone(ENTRY_ERROR_CONFIG_PREFIX + "nothing was written")
+	case .INVALID:
+		return false, strings.clone("Refusing to save an invalid entry store")
 	case .IO_ERROR, .NOT_FOUND:
 		return false, fmt.aprintf("I/O error: could not update %s", ENTRIES_FILE)
 	case .OK:
@@ -1113,7 +1170,7 @@ entries_entry_remove :: proc(kind: EntryKind, name, noun: string) -> (bool, stri
 		return false, fmt.aprintf("%s not found: %s", noun, name)
 	case .BAD_STORE:
 		return false, strings.clone(ENTRY_ERROR_CONFIG_PREFIX + "nothing was written")
-	case .IO_ERROR:
+	case .IO_ERROR, .INVALID:
 		return false, fmt.aprintf("I/O error: could not update %s", ENTRIES_FILE)
 	case .OK:
 	}
@@ -1132,3 +1189,9 @@ entries_entry_remove :: proc(kind: EntryKind, name, noun: string) -> (bool, stri
 // Prefix of entry errors that are config errors (malformed entries.json):
 // exit_with_entry_error maps them to EXIT_CONFIG. The reason was printed.
 ENTRY_ERROR_CONFIG_PREFIX :: "Config error: "
+
+// Adding the first entry initializes the native shell's store. Host
+// initialization is optional and remains a separate operation.
+check_entries_initialized :: proc() -> bool {
+	return os.exists(entries_file_path()) || check_wayu_initialized()
+}

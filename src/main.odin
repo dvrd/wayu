@@ -216,20 +216,37 @@ main :: proc() {
 	if len(os.args) == 2 {
 		a := os.args[1]
 		if a == "--version" || a == "-v" || a == "version" {
-			fmt.printfln("wayu v%s", VERSION)
-			fmt.println("Shell configuration management tool")
+			print_version()
 			return
 		}
 	}
 
 	shell_args := os.args[1:]
 	login := strings.has_prefix(os.args[0], "-")
-	if len(shell_args) > 0 && (shell_args[0] == "-l" || shell_args[0] == "--login") {
-		login = true
+	interactive, from_stdin, command := false, false, false
+	// Consume only complete shell flag clusters. Stop before the command
+	// string or stdin parameters, even if they look like more flags.
+	for len(shell_args) > 0 && !command && !from_stdin {
+		arg := shell_args[0]
+		if arg == "--login" {
+			login = true
+		} else {
+			if len(arg) < 2 || arg[0] != '-' || strings.trim(arg[1:], "ilsc") != "" {
+				break
+			}
+
+			login = login || strings.contains(arg, "l")
+			interactive = interactive || strings.contains(arg, "i")
+			from_stdin = strings.contains(arg, "s")
+			command = strings.contains(arg, "c")
+		}
+
 		shell_args = shell_args[1:]
 	}
 
 	script_file :=
+		!command &&
+		!from_stdin &&
 		len(shell_args) > 0 &&
 		!strings.has_prefix(shell_args[0], "-") &&
 		strings.has_suffix(shell_args[0], ".wy")
@@ -256,6 +273,16 @@ main :: proc() {
 	}
 
 	// Internal callback from the generated interactive shell hooks.
+	if len(os.args) == 2 && os.args[1] == "__zcompile" {
+		wayu.shell = .ZSH
+		for name in ([]string{"core", "plugins", "turbo"}) {
+			zcompile_file(fmt.tprintf("%s/%s.zsh", wayu.data, name))
+		}
+
+		flush_zcompile_batch()
+		return
+	}
+
 	if len(os.args) == 3 && os.args[1] == "__warp_visit" {
 		if !native_jump_record(os.args[2]) {
 			wayu_exit(EXIT_IOERR)
@@ -263,16 +290,22 @@ main :: proc() {
 		return
 	}
 
-	if len(shell_args) == 0 {
-		run_native_shell(login = login)
-		return
-	}
-	if shell_args[0] == "-c" || shell_args[0] == "-lc" || shell_args[0] == "-cl" {
-		if len(shell_args) < 2 {
-			fmt.eprintln("Usage: wayu [-l] -c <command>")
+	if command {
+		if len(shell_args) == 0 || from_stdin {
+			fmt.eprintln("Usage: wayu [-il] -c <command> [args...]")
 			wayu_exit(EXIT_USAGE)
 		}
-		run_native_shell(shell_args[1], login || shell_args[0] != "-c", shell_args[2:])
+
+		run_native_shell(shell_args[0], login, shell_args[1:], load_interactive = interactive)
+		return
+	}
+
+	if from_stdin || len(shell_args) == 0 {
+		run_native_shell(
+			login = login,
+			stdin_parameters = shell_args,
+			load_interactive = interactive,
+		)
 		return
 	}
 
@@ -290,13 +323,17 @@ main :: proc() {
 		}
 		defer delete(source)
 
-		run_native_shell(string(source), login, shell_args, path)
+		run_native_shell(string(source), login, shell_args, path, load_interactive = interactive)
 		return
 	}
 
 	if len(shell_args) != len(os.args) - 1 {
-		fmt.eprintln("wayu: expected -c after login flag")
+		fmt.eprintln("wayu: expected -c, -s or a .wy script after shell flags")
 		wayu_exit(EXIT_USAGE)
+	}
+
+	if wayu.shell == .UNKNOWN {
+		set_active_shell(manager_shell())
 	}
 
 	parsed := parse_args(os.args[1:])
@@ -632,22 +669,16 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	notes := make([dynamic]string, context.temp_allocator)
 	append(&notes, fmt.tprintf("Would regenerate init files in %s", optimize_tilde(wayu.data)))
 
-	rc_file_path := get_rc_file_path(shell)
-	defer delete(rc_file_path)
-
-	if data, err := read_entire_file_capped(rc_file_path, context.allocator); err == nil {
-		defer delete(data)
-
-		if !strings.contains(string(data), "wayu/init") {
-			append(
-				&notes,
-				fmt.tprintf(
-					"Would offer to append '%s' to %s (backup first)",
-					bootstrap_source_line(ext),
-					optimize_tilde(rc_file_path),
-				),
-			)
-		}
+	for path in startup_targets(shell) {
+		if startup_has_loader(path) || (shell != .BASH && wayu_loading_startup_file(shell) != "") do continue
+		append(
+			&notes,
+			fmt.tprintf(
+				"Would offer to append '%s' to %s (backup first)",
+				startup_source_line(path, ext),
+				optimize_tilde(path),
+			),
+		)
 	}
 
 	help_notes("Also", notes[:])
@@ -713,16 +744,92 @@ print_init_next_step :: proc(comment: string, command: string) {
 	help_examples("Next steps", []Help_Example{{comment, command}})
 }
 
-update_shell_rc :: proc(shell: ShellType, ext: string) {
-	rc_file_path := get_rc_file_path(shell)
-	defer delete(rc_file_path)
+// The first startup file of `shell` that already loads wayu, "" when none.
+// A file that cannot be read is skipped. Temp-allocated.
+wayu_loading_startup_file :: proc(shell: ShellType) -> string {
+	for path in shell_startup_files(shell, context.temp_allocator) {
+		data, err := read_entire_file_capped(path, context.temp_allocator)
+		if err == nil && rc_loads_wayu(string(data)) {
+			return path
+		}
+	}
 
-	source_line := bootstrap_source_line(ext)
+	return ""
+}
+
+// Bash reads only the first applicable login file. A shared .profile
+// must remain usable by other shells. Non-login Bash reads .bashrc alone.
+startup_targets :: proc(shell: ShellType) -> []string {
+	if shell != .BASH {
+		path := get_rc_file_path(shell)
+		defer delete(path)
+
+		out := make([]string, 1, context.temp_allocator)
+		out[0] = strings.clone(path, context.temp_allocator)
+		return out
+	}
+
+	home := os.get_env("HOME", context.temp_allocator)
+	out := make([]string, 2, context.temp_allocator)
+	out[0] = fmt.tprintf("%s/.bashrc", home)
+	for name in ([]string{".bash_profile", ".bash_login", ".profile"}) {
+		path := fmt.tprintf("%s/%s", home, name)
+		if out[1] == "" do out[1] = path
+		if os.exists(path) {
+			out[1] = path
+			break
+		}
+	}
+
+	return out
+}
+
+startup_has_loader :: proc(path: string) -> bool {
+	data, err := read_entire_file_capped(path, context.temp_allocator)
+	return err == nil && rc_loads_wayu(string(data))
+}
+
+startup_source_line :: proc(path, ext: string) -> string {
+	line := bootstrap_source_line(ext)
+	if ext == "bash" && !strings.has_suffix(path, "/.bashrc") {
+		return strings.concatenate(
+			{
+				`if [ -n "${BASH_VERSION-}" ] && [ -z "${_WAYU_BASH_LOADED-}" ]; then `,
+				line,
+				"; fi",
+			},
+			context.temp_allocator,
+		)
+	}
+
+	return line
+}
+
+update_shell_rc :: proc(shell: ShellType, ext: string) {
+	if shell != .BASH {
+		if loader := wayu_loading_startup_file(shell); loader != "" {
+			print_success("wayu is already loaded by %s", optimize_tilde(loader))
+			return
+		}
+	}
+
+	for path in startup_targets(shell) {
+		if startup_has_loader(path) {
+			print_success("wayu is already loaded by %s", optimize_tilde(path))
+			continue
+		}
+
+		update_startup_file(path, startup_source_line(path, ext), shell == .BASH)
+	}
+}
+
+update_startup_file :: proc(rc_file_path, source_line: string, offer_create: bool) {
 	rc_shown := optimize_tilde(rc_file_path)
 	manual := fmt.tprintf("To initialize wayu manually, add this line to your %s:", rc_shown)
 
 	// Check if RC file exists
-	if !os.exists(rc_file_path) {
+	missing := !os.exists(rc_file_path)
+	if missing && (!offer_create || !os.is_tty(os.stdin)) {
 		print_init_next_step(
 			fmt.tprintf("No %s found. Create one and add the following line:", rc_shown),
 			source_line,
@@ -732,19 +839,13 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	// Read RC file
 	data, read_err := read_entire_file_capped(rc_file_path, context.allocator)
-	if read_err != nil {
+	if read_err != nil && !missing {
 		print_error_simple("Failed to read %s", rc_file_path)
-		return
+		wayu_exit(EXIT_NOINPUT)
 	}
 	defer delete(data)
 
 	content := string(data)
-
-	// Check if wayu is already sourced
-	if strings.contains(content, "wayu/init") {
-		print_success("Wayu is already initialized in your shell RC file")
-		return
-	}
 
 	// Ask user if they want to update (only if stdin is a TTY)
 	print_success("Wayu setup is complete!")
@@ -757,7 +858,7 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	fmt.printfln(" Would you like to add wayu to your %s? [Y/n]: ", rc_file_path)
 
-	input_buf: [10]byte
+	input_buf: [256]byte
 	n, err := os.read(os.stdin, input_buf[:])
 	if err != nil {
 		print_init_next_step(manual, source_line)
@@ -766,22 +867,39 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	response := strings.trim_space(string(input_buf[:n]))
 
-	if response == "" || response == "y" || response == "Y" {
+	if response == "" || strings.equal_fold(response, "y") || strings.equal_fold(response, "yes") {
 		// Append to RC file
 		new_content := fmt.aprintf("%s\n# Wayu shell configuration\n%s\n", content, source_line)
 		defer delete(new_content)
+
+		if missing {
+			if create_file_exclusive(rc_file_path, new_content, 0o600) != .NONE {
+				print_error_simple("Failed to create %s", rc_file_path)
+				wayu_exit(EXIT_IOERR)
+			}
+
+			print_success("Added wayu to %s", rc_file_path)
+			return
+		}
+
+		current, read_error := read_entire_file_capped(rc_file_path, context.temp_allocator)
+		if read_error != nil || string(current) != content {
+			print_error_simple("%s changed while waiting. Run wayu init again.", rc_file_path)
+			wayu_exit(EXIT_IOERR)
+		}
 
 		// The RC file is the user's, not ours: never modify it without a
 		// restorable copy.
 		if !create_backup_cli(rc_file_path) {
 			print_init_next_step(manual, source_line)
-			return
+			wayu_exit(EXIT_IOERR)
 		}
 
 		write_err := write_file_atomic(rc_file_path, transmute([]byte)new_content)
 		if write_err != nil {
 			print_error_simple("Failed to write to %s", rc_file_path)
-			return
+			print_init_next_step(manual, source_line)
+			wayu_exit(EXIT_IOERR)
 		}
 
 		print_success("Successfully added wayu to %s", rc_file_path)
@@ -796,7 +914,6 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 print_version :: proc() {
 	fmt.printfln("wayu v%s", VERSION)
-	fmt.printfln("Shell configuration management tool")
 }
 
 print_init_help :: proc() {
@@ -837,7 +954,7 @@ print_init_help :: proc() {
 print_help :: proc() {
 	help_usage(
 		"wayu [OPTIONS] COMMAND [ACTION] [ARGS]...",
-		"wayu [-l] [-c COMMAND | FILE.wy [ARGS]...]",
+		"wayu [-il] [-c COMMAND | -s | FILE.wy] [ARGS]...",
 	)
 	help_description(
 		fmt.tprintf("Native shell and shell configuration manager. Version %s.", VERSION),
@@ -848,6 +965,8 @@ print_help :: proc() {
 		{
 			{"wayu", "", "Start the native shell"},
 			{"wayu -c COMMAND", "", "Evaluate a shell command"},
+			{"wayu -i", "", "Load config.wayu before the command or script"},
+			{"wayu -s", "", "Read commands from standard input"},
 			{"wayu FILE.wy", "", "Run a native shell script"},
 			{"wayu -l", "", "Login session: also loads login.wayu"},
 		},
@@ -984,7 +1103,7 @@ print_help_codes :: proc() {
 			{"71", "", "Could not set up the terminal"},
 			{"73", "", "Cannot create output file"},
 			{"74", "", "I/O error (read/write failure)"},
-			{"77", "", "Permission denied"},
+			{"77", "", "Reserved for permission denied"},
 			{"78", "", "Configuration error"},
 			{"126", "", "secrets run: command not executable"},
 			{"127", "", "secrets run: command not found"},
@@ -1002,6 +1121,11 @@ handle_build_command :: proc(action: Action) {
 
 	turbo_mode := action == .TURBO
 	profile_mode := action == .CHECK
+
+	if wayu.dry_run && !turbo_mode {
+		print_dry_run_lines("Would run the requested build action")
+		return
+	}
 
 	if profile_mode {
 		profile_startup_performance()
@@ -1036,12 +1160,18 @@ handle_build_command :: proc(action: Action) {
 		wayu_exit(EXIT_CONFIG)
 	}
 
+	from_prompt := os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1"
 	// [paths]/[aliases]/[env] left in wayu.toml are not read: say so on
 	// every build, or a hand edit there vanishes silently (OKAMI-333).
 	if content, rerr := read_entire_file_capped(toml_path, context.temp_allocator); rerr == nil {
-		for msg in toml_moved_table_warnings(string(content)) {
+		moved := toml_moved_table_warnings(string(content))
+		for msg in moved {
 			print_warning("%s", msg)
 		}
+
+		// Manual builds warn and continue. The prompt keeps the last good
+		// runtime and must not repeat the first warning during validation.
+		if from_prompt && len(moved) > 0 do wayu_exit(EXIT_CONFIG)
 	}
 
 	// Regenerate the files init.<ext> sources (core/path_sync/lazy/...) for
@@ -1054,21 +1184,19 @@ handle_build_command :: proc(action: Action) {
 	// the foreground: compiling there froze the prompt (a Swift script took
 	// ~10 s, OKAMI-308). It hands stale scripts to a background
 	// `wayu script build` instead.
-	if os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1" {
+	if from_prompt {
 		scripts_build_stale_in_background()
 	} else {
-		config_lock_acquire_or_exit()
 		_, failed := scripts_build_stale(quiet = true)
-		config_lock_release()
 		if failed > 0 {
 			print_warning("%d script(s) failed to build (run: wayu script build)", failed)
 		}
 	}
 
-	publish_host_runtime()
+	publish_host_runtime(from_prompt)
 }
 
-publish_host_runtime :: proc() {
+publish_host_runtime :: proc(from_prompt := false) {
 	// plugins.json is checked once: an invalid file (error printed) keeps
 	// every plugins.<ext> as it is, the rest is still regenerated (PATH
 	// sync keeps working), and build exits 78 (OKAMI-309).
@@ -1079,6 +1207,15 @@ publish_host_runtime :: proc() {
 	// build and zcompile take the lock in their own processes after we
 	// release it.
 	config_lock_acquire_or_exit()
+	if from_prompt {
+		path := toml_get_config_path()
+		defer delete(path)
+
+		if code := load_checked_config(path, EXIT_CONFIG); code != EXIT_SUCCESS {
+			wayu_exit(code)
+		}
+	}
+
 	plugins_cfg, plugins_ok := read_plugin_config_json()
 	cleanup_plugin_config_json(&plugins_cfg)
 

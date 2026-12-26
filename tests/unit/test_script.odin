@@ -142,6 +142,77 @@ test_script_build_header :: proc(t: ^testing.T) {
 	testing.expect_value(t, problem, "unterminated quote")
 }
 
+// A header counts only when its whole line, newline included, is within the
+// first SCRIPT_HEAD_BYTES bytes: a file and its head get the same answer.
+@(test)
+test_script_build_header_byte_window :: proc(t: ^testing.T) {
+	HEADER :: "# wayu: build = cc -o {out} {src}"
+	CMD :: "cc -o {out} {src}"
+	// One comment line of `size` bytes, its newline included.
+	pad :: proc(size: int) -> string {
+		return strings.concatenate(
+			{"#", strings.repeat("x", size - 2, context.temp_allocator), "\n"},
+			context.temp_allocator,
+		)
+	}
+
+	join :: proc(parts: ..string) -> string {
+		return strings.concatenate(parts, context.temp_allocator)
+	}
+
+	// 17 lines of 240 bytes: a header after them starts at byte 4080, on
+	// line 18.
+	lines_4080 := strings.repeat(pad(240), 17, context.temp_allocator)
+	unterminated := join(pad(wayu.SCRIPT_HEAD_BYTES - len(HEADER)), HEADER)
+	terminated := join(pad(wayu.SCRIPT_HEAD_BYTES - len(HEADER) - 1), HEADER, "\n")
+	testing.expect_value(t, len(lines_4080), 4080)
+	testing.expect_value(t, len(unterminated), wayu.SCRIPT_HEAD_BYTES)
+	testing.expect_value(t, len(terminated), wayu.SCRIPT_HEAD_BYTES)
+
+	Case :: struct {
+		label, content, want: string,
+	}
+
+	cases := []Case {
+		{"after the limit", join("#!/bin/sh\n", pad(5003), HEADER, "\n"), ""},
+		{"cut by the limit", join(lines_4080, HEADER, "\n"), ""},
+		{"after a long line", join(pad(3001), HEADER, "\n"), CMD},
+		{"after a long line, code follows", join(pad(3001), HEADER, "\n", pad(5000)), CMD},
+		{"exactly the limit, no newline", unterminated, ""},
+		{"exactly the limit, newline last", terminated, CMD},
+		{"newline is the first byte past the limit", join(unterminated, "\n"), ""},
+		{"short, no newline", HEADER, CMD},
+		// The contents of test_script_build_header.
+		{"cc", "// wayu: build = cc -O2 -o {out} {src}\nint main(){}\n", "cc -O2 -o {out} {src}"},
+		{"go", "#!/bin/sh\n# wayu: build = go build -o {out} {src}\n", "go build -o {out} {src}"},
+		{"luac", "-- wayu:build=luac -o {out} {src}\n", "luac -o {out} {src}"},
+		{
+			"rustc",
+			"/* wayu: build = rustc -o {out} {src} */\nfn main(){}\n",
+			"rustc -o {out} {src}",
+		},
+		{"not a comment", "int x; // not a header line\nwayu: build = cc\n", ""},
+		{"no header", "print(1)\n", ""},
+		{
+			"past the line limit",
+			join(
+				strings.repeat("x\n", wayu.SCRIPT_BUILD_HEADER_LINES, context.temp_allocator),
+				HEADER,
+				"\n",
+			),
+			"",
+		},
+	}
+
+	for c in cases {
+		got := wayu.script_build_header(c.content)
+		testing.expectf(t, got == c.want, "%s: %q, want %q", c.label, got, c.want)
+		head := c.content[:min(len(c.content), wayu.SCRIPT_HEAD_BYTES)]
+		from_head := wayu.script_build_header(head)
+		testing.expectf(t, got == from_head, "%s: file %q, head %q", c.label, got, from_head)
+	}
+}
+
 // OKAMI-338: a CRLF shebang is detected.
 @(test)
 test_script_shebang_crlf :: proc(t: ^testing.T) {

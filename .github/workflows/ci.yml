@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -77,10 +77,11 @@ jobs:
   test:
     name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
 
     steps:
     - name: Checkout code
@@ -170,6 +171,118 @@ jobs:
         path: evidence/
         if-no-files-found: warn
 
+  # The release already cross-builds Intel binaries on Apple Silicon. Build
+  # the test executables there too, then run them only on a real Intel Mac.
+  intel-build:
+    name: Compile the macOS Intel test suite
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: ./.github/actions/setup-odin
+    - run: .github/scripts/build-intel-tests.sh
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: intel-test-binaries
+        path: bin/intel/
+        if-no-files-found: error
+        retention-days: 1
+        overwrite: true
+
+  intel-test:
+    name: Test on macos-15-intel
+    needs: intel-build
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      WAYU_BIN: bin/wayu
+      WAYU_TEST_PREBUILT_DIR: bin
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: intel-test-binaries
+        path: bin/
+    - name: Confirm the architecture of the runner and binaries
+      run: |
+        test "$(uname -m)" = x86_64
+        for binary in wayu unit integration wayu-phase wayu-keystore wayu-fault; do
+          file "bin/$binary" | grep -F 'Mach-O 64-bit executable x86_64'
+          chmod +x "bin/$binary"
+        done
+        bin/wayu --version
+        .github/scripts/check-macos-minos.sh bin/wayu
+    - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+      with:
+        ruby-version: '3.3'
+    - name: Install fish from the universal macOS distribution
+      env:
+        FISH_SHA256: c537fd07245a3fb87c223041187c4bb3c915cadbe2a7a35a75331fbbf650eed9
+      run: |
+        curl -fsSL --retry 3 --proto '=https' -o "$RUNNER_TEMP/fish.zip" \
+          https://github.com/fish-shell/fish-shell/releases/download/4.3.3/fish-4.3.3.app.zip
+        echo "$FISH_SHA256  $RUNNER_TEMP/fish.zip" | shasum -a 256 -c -
+        unzip -q "$RUNNER_TEMP/fish.zip" -d "$RUNNER_TEMP/fish"
+        fish=$(find "$RUNNER_TEMP/fish" -type f -path '*/bin/fish' -print -quit)
+        "$fish" --version
+        dirname "$fish" >> "$GITHUB_PATH"
+    - name: Unit tests in a private home
+      shell: bash
+      run: |
+        mkdir -p evidence
+        export HOME="$RUNNER_TEMP/unit-home"
+        mkdir -m 700 "$HOME"
+        export WAYU_TEST_TMPDIR="$HOME/tmp"
+        unset WAYU_CONFIG_DIR WAYU_DATA_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME ZDOTDIR HISTFILE ATUIN_SESSION
+        bin/unit >evidence/unit-stdout.txt 2> >(tee evidence/unit-tests.txt >&2)
+    - name: Odin and Ruby integration suites
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin/integration 2>&1 | tee evidence/integration.txt
+        for suite in tests/integration/test_*.rb; do
+          [[ "$suite" == */test_helper.rb ]] && continue
+          echo "$suite" | tee -a evidence/integration.txt
+          ruby "$suite" 2>&1 | tee -a evidence/integration.txt
+        done
+    - name: Allocation failures, publication recovery and fresh shells
+      shell: bash
+      run: |
+        python3 tests/fault/sweep.py bin/wayu-fault
+        ruby tests/release/security_evidence.rb --manifest-only > evidence/security-sources.txt
+        ruby tests/scenarios/failure_campaign.scenario.test.rb | tee evidence/failure-campaign.txt
+        WAYU_TRIAL_REPORT=evidence/candidate-trial.json ruby tests/release/candidate_trial.rb
+        sh tests/release/bash_trial.sh "$PWD/bin/wayu"
+    - name: Startup budget
+      run: RUNS=100 tests/benchmark/budget.sh
+    - name: Download and verify latest published release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version=$(gh release view --repo dvrd/wayu --json tagName --jq .tagName)
+        mkdir -p "$RUNNER_TEMP/wayu-previous-home"
+        HOME="$RUNNER_TEMP/wayu-previous-home" \
+          WAYU_VERSION="$version" WAYU_INSTALL_DIR="$RUNNER_TEMP/wayu-previous" \
+          sh docs/install.sh < /dev/null
+    - name: Upgrade the previous Intel binary in all shells
+      env:
+        WAYU_PREVIOUS_BIN: ${{ runner.temp }}/wayu-previous/wayu
+      run: ruby tests/release/upgrade.rb
+    - name: Keep Intel test evidence
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: test-evidence-macos-15-intel
+        path: evidence/
+        if-no-files-found: warn
+
   # Integration suites against an AddressSanitizer build: catches
   # use-after-free / out-of-bounds in the real CLI paths. Leak detection is
   # off (a CLI process intentionally leaves memory to exit); unit tests cover
@@ -177,6 +290,7 @@ jobs:
   sanitize:
     name: AddressSanitizer (integration)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Checkout code
@@ -212,10 +326,26 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Check workflows and shell scripts
+      shell: bash
+      env:
+        ACTIONLINT_VERSION: 1.7.12
+        ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      run: |
+        .github/scripts/apt-install.sh zsh shellcheck
+        archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+        curl -fsSL --retry 3 --proto '=https' -o "$RUNNER_TEMP/$archive" \
+          "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/$archive"
+        echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+        "$RUNNER_TEMP/actionlint"
+        .github/scripts/lint-shell.sh
 
     - name: Setup Odin
       uses: ./.github/actions/setup-odin
@@ -223,11 +353,13 @@ jobs:
     - name: Build with warnings as errors
       run: |
         mkdir -p bin
+        odin check build -vet -warnings-as-errors
         odin build src -out:bin/wayu -vet -warnings-as-errors -o:speed
 
   release-check:
     name: Release Readiness
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Checkout code
@@ -249,7 +381,7 @@ jobs:
         for f in README.md docs/index.html docs/UPGRADING.md .github/workflows/bump.yml \
           .github/scripts/homebrew-formula.sh .github/scripts/release-notes.sh \
           .github/scripts/upgrading-version.sh .github/scripts/check-macos-minos.sh \
-          .github/scripts/apt-install.sh .github/workflows/release-build.yml \
+          .github/scripts/apt-key-check.sh .github/scripts/apt-install.sh .github/workflows/release-build.yml \
           .github/macos-minimum-version docs/install.sh; do
           [ -f "$f" ] || { echo "Missing: $f"; exit 1; }
         done
@@ -301,23 +433,20 @@ jobs:
   install-script:
     name: Install script on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     permissions:
       contents: read
       attestations: read   # gh attestation verify
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
 
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-
-    - name: Lint install.sh
-      if: runner.os == 'Linux'
-      run: shellcheck -s sh docs/install.sh
 
     - name: Install the latest release in an empty HOME
       env:

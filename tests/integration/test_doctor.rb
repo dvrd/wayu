@@ -3,6 +3,7 @@
 # TOML validation, shell startup-file detection, --json, exit status,
 # --fix safety, removed --optimize).
 
+require_relative 'command'
 require 'fileutils'
 require 'json'
 require 'open3'
@@ -31,6 +32,7 @@ class DoctorIntegrationTest
       test_fix_dry_run_changes_nothing
       test_fix_keeps_variable_paths
       test_fix_keeps_relative_paths
+      test_fix_keeps_what_it_cannot_check
       test_fix_refuses_repeated_key
       test_toml_check_detects_malformed
       test_entries_check
@@ -79,7 +81,7 @@ class DoctorIntegrationTest
   def run_wayu_env(extra, args)
     env = ENV.to_h.merge('HOME' => @tmp_home).merge(extra)
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    stdout, stderr, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     [stdout.force_encoding('UTF-8'), stderr.force_encoding('UTF-8'), status]
   end
 
@@ -172,6 +174,32 @@ class DoctorIntegrationTest
     ok = paths.keys == %w[nm bare] &&
          out.include?('1 missing') && out.include?('relative paths')
     check(ok, "#{out.lines.grep(/PATH|Removed|- /).join}\n#{paths}")
+  end
+
+  # A directory under a parent that cannot be searched is not "missing".
+  def test_fix_keeps_what_it_cannot_check
+    print "Test 5d: --fix keeps entries it cannot check... "
+    if Process.uid == 0
+      puts 'skipped: running as root'
+      return
+    end
+    vault = "#{@tmp_home}/vault"
+    locked = "#{vault}/inner/bin"
+    here = "#{@tmp_home}/unchecked_here"
+    FileUtils.mkdir_p([locked, here])
+    File.chmod(0, vault)
+    begin
+      write_entries(paths: { 'locked' => locked, 'gone' => '/nonexistent/wayu_doctor_test', 'here' => here })
+      seen, _ = run_wayu('doctor --no-color')
+      out, _ = run_wayu('doctor --fix --yes --no-color')
+      paths = store_map('paths')
+    ensure
+      File.chmod(0o700, vault)
+    end
+    row = seen.lines.grep(/PATH entries/).join
+    ok = row.include?('3 PATH entries') && row.include?('1 missing') &&
+         row.include?('1 could not be checked') && paths.keys == %w[locked here]
+    check(ok, "#{row}#{out.lines.grep(/PATH|Removed|- /).join}\n#{paths}")
   end
 
   # A repeated PATH key: the duplicate's deletion removed every entry of
@@ -454,7 +482,7 @@ class DoctorIntegrationTest
     fresh = Dir.mktmpdir('wayu_umask_')
     begin
       env = ENV.to_h.merge('HOME' => fresh)
-      Open3.capture3(env, 'sh', '-c', "umask 000; exec \"$0\" --shell zsh init --yes", @wayu_bin)
+      TestCommand.capture3(env, 'sh', '-c', "umask 000; exec \"$0\" --shell zsh init --yes", @wayu_bin)
       dirs = ["#{fresh}/.config", "#{fresh}/.config/wayu", "#{fresh}/.local/share/wayu",
               "#{fresh}/.local/share/wayu/bin", "#{fresh}/.local/share/wayu/functions"]
       modes = dirs.map { |d| File.directory?(d) ? (File.stat(d).mode & 0o777) : nil }

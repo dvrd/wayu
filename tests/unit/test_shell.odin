@@ -202,3 +202,26 @@ test_bash_rc_path_ownership :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, path, expected)
 }
+
+@(test)
+test_fish_rc_path_follows_xdg_config_home :: proc(t: ^testing.T) {
+	home := os.get_env("HOME", context.temp_allocator)
+	saved, had_saved := os.lookup_env("XDG_CONFIG_HOME", context.temp_allocator)
+	defer if had_saved {
+		os.set_env("XDG_CONFIG_HOME", saved)
+	} else {
+		os.unset_env("XDG_CONFIG_HOME")
+	}
+
+	os.set_env("XDG_CONFIG_HOME", "/xdg")
+	set_path := wayu.get_rc_file_path(.FISH)
+	defer delete(set_path)
+
+	testing.expect_value(t, set_path, "/xdg/fish/config.fish")
+
+	os.set_env("XDG_CONFIG_HOME", "")
+	empty_path := wayu.get_rc_file_path(.FISH)
+	defer delete(empty_path)
+
+	testing.expect_value(t, empty_path, fmt.tprintf("%s/.config/fish/config.fish", home))
+}

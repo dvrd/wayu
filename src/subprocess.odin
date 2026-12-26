@@ -2,6 +2,7 @@ package wayu
 
 import "base:intrinsics"
 import "core:c"
+import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
@@ -117,75 +118,63 @@ child_guard_end :: proc(active: bool) {
 	}
 }
 
+// Variables that point git at a repository or at its storage (compare
+// `git rev-parse --local-env-vars`). Inside a git hook or a `git rebase
+// --exec` they name the user's repository, not the plugin's. The ones that
+// carry configuration (GIT_CONFIG*) are left out: users set them on purpose.
+@(private = "file", rodata)
+GIT_REPO_ENV_VARS := [?]cstring {
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_COMMON_DIR",
+	"GIT_NAMESPACE",
+	"GIT_PREFIX",
+	"GIT_SHALLOW_FILE",
+	"GIT_GRAFT_FILE",
+	"GIT_IMPLICIT_WORK_TREE",
+}
+
+// True for a command line built by git_argv (plugin git). Any other git
+// command, such as the native prompt's, keeps the user's environment.
+@(private = "file")
+is_plugin_git_command :: proc(args: []string) -> bool {
+	if len(args) < 1 + len(GIT_SAFE_OPTS) || args[0] != "git" {
+		return false
+	}
+
+	for opt, i in GIT_SAFE_OPTS {
+		if args[1 + i] != opt {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Child side, between fork and exec: only posix calls, no allocation.
+@(private = "file")
+child_unset_git_repo_env :: proc "contextless" (plugin_git: bool) {
+	if !plugin_git {
+		return
+	}
+
+	for name in GIT_REPO_ENV_VARS {
+		posix.unsetenv(name)
+	}
+}
+
 // run_command runs a subprocess with the given arg array (no shell).
 // Returns true if the process exits with code 0, false otherwise.
 // Stdout and stderr are redirected to /dev/null.
 // IMPORTANT: args[0] is the program name (searched via $PATH by execvp).
-run_command :: proc(args: []string) -> bool {
-	if len(args) == 0 {
-		return false
-	}
+run_command :: proc(args: []string, timeout_ms := CAPTURE_COMMAND_TIMEOUT_MS) -> bool {
+	r := run_command_timeout(args, timeout_ms, capture_output = false)
+	defer command_result_destroy(&r)
 
-	// Build null-terminated argv for execvp
-	argv := make([dynamic]cstring, len(args) + 1)
-	defer {
-		for i in 0 ..< len(args) {
-			delete(argv[i])
-		}
-		delete(argv)
-	}
-	for arg, i in args {
-		argv[i] = strings.clone_to_cstring(arg)
-	}
-	argv[len(args)] = nil
-
-	// Open /dev/null for redirecting stdout+stderr in child
-	devnull := posix.open("/dev/null", {.WRONLY})
-
-	guarded := child_guard_begin(false)
-	pid := posix.fork()
-	if pid < 0 {
-		child_guard_end(guarded)
-		// fork failed
-		if devnull >= 0 {
-			posix.close(devnull)
-		}
-		return false
-	}
-
-	if pid == 0 {
-		// Child process
-		// Redirect stdin (fd 0), stdout (fd 1), and stderr (fd 2) to /dev/null.
-		// Stdin must be redirected so git (and other tools) don't try to read
-		// credential prompts from the terminal — especially important when the
-		// parent is running in raw terminal mode (TUI).
-		if devnull >= 0 {
-			posix.dup2(devnull, posix.FD(0))
-			posix.dup2(devnull, posix.FD(1))
-			posix.dup2(devnull, posix.FD(2))
-			posix.close(devnull)
-		}
-		// Belt-and-suspenders with the stdin redirect above: git consults
-		// /dev/tty directly for credential prompts, bypassing stdin, so also
-		// disable terminal prompting outright. Keeps `git clone`/`pull` from
-		// hanging on an unreachable or private remote.
-		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
-		// Execute — execvp searches $PATH
-		posix.execvp(argv[0], raw_data(argv[:]))
-		// execvp only returns on failure — use _exit to avoid Odin atexit handlers
-		posix._exit(1)
-	}
-	child_guard_set_pid(guarded, pid)
-
-	// Parent process
-	if devnull >= 0 {
-		posix.close(devnull)
-	}
-
-	status: c.int = 0
-	for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
-	child_guard_end(guarded)
-	return posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
+	return r.ok
 }
 
 // capture_command runs a subprocess and captures its stdout.
@@ -265,85 +254,23 @@ run_background_shell :: proc(cmd: string) {
 	posix._exit(1)
 }
 
-// run_command_capture_stderr runs a subprocess like run_command but returns
-// its stderr (trimmed, ALLOCATED — caller must delete) so a failure can be
-// explained to the user. Stdout goes to /dev/null; stdin is /dev/null and the
-// child gets a new session, so git can never prompt on (or read from) the
-// controlling terminal. At most 64 KiB of stderr is kept.
-run_command_capture_stderr :: proc(args: []string) -> (ok: bool, stderr_text: string) {
-	if len(args) == 0 {
-		return false, strings.clone("")
+// Discard stdout and return allocated stderr with the actual exit result.
+// Route local Git mutations through the same deadline as the read helpers.
+run_command_capture_stderr :: proc(
+	args: []string,
+	timeout_ms := CAPTURE_COMMAND_TIMEOUT_MS,
+) -> (
+	ok: bool,
+	stderr_text: string,
+) {
+	r := run_command_timeout(args, timeout_ms)
+	delete(r.stdout)
+	if r.timed_out {
+		delete(r.stderr)
+		return false, fmt.aprintf("command timed out after %ds", timeout_ms / 1000)
 	}
 
-	argv := make([dynamic]cstring, len(args) + 1)
-	defer {
-		for i in 0 ..< len(args) {
-			delete(argv[i])
-		}
-		delete(argv)
-	}
-	for arg, i in args {
-		argv[i] = strings.clone_to_cstring(arg)
-	}
-	argv[len(args)] = nil
-
-	pipefd: [2]posix.FD
-	if posix.pipe(&pipefd) != .OK {
-		return false, strings.clone("")
-	}
-
-	guarded := child_guard_begin(true)
-	pid := posix.fork()
-	if pid < 0 {
-		child_guard_end(guarded)
-		posix.close(pipefd[0])
-		posix.close(pipefd[1])
-		return false, strings.clone("")
-	}
-
-	if pid == 0 {
-		posix.close(pipefd[0])
-		posix.dup2(pipefd[1], posix.FD(2)) // stderr → pipe write end
-		posix.close(pipefd[1])
-		devnull := posix.open("/dev/null", {.RDWR})
-		if devnull >= 0 {
-			posix.dup2(devnull, posix.FD(0))
-			posix.dup2(devnull, posix.FD(1))
-			posix.close(devnull)
-		}
-		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
-		posix.setsid()
-		posix.execvp(argv[0], raw_data(argv[:]))
-		posix._exit(127)
-	}
-	child_guard_set_pid(guarded, pid)
-
-	posix.close(pipefd[1])
-
-	MAX_STDERR :: 64 * 1024
-	sb := strings.builder_make()
-	defer strings.builder_destroy(&sb)
-
-	buf: [4096]byte
-	for {
-		n := posix.read(pipefd[0], raw_data(buf[:]), len(buf))
-		if n <= 0 {
-			break
-		}
-		// Keep draining past the cap so the child never blocks on a full pipe.
-		if strings.builder_len(sb) < MAX_STDERR {
-			strings.write_bytes(&sb, buf[:min(int(n), MAX_STDERR - strings.builder_len(sb))])
-		}
-	}
-	posix.close(pipefd[0])
-
-	status: c.int = 0
-	for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
-	child_guard_end(guarded)
-
-	ok = posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
-	stderr_text = strings.clone(strings.trim_space(strings.to_string(sb)))
-	return
+	return r.ok, r.stderr
 }
 
 // An environment variable set in a child process only when the parent's
@@ -478,6 +405,7 @@ run_command_timeout :: proc(
 		return
 	}
 
+	plugin_git := is_plugin_git_command(args)
 	guarded := child_guard_begin(true)
 	pid := posix.fork()
 	if pid < 0 {
@@ -521,6 +449,7 @@ run_command_timeout :: proc(
 			}
 		}
 		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
+		child_unset_git_repo_env(plugin_git)
 		for i := 0; i < len(env_c); i += 2 {
 			posix.setenv(env_c[i], env_c[i + 1], false)
 		}
@@ -561,41 +490,65 @@ run_command_timeout :: proc(
 	buf: [4096]byte
 	status: c.int
 	reaped := false
+	pipe_failed := false
 
 	for open_count > 0 || !reaped {
-		// EOF on both pipes says nothing about process lifetime: a child
-		// can redirect its output and keep running. Keep the deadline active until it actually exits.
-		// A foreground clipboard helper may exit while its background
-		// owner is still reading stdin. Finish that transfer before reaping
-		// the foreground process, keeping its pid reserved for guard signals.
-		if open_count == 0 && fds[2].fd < 0 {
+		// A child can close its pipes and keep running, or exit while
+		// a descendant still has them open. Observe the actual exit even
+		// without EOF. Finish stdin first for background clipboard readers.
+		if !reaped && fds[2].fd < 0 {
 			waited := posix.waitpid(pid, &status, {.NOHANG})
 			if waited == pid {
 				reaped = true
+				if guarded {
+					intrinsics.atomic_store(&_guard_pid, 0)
+				}
+			} else if waited < 0 && posix.errno() != .EINTR {
 				break
 			}
-			if waited < 0 && posix.errno() != .EINTR do break
 		}
-		wait_ms: c.int = -1
-		if timeout_ms > 0 {
-			elapsed := int(time.duration_milliseconds(time.tick_since(start)))
-			if elapsed >= timeout_ms {
-				result.timed_out = true
+
+		wait_ms: c.int = 50
+		if reaped {
+			// Drain only output already available, up to the capture cap.
+			// An inherited pipe is no reason to time out a completed Git command.
+			if open_count == 0 {
 				break
 			}
-			wait_ms = c.int(timeout_ms - elapsed)
+
+			wait_ms = 0
+		} else {
+			if open_count == 0 {
+				wait_ms = 10
+			}
+
+			if timeout_ms > 0 {
+				remaining := timeout_ms - int(time.duration_milliseconds(time.tick_since(start)))
+				if remaining <= 0 {
+					result.timed_out = true
+					break
+				}
+
+				wait_ms = c.int(min(int(wait_ms), remaining))
+			}
 		}
-		if open_count == 0 && (wait_ms < 0 || wait_ms > 10) do wait_ms = 10
 
 		n := posix.poll(raw_data(fds[:]), len(fds), wait_ms)
 		if n < 0 {
 			if posix.errno() == .EINTR {
 				continue
 			}
+
+			pipe_failed = true
 			break
 		}
+
 		if n == 0 {
-			continue // the deadline is re-checked at the top
+			if reaped {
+				break
+			}
+
+			continue
 		}
 
 		for &p, i in fds {
@@ -617,7 +570,12 @@ run_command_timeout :: proc(
 			}
 
 			got := posix.read(p.fd, raw_data(buf[:]), len(buf))
+			if got < 0 && posix.errno() == .EINTR {
+				continue
+			}
+
 			if got <= 0 {
+				pipe_failed ||= got < 0
 				posix.close(p.fd)
 				p.fd = -1 // poll ignores negative fds
 				open_count -= 1
@@ -630,10 +588,16 @@ run_command_timeout :: proc(
 					buf[:min(int(got), max_capture - strings.builder_len(sb^))],
 				)
 			}
+
+			if reaped && strings.builder_len(sb^) >= max_capture {
+				posix.close(p.fd)
+				p.fd = -1
+				open_count -= 1
+			}
 		}
 	}
 
-	if result.timed_out {
+	if !reaped && (result.timed_out || pipe_failed) {
 		// The child is a session (and process group) leader: take down the
 		// whole group, then the child itself in case setsid failed.
 		posix.killpg(pid, .SIGKILL)
@@ -657,6 +621,7 @@ run_command_timeout :: proc(
 
 	result.exit_code = int(posix.WEXITSTATUS(status)) if reaped && posix.WIFEXITED(status) else -1
 	result.ok =
+		!pipe_failed &&
 		!input_failed &&
 		len(input) == 0 &&
 		reaped &&
@@ -673,9 +638,12 @@ run_command_timeout :: proc(
 // The child leads its own process group; when timeout_ms > 0 passes, the
 // whole group is killed with SIGKILL and timed_out is true. timeout_ms <= 0
 // waits forever. ok: exited 0 before the deadline.
+// A caller handling its own signals can request a graceful stop by setting
+// interrupt. Allow the child to clean up any process groups it owns.
 run_command_passthrough_timeout :: proc(
 	args: []string,
 	timeout_ms: int,
+	interrupt: ^i32 = nil,
 ) -> (
 	ok: bool,
 	timed_out: bool,
@@ -695,13 +663,23 @@ run_command_passthrough_timeout :: proc(
 	}
 	argv[len(args)] = nil
 
-	guarded := child_guard_begin(true)
+	guarded := interrupt == nil && child_guard_begin(true)
 	pid := posix.fork()
 	if pid < 0 {
 		child_guard_end(guarded)
 		return false, false
 	}
 	if pid == 0 {
+		if interrupt != nil {
+			// Do not lose a stop between fork and exec to a copy of the
+			// caller's handler. Check the inherited flag after the reset.
+			for sig in CHILD_GUARD_SIGNALS {
+				posix.signal(sig, auto_cast posix.SIG_DFL)
+			}
+
+			if intrinsics.atomic_load(interrupt) != 0 do posix._exit(EXIT_FAILURE)
+		}
+
 		stdin_null := posix.open("/dev/null", {})
 		if stdin_null >= 0 {
 			posix.dup2(stdin_null, posix.FD(0))
@@ -716,6 +694,8 @@ run_command_passthrough_timeout :: proc(
 	posix.setpgid(pid, pid)
 
 	start := time.tick_now()
+	stopping := false
+	stop_start: time.Tick
 	status: c.int = 0
 	for {
 		r := posix.waitpid(pid, &status, {.NOHANG})
@@ -726,8 +706,16 @@ run_command_passthrough_timeout :: proc(
 			child_guard_end(guarded)
 			return false, false
 		}
-		if timeout_ms > 0 &&
-		   int(time.duration_milliseconds(time.tick_since(start))) >= timeout_ms {
+
+		if interrupt != nil && !stopping && intrinsics.atomic_load(interrupt) != 0 {
+			posix.kill(pid, .SIGTERM)
+			stopping = true
+			stop_start = time.tick_now()
+		}
+
+		if (timeout_ms > 0 &&
+			   int(time.duration_milliseconds(time.tick_since(start))) >= timeout_ms) ||
+		   (stopping && time.tick_since(stop_start) >= time.Second) {
 			posix.killpg(pid, .SIGKILL)
 			posix.kill(pid, .SIGKILL)
 			for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}

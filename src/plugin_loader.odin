@@ -100,8 +100,9 @@ generate_plugins_runtime_config :: proc(shell: ShellType) -> bool {
 
 	plugins_dir := get_plugins_dir()
 	defer delete(plugins_dir)
-	if !os.exists(plugins_dir) {
-		if err := os.make_directory(plugins_dir); err != nil {
+	if !wayu.dry_run {
+		if ok, problem := private_dir_ensure(plugins_dir); !ok {
+			print_error_simple("%s", problem)
 			return false
 		}
 	}
@@ -111,8 +112,9 @@ generate_plugins_runtime_config :: proc(shell: ShellType) -> bool {
 		if fd, err := os.open(plugins_dir); err == nil {
 			if entries, rerr := os.read_dir(fd, -1, context.temp_allocator); rerr == nil {
 				for e in entries {
-					if e.type == .Directory {
-						zcompile_plugin_sources(fmt.tprintf("%s/%s", plugins_dir, e.name))
+					path := fmt.tprintf("%s/%s", plugins_dir, e.name)
+					if e.type == .Directory && plugin_owner_problem(path) == "" {
+						zcompile_plugin_sources(path)
 					}
 				}
 			}
@@ -447,6 +449,10 @@ generate_plugins_file :: proc(shell: ShellType, report: ^Shell_Publication = nil
 // on shell start) and `functions/*.fish` (autoloaded by name). These are
 // collected in addition to any top-level `*.fish` entry file.
 get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> []string {
+	if plugin.installed_path == "" {
+		return nil
+	}
+
 	// If 'use' is specified, match globs
 	if len(plugin.use) > 0 {
 		return match_files_with_globs(plugin.installed_path, plugin.use[:])
@@ -460,7 +466,7 @@ get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> 
 	if shell == .FISH {
 		conf_d := fmt.aprintf("%s/conf.d", plugin.installed_path)
 		defer delete(conf_d)
-		if os.is_dir(conf_d) {
+		if os.is_dir(conf_d) && !is_symlink(conf_d) {
 			glob := []string{"*.fish"}
 			found := match_files_with_globs(conf_d, glob)
 			defer delete(found) // strings move into auto_files
@@ -469,7 +475,7 @@ get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> 
 
 		funcs := fmt.aprintf("%s/functions", plugin.installed_path)
 		defer delete(funcs)
-		if os.is_dir(funcs) {
+		if os.is_dir(funcs) && !is_symlink(funcs) {
 			glob := []string{"*.fish"}
 			found := match_files_with_globs(funcs, glob)
 			defer delete(found) // strings move into auto_files
@@ -623,6 +629,7 @@ match_files_with_globs :: proc(dir: string, globs: []string) -> []string {
 		}
 	}
 
+	slice.sort(matches[:])
 	return matches[:]
 }
 
@@ -659,27 +666,13 @@ match_simple_glob :: proc(name, pattern: string) -> bool {
 	return p == len(pattern)
 }
 
-// Quote `s` as a single shell word. POSIX (zsh/bash): wrap in '...' and
-// encode embedded quotes as '\''. Fish: inside single quotes only \\ and \'
-// are special, so escape those. Uses the temp allocator.
+// Quote a plugin path using the same rules as the rest of the shell code.
 shell_quote :: proc(s: string, shell: ShellType) -> string {
-	sb := strings.builder_make(context.temp_allocator)
-	strings.write_byte(&sb, '\'')
-	for i in 0 ..< len(s) {
-		c := s[i]
-		if shell == .FISH {
-			if c == '\\' || c == '\'' {
-				strings.write_byte(&sb, '\\')
-			}
-			strings.write_byte(&sb, c)
-		} else if c == '\'' {
-			strings.write_string(&sb, `'\''`)
-		} else {
-			strings.write_byte(&sb, c)
-		}
+	if shell == .FISH {
+		return escape_fish_string(s, context.temp_allocator)
 	}
-	strings.write_byte(&sb, '\'')
-	return strings.to_string(sb)
+
+	return shell_single_quote(s, context.temp_allocator)
 }
 
 // Apply load template to generate shell code. Paths/names are emitted as

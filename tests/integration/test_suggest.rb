@@ -12,6 +12,7 @@
 # like 0.8 on zsh >= 5.9 (its own redraw hook, own entries tagged memo=,
 # foreign entries kept); WAYU_TEST_ZSH_HL=<checkout> uses a real one instead.
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -72,7 +73,7 @@ class SuggestTest
   end
 
   def zsh_supported?
-    out, st = Open3.capture2('zsh', '-fc', 'print -r -- $ZSH_VERSION') rescue [nil, nil]
+    out, st = TestCommand.capture2('zsh', '-fc', 'print -r -- $ZSH_VERSION') rescue [nil, nil]
     return false unless st&.success?
     maj, min = out.strip.split('.').map(&:to_i)
     maj > 5 || (maj == 5 && min >= 3)
@@ -138,7 +139,7 @@ class SuggestTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p("#{home}/.config")
     env = env_for(home)
-    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    TestCommand.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     toml = File.read("#{cfg}/wayu.toml")
@@ -165,7 +166,7 @@ class SuggestTest
     end
     File.write("#{data}/plugins.json", JSON.generate(
       'version' => '1.0', 'last_updated' => '2026-01-01T00:00:00Z', 'plugins' => plugins))
-    _, err, st = Open3.capture3(env, @wayu_bin, 'build')
+    _, err, st = TestCommand.capture3(env, @wayu_bin, 'build')
     warn "build failed: #{err}" unless st.success?
     File.write("#{home}/.zshenv", zshenv_pre + "source \"${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh\"\n")
     # emacs keymap unless wayu's vi mode is on (as with EDITOR unset).
@@ -226,13 +227,13 @@ class SuggestTest
     home, data, env = setup_home('plugin_both', plugin_json: true)
     plugins_zsh = File.exist?("#{data}/plugins.zsh") ? File.read("#{data}/plugins.zsh") : ''
     probe = 'print -r -- "as=${SU_AS_LOADS:-0} hl=${+functions[_zsh_highlight]}"'
-    out, err, = Open3.capture3(env, 'zsh', '-i', '-c', probe)
-    dout, derr, = Open3.capture3(env, @wayu_bin, 'doctor', '--json')
+    out, err, = TestCommand.capture3(env, 'zsh', '-i', '-c', probe)
+    dout, derr, = TestCommand.capture3(env, @wayu_bin, 'doctor', '--json')
     rows = (JSON.parse(dout)['checks'] rescue nil) || []
     warn_row = rows.find { |r| r['name'] == 'autosuggest' }
     _, off_data, off_env = setup_home('plugin_only', settings: '', plugin_json: true)
-    off_out, = Open3.capture3(off_env, 'zsh', '-i', '-c', probe)
-    doff, = Open3.capture3(off_env, @wayu_bin, 'doctor', '--json')
+    off_out, = TestCommand.capture3(off_env, 'zsh', '-i', '-c', probe)
+    doff, = TestCommand.capture3(off_env, @wayu_bin, 'doctor', '--json')
     ok = plugins_zsh.include?('zsh-autosuggestions.zsh') && out.strip == 'as=0 hl=1' && err.strip.empty? &&
          warn_row && warn_row['status'] == 'warning' && warn_row['message'].include?('zsh-autosuggestions') &&
          off_out.strip == 'as=1 hl=1' && !doff.include?('"autosuggest"') && File.exist?("#{off_data}/core.zsh")
@@ -244,11 +245,11 @@ class SuggestTest
   def test_settings_validate
     print "Test: autosuggest keys validate; wrong types are errors... "
     good, = setup_home('val_ok', settings: "autosuggest = true\nautosuggest_style = \"fg=244,underline\"\n")
-    o1, e1, s1 = Open3.capture3(env_for(good), @wayu_bin, 'toml', 'validate')
+    o1, e1, s1 = TestCommand.capture3(env_for(good), @wayu_bin, 'toml', 'validate')
     bad, = setup_home('val_bad', settings: "autosuggest = \"yes\"\n")
-    o2, e2, s2 = Open3.capture3(env_for(bad), @wayu_bin, 'toml', 'validate')
+    o2, e2, s2 = TestCommand.capture3(env_for(bad), @wayu_bin, 'toml', 'validate')
     bad_style, = setup_home('val_bad_style', settings: "autosuggest_style = 3\n")
-    o3, e3, s3 = Open3.capture3(env_for(bad_style), @wayu_bin, 'toml', 'validate')
+    o3, e3, s3 = TestCommand.capture3(env_for(bad_style), @wayu_bin, 'toml', 'validate')
     ok = s1.success? && !(o1 + e1).include?('unknown key') && !s2.success? && !s3.success? &&
          (o2 + e2).include?('settings.autosuggest must be true or false') && (o3 + e3).include?('settings.autosuggest_style')
     check('validate', ok, "ok: exit=#{s1.exitstatus} #{(o1 + e1).strip[0, 200]} | bad: exit=#{s2.exitstatus} #{(o2 + e2).strip[0, 300]} | " \

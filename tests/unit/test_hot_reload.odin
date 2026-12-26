@@ -6,6 +6,7 @@ package test_wayu
 
 import wayu "../../src"
 import "core:os"
+import "core:strings"
 import "core:testing"
 import "core:time"
 
@@ -44,6 +45,11 @@ test_watch_paths_include_secrets_store :: proc(t: ^testing.T) {
 		changed_has(paths, wayu.secrets_store_path()),
 		"secrets.json not watched: %v",
 		paths,
+	)
+	testing.expect(t, changed_has(paths, wayu.entries_file_path(context.temp_allocator)))
+	testing.expect(
+		t,
+		changed_has(paths, strings.concatenate({dir, "/config.bash"}, context.temp_allocator)),
 	)
 	testing.expect(t, wayu.watch_path_is_secrets(wayu.secrets_store_path()))
 	testing.expect(t, !wayu.watch_path_is_secrets(wayu.entries_file_path(context.temp_allocator)))

@@ -117,7 +117,7 @@ rprompt_format = '[{git_pending} $(id)](242)'
 }
 
 @(test)
-test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
+test_prompt_async_private_results :: proc(t: ^testing.T) {
 	sb := strings.builder_make()
 	defer strings.builder_destroy(&sb)
 	wayu.generate_async_feature(&sb, "[{git_pending}](242)", true)
@@ -132,45 +132,33 @@ test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(c, wayu.PROMPT_GIT_FILTER_RE), "filter driver check")
 		testing.expect(t, !strings.contains(c, "command git status"), "no bare git status")
 	}
+	for c in ([]string{code, fish_worker, wayu.PROMPT_FISH_ASYNC}) {
+		testing.expect(t, !strings.contains(c, "USR1"), "workers never signal a parent pid")
+		testing.expect(t, !strings.contains(c, "rm -rf"), "no recursive cleanup")
+	}
+
+	testing.expect(t, strings.contains(code, `< <(_wayu_async_worker)`), "one private pipe")
+	testing.expect(t, strings.contains(code, `zle -F -w "$_WAYU_ASYNC_FD"`), "editor notification")
 	testing.expect(
 		t,
-		strings.contains(code, `zf_mkdir -m 700 -- "$_d"`),
-		"private 0700 dir, builtin mkdir (no fork)",
+		strings.contains(code, "add-zsh-hook zshexit _wayu_async_close"),
+		"release fd",
 	)
 	testing.expect(
 		t,
-		strings.contains(code, `mktemp -d "${TMPDIR:-/tmp}/wayu-async.XXXXXX"`),
-		"mktemp -d fallback without zsh/files",
+		strings.contains(wayu.PROMPT_FISH_ASYNC, "command mktemp"),
+		"fresh fish result",
 	)
 	testing.expect(
 		t,
-		strings.contains(code, "_wayu_async_worker &!") &&
-		!strings.contains(code, "(_wayu_async_worker &)"),
-		"worker started with one fork",
+		strings.contains(wayu.PROMPT_FISH_ASYNC, "--on-process-exit"),
+		"fish waits for its own child",
 	)
-	testing.expect(
-		t,
-		strings.contains(code, `mktemp "$dir/.w.XXXXXX"`),
-		"worker writes a fresh (O_EXCL) file",
-	)
-	testing.expect(
-		t,
-		strings.contains(code, `mv -f -- "$tmpf" "$dir/data"`),
-		"atomic rename into place",
-	)
-	testing.expect(
-		t,
-		strings.contains(code, "add-zsh-hook zshexit _wayu_async_cleanup"),
-		"dir removed on shell exit",
-	)
-	// OKAMI-349: no fork in the USR1 handler, none at all when there is
-	// nothing to fetch.
-	handler := code[strings.index(code, "_wayu_async_on_usr1() {"):strings.index(
+	handler := code[strings.index(code, "_wayu_async_ready() {"):strings.index(
 		code,
-		"function TRAPUSR1",
+		"zle -N _wayu_async_ready",
 	)]
-	testing.expect(t, strings.contains(handler, `zf_rm -f -- "$f"`), "handler removes with zf_rm")
-	testing.expect(t, !strings.contains(handler, "$(<"), "handler reads without $(<)")
+	testing.expect(t, !strings.contains(handler, "$("), "handler reads without forking")
 	testing.expect(
 		t,
 		strings.contains(
@@ -181,9 +169,8 @@ test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 	)
 	testing.expect(
 		t,
-		strings.contains(code, "_WAYU_VERSIONED='(rust|bun|") &&
-		strings.contains(code, `zf_mv -f -- "$tmpf" "$dir/data"`),
-		"versioned contexts listed; worker renames with zf_mv",
+		strings.contains(code, "_WAYU_VERSIONED='(rust|bun|"),
+		"versioned contexts listed",
 	)
 }
 
@@ -324,7 +311,7 @@ test_prompt_default_separators_and_username :: proc(t: ^testing.T) {
 		defer wayu.destroy_full_prompt_config(&cfg)
 		out := wayu.generate_full_prompt(cfg)
 		defer delete(out)
-		testing.expect(t, strings.contains(out, `%~%f "`), "dir followed by a space")
+		testing.expect(t, strings.contains(out, `%~%b%f "`), "dir followed by a space")
 		testing.expect(t, strings.contains(out, `result+="on %`), "git branch prefixed with 'on '")
 		testing.expect(
 			t,
@@ -673,4 +660,85 @@ toggle_key = "^X'; touch pwn"
 	defer delete(code2)
 	testing.expect(t, strings.contains(code2, `    bind \cg _wayu_toggle_prompt`), "^G -> \\cg")
 	testing.expect(t, !strings.contains(code2, "fish_vi_key_bindings"), "no vi mode by default")
+}
+
+// Each style word is started and ended around its own text only.
+@(test)
+test_prompt_zsh_styles_open_and_close :: proc(t: ^testing.T) {
+	cases := [][2]string {
+		{"[x](cyan)", "%F{6}x%f"},
+		{"[x](bold)", "%Bx%b"},
+		{"[x](cyan bold)", "%F{6}%Bx%b%f"},
+		{"[x](bold underline)", "%B%Ux%u%b"},
+		{"[x](italic)", "%{\x1b[3m%}x%{\x1b[23m%}"},
+		{"[x](dim red)", "%{\x1b[2m%}%F{1}x%f%{\x1b[22m%}"},
+		{"[x](242)", "%F{242}x%f"},
+		{"[x](nonsense)", "x"},
+		{"a[x](bold)b", "a%Bx%bb"},
+	}
+	for c in cases {
+		out := wayu.dsl_to_zsh_format(c[0])
+		defer delete(out)
+
+		testing.expect_value(t, out, c[1])
+	}
+
+	cfg := wayu.parse_full_prompt_config(
+		"[prompt]\nenabled = true\nformat = \"[{dir}](underline italic){character} \"\n",
+	)
+	defer wayu.destroy_full_prompt_config(&cfg)
+	out := wayu.generate_full_prompt(cfg)
+	defer delete(out)
+
+	testing.expect(t, !strings.contains(out, "%3m"), "no host name escape for italic")
+	testing.expect(t, !strings.contains(out, "%2m"), "no host name escape for dim")
+	testing.expect(
+		t,
+		strings.contains(out, "  result+=\"%{\x1b[23m%}%u\"\n"),
+		"token style ended in reverse order",
+	)
+}
+
+// The case arms of {language_context} follow the file order, so the
+// generated code is the same on every build.
+@(test)
+test_prompt_zsh_contexts_in_file_order :: proc(t: ^testing.T) {
+	cfg := wayu.parse_full_prompt_config(
+		`[prompt]
+enabled = true
+format = "{language_context}{character} "
+
+[prompt.contexts]
+c1 = { format = "c1 ", detect = ["c1.txt"] }
+
+c2 = { format = "c2 ", detect = ["c2.txt"] }
+
+c3 = { format = "c3 ", detect = ["c3.txt"] }
+
+c4 = { format = "c4 ", detect = ["c4.txt"] }
+
+c5 = { format = "c5 ", detect = ["c5.txt"] }
+
+c6 = { format = "c6 ", detect = ["c6.txt"] }
+
+c7 = { format = "c7 ", detect = ["c7.txt"] }
+
+c8 = { format = "c8 ", detect = ["c8.txt"] }
+
+`,
+	)
+	defer wayu.destroy_full_prompt_config(&cfg)
+	out := wayu.generate_full_prompt(cfg)
+	defer delete(out)
+
+	arms := [?]string{"c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"}
+	last := -1
+	for name in arms {
+		arm := strings.concatenate({"    ", name, ") result+="})
+		defer delete(arm)
+
+		at := strings.index(out, arm)
+		testing.expectf(t, at > last, "arm %s out of order (at %d, previous %d)", name, at, last)
+		last = at
+	}
 }

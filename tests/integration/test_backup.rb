@@ -34,6 +34,9 @@ class BackupIntegrationTest
       test_backup_error_handling
       test_retention_after_many_writes
       test_restore_chosen_backup
+      test_repeated_command_keeps_restore_points
+      test_new_backup_kept_with_later_stamps
+      test_restore_twice_keeps_restore_points
       test_restore_waits_for_config_lock
       test_restore_rolls_back_when_secrets_fail
     ensure
@@ -82,8 +85,8 @@ class BackupIntegrationTest
     second = File.read(toml)
     no_ping_pong = first.include?("pick2") && !first.include?("pick3") && first == second
 
-    # list: [pre-restore], [pre-restore], pick1+pick2, pick1, (older)
-    out, st = run_wayu("backup restore alias 4 --yes")
+    # list: [pre-restore], pick1+pick2, pick1, (older)
+    out, st = run_wayu("backup restore alias 3 --yes")
     chose_older = st.success? && File.read(toml).include?("pick1") && !File.read(toml).include?("pick2")
     _o2, bad = run_wayu("backup restore alias 99 --yes")
     listed = run_wayu("backup list alias")[0].include?("pre-restore")
@@ -93,13 +96,69 @@ class BackupIntegrationTest
     %w[pick1 pick2 pick3].each { |a| run_wayu("alias rm #{a}") }
   end
 
+  def entries_backups
+    Dir.glob("#{@data_dir}/backup/entries.json.backup.*").sort
+  end
+
+  # A command that changes nothing must not push older restore points out.
+  def test_repeated_command_keeps_restore_points
+    3.times { |i| run_wayu("alias add rp#{i + 1} 'echo #{i + 1}'") }
+    run_wayu("alias add rp3 'echo 3'")
+    before = entries_backups
+    ok = (1..6).all? { run_wayu("alias add rp3 'echo 3'")[1].success? }
+    after = entries_backups
+    distinct = after.map { |f| File.binread(f) }.uniq.size == after.size
+    report("Test 10b: a repeated command keeps the restore points",
+           ok && before == after && distinct,
+           "ok=#{ok} same_files=#{before == after} distinct=#{distinct}")
+    3.times { |i| run_wayu("alias rm rp#{i + 1}") }
+  end
+
+  # Backups stamped later than now (clock set back, data dir from another
+  # machine): the new backup is still the newest and is kept.
+  def test_new_backup_kept_with_later_stamps
+    pristine = File.binread(@entries_file)
+    (1..5).each do |n|
+      store = { 'version' => 1, 'paths' => [],
+                'aliases' => [{ 'name' => "planted#{n}", 'value' => 'x' }], 'env' => [] }
+      File.write("#{@data_dir}/backup/entries.json.backup.2031-01-0#{n}_00-00-00.000000",
+                 JSON.pretty_generate(store) + "\n")
+    end
+    _out, added = run_wayu("alias add fut1 one")
+    kept = entries_backups.count { |f| File.binread(f) == pristine }
+    out, restored = run_wayu("backup restore alias --yes")
+    same = File.binread(@entries_file) == pristine
+    report("Test 10c: a new backup is kept when older ones have later stamps",
+           added.success? && kept == 1 && restored.success? && same,
+           "added=#{added.exitstatus} kept=#{kept} restored=#{restored.exitstatus} same=#{same} out=#{out[0, 300]}")
+  ensure
+    FileUtils.rm_f(Dir.glob("#{@data_dir}/backup/entries.json.backup.2031-*"))
+    FileUtils.rm_f(Dir.glob("#{@data_dir}/backup/secrets/entries.json.backup.2031-*"))
+  end
+
+  # Restoring what is already there costs no restore point.
+  def test_restore_twice_keeps_restore_points
+    3.times { |i| run_wayu("alias add tw#{i + 1} 'echo #{i + 1}'") }
+    n = entries_backups.size
+    _out, first = run_wayu("backup restore alias --yes")
+    after_first = entries_backups.size
+    out, second = run_wayu("backup restore alias --yes")
+    after_second = entries_backups.size
+    want = [n + 1, 5].min
+    report("Test 10d: restoring twice takes one snapshot",
+           first.success? && second.success? && out.include?("nothing to restore") &&
+           after_first == want && after_second == want,
+           "n=#{n} first=#{after_first} second=#{after_second} exits=#{first.exitstatus},#{second.exitstatus} out=#{out[0, 300]}")
+    3.times { |i| run_wayu("alias rm tw#{i + 1}") }
+  end
+
   # A restore is an entries.json write: without the config lock a concurrent
   # `alias add` that read the file earlier overwrote the restore.
   def test_restore_waits_for_config_lock
     run_wayu("alias add lockt one")
     out, st, waited = run_wayu_with_config_lock_held("backup restore alias --yes", hold: 2)
     if waited.nil?
-      report("Test 11: restore waits for the config lock (skipped: no python3)", true, "")
+      skip_case("Test 11: restore lock check requires python3")
     else
       report("Test 11: restore waits for the config lock", st.success? && waited >= 1.5,
              "waited=#{waited.round(2)}s exit=#{st.exitstatus} #{out[0, 200]}")
@@ -112,7 +171,7 @@ class BackupIntegrationTest
   def test_restore_rolls_back_when_secrets_fail
     label = "Test 12: restore rolls entries.json back when secrets.json cannot be restored"
     if Process.uid == 0
-      puts "#{label}... SKIP (root ignores mode 555)"
+      skip_case("#{label}: root ignores mode 555")
       return
     end
     toml = "#{@config_dir}/wayu.toml"

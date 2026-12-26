@@ -14,14 +14,14 @@
 //          interactive rc file (.zshrc / .bashrc; fish: every config file),
 //          only when the args name an init/completion/hook/shellenv/activate
 //          subcommand, and emitted in interactive shells only (zsh/bash).
-//   fpath=(dir $fpath) / fpath+=(dir) / FPATH=dir:$FPATH        (zsh)
+//   fpath=(dir $fpath) / FPATH=dir:$FPATH                       (zsh)
 //       -> entries.json `fpath` (put on fpath before wayu's compinit)
 //   compinit / autoload -Uz compinit [&& compinit -C ...]       (zsh)
 //       -> removed: wayu already runs compinit (it was a second rebuild)
-//   export PATH=dir:$PATH / PATH="$PATH:dir" / path=(dir $path)
+//   export PATH=dir:$PATH / path=(dir $path)
 //   set -gx PATH dir $PATH / fish_add_path dir                  (fish)
-//       -> PATH entries (prepends in front of the wayu list in the order the
-//          shell would end up with; appends at its end - wayu prepends them)
+//       -> PATH entries (in front of the wayu list, in the order the shell
+//          would end up with)
 //   alias name=value / alias name value                         (fish)
 //       -> aliases (value must have no expansion)
 //   export NAME=value / set -gx NAME value                      (fish)
@@ -29,9 +29,12 @@
 //          (`const add --secret` semantics)
 //
 // Only lines AFTER the line that loads wayu are considered (files in load
-// order), and only top-level statements: anything inside if/for/while/case/
-// function bodies, multi-line or compound statements, values with command
-// substitution / globs / variables wayu can't resolve stays untouched.
+// order), only when that line is a plain `source` (rc_loader_plain), only in
+// files whose every reader has loaded wayu (optimize_file_covered), and only
+// top-level statements: anything inside if/for/while/case/function bodies,
+// multi-line or compound statements, values with command substitution /
+// globs / variables wayu can't resolve stays untouched. So does a line that
+// appends a directory to PATH or fpath: wayu puts its own in front.
 //
 // The classifier (rc_classify_line / rc_scan_content) is pure; the command
 // handler, the prompt-hook notice (`--notify`), `[settings] auto_optimize`
@@ -42,6 +45,7 @@ package wayu
 import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
+import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -64,15 +68,16 @@ RcKind :: enum {
 // values) are in wayu's stored form: `$NAME` expands, a leading `~` is
 // written as `$HOME`.
 RcClass :: struct {
-	kind:    RcKind,
-	cmd:     string, // GENERATOR: the command (a bare name on PATH)
-	args:    string, // GENERATOR: its args, [tools] args syntax
-	prepend: []string, // PATH / FPATH: dirs put in front (left to right)
-	appends: []string, // PATH / FPATH: dirs put at the end
-	name:    string, // ALIAS / ENV
-	value:   string, // ALIAS / ENV
-	secret:  bool, // ENV: looks secret -> stored encrypted
-	reason:  string, // KEEP: why it stays (static or temp)
+	kind:     RcKind,
+	cmd:      string, // GENERATOR: the command (a bare name on PATH)
+	args:     string, // GENERATOR: its args, [tools] args syntax
+	prepend:  []string, // PATH / FPATH: dirs put in front (left to right)
+	appends:  []string, // PATH / FPATH: dirs put at the end (the statement stays)
+	name:     string, // ALIAS / ENV
+	value:    string, // ALIAS / ENV
+	secret:   bool, // ENV: looks secret -> stored encrypted
+	run_only: bool, // ENV: retain the narrower scope when updating a secret
+	reason:   string, // KEEP: why it stays (static or temp)
 }
 
 // What the classifier may assume about where a statement is.
@@ -84,6 +89,7 @@ RcContext :: struct {
 	// Variables a moved value may reference: always HOME/USER/LOGNAME, plus
 	// constants wayu already exports and ones moved earlier in the scan.
 	known_vars:  []string,
+	eval_only:   bool, // The loader emits only constants, PATH and aliases.
 }
 
 // Subcommand words that mark a generator whose output is static shell code
@@ -157,20 +163,64 @@ rc_classify_line :: proc(line: string, ctx: RcContext) -> RcClass {
 }
 
 // Classify the tokens of one top-level statement. `raw` is its source text.
-// An fpath dir the entry store would refuse (glob characters) keeps the line
-// in the rc file instead of failing the save later.
+// A statement that appends a directory stays: wayu puts its directories in
+// front of the shell's. So does one whose entry the store would refuse,
+// instead of failing the save later.
 rc_classify_statement :: proc(toks: []ShellToken, raw: string, ctx: RcContext) -> RcClass {
 	c := rc_classify_statement_any(toks, raw, ctx)
-	if c.kind == .FPATH {
-		for list in ([2][]string{c.prepend, c.appends}) {
-			for d in list {
-				if reason := fpath_entry_error(d); len(reason) > 0 {
-					return rc_keep(reason)
-				}
+	if len(c.appends) > 0 {
+		return rc_keep(
+			fmt.tprintf(
+				"appends to %s: wayu puts its directories in front",
+				"fpath" if c.kind == .FPATH else "PATH",
+			),
+		)
+	}
+
+	if reason := rc_store_refusal(c, ctx.shell); len(reason) > 0 {
+		return rc_keep(reason)
+	}
+
+	return c
+}
+
+// Why entries.json could not hold what `c` adds ("" when it can): the
+// strict reader's own answer for a store with only those entries.
+@(private = "file")
+rc_store_refusal :: proc(c: RcClass, shell: ShellType) -> string {
+	context.allocator = context.temp_allocator
+	store := EntryStore {
+		version = ENTRIES_FORMAT_VERSION,
+	}
+
+	switch c.kind {
+	case .KEEP, .COMPINIT:
+		return ""
+	case .ALIAS:
+		append(&store.aliases, StoreAlias{name = c.name, value = c.value})
+	case .ENV:
+		append(
+			&store.env,
+			StoreEnv{name = c.name, value = "" if c.secret else c.value, secret = c.secret},
+		)
+	case .GENERATOR:
+		append(&store.generators, StoreGenerator{shell_config_name(shell), c.cmd, c.args})
+	case .PATH:
+		for d in c.prepend {
+			// The real key is derived when the entry is added.
+			append(&store.paths, StorePath{fmt.tprintf("p%d", len(store.paths)), d})
+		}
+	case .FPATH:
+		for d in c.prepend {
+			// The merge adds a repeated dir once.
+			if !slice.contains(store.fpath[:], d) {
+				append(&store.fpath, d)
 			}
 		}
 	}
-	return c
+
+	_, err, ok := entries_parse(entries_serialize(&store))
+	return "" if ok else err
 }
 
 @(private = "file")
@@ -905,30 +955,249 @@ RcFinding :: struct {
 
 // Block nesting after a statement. kw: if/case/for/while/until/select/
 // repeat/{ (fish: if/for/while/function/begin/switch) minus their closers;
-// paren: `(` minus `)` (an unmatched `)` is a case pattern: ignored).
+// paren: `(` minus `)` (an unmatched `)` is a case pattern: ignored);
+// foreach: zsh `foreach` minus `end`, apart from kw so that an `end` which
+// is not a loop's (a case pattern) never closes another block. bash only:
+// array: the `paren` level of an open `name=(`, 0 when none; cond: inside
+// `[[ ... ]]`.
 RcDepth :: struct {
-	kw:    int,
-	paren: int,
+	kw:      int,
+	paren:   int,
+	foreach: int,
+	array:   int,
+	cond:    bool,
 }
 
+// Is the word written without any quoting? Only then can it be a brace or
+// a keyword.
 @(private = "file")
-rc_depth_delta :: proc(toks: []ShellToken, fish: bool, d: ^RcDepth) {
+rc_word_plain :: proc(w: ShellWord) -> bool {
+	return !w.quoted && slice.all_of(w.active, true)
+}
+
+// Does the statement leave a command open, so that the next statement is
+// part of it: a trailing `&&`, `||`, `|` or `|&`, or a function header
+// (`name ()`, `function name [()]`) whose body comes next?
+@(private = "package")
+rc_leaves_open :: proc(toks: []ShellToken, shell: ShellType) -> bool {
+	n := len(toks)
+	if n == 0 {
+		return false
+	}
+
+	if last := toks[n - 1]; last.kind == .Op {
+		switch last.op {
+		case "&&", "||", "|", "|&":
+			return true
+		}
+	}
+
+	if shell == .FISH || toks[0].kind != .Word {
+		return false // fish function bodies are blocks (rc_depth_delta)
+	}
+
+	parens := n >= 3 && toks[n - 2].op == "(" && toks[n - 1].op == ")"
+	names := toks[:n - 2] if parens else toks
+	if len(names) == 2 && names[1].kind == .Word {
+		return rc_word_plain(names[0].word) && names[0].word.text == "function"
+	}
+
+	// `name=()` is an empty array.
+	return parens && len(names) == 1 && !strings.has_suffix(names[0].word.text, "=")
+}
+
+// The WORD of a file test's operands `-f WORD` (or `-r`, `-e`, `-s`).
+@(private = "file")
+rc_file_test_operand :: proc(toks: []ShellToken) -> (file: ShellWord, ok: bool) {
+	if len(toks) != 2 || !rc_word_plain(toks[0].word) {
+		return
+	}
+
+	switch toks[0].word.text {
+	case "-f", "-r", "-e", "-s":
+		return toks[1].word, true
+	}
+
+	return
+}
+
+// Do two words name the same file: the same text, expanded in the same
+// places (`"~/x"` is not `~/x`)?
+@(private = "file")
+rc_same_file_word :: proc(a, b: ShellWord) -> bool {
+	if a.text != b.text {
+		return false
+	}
+
+	for c, i in transmute([]byte)a.text {
+		switch c {
+		case '$', '`', '~':
+			if a.active[i] != b.active[i] {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// Is the word one command substitution of a simple command and nothing else:
+// `$(cmd args)` or backticks, bare or in double quotes? (`eval '[[ ... ]] &&
+// source ...'` may load wayu under a condition.)
+@(private = "file")
+rc_one_substitution :: proc(w: ShellWord) -> bool {
+	n := len(w.text)
+	if n == 0 || !w.active[0] || !w.active[n - 1] {
+		return false
+	}
+
+	inner := ""
+	switch {
+	case n > 3 && strings.has_prefix(w.text, "$(") && w.text[n - 1] == ')':
+		inner = w.text[2:n - 1]
+	case n > 2 && w.text[0] == '`' && w.text[n - 1] == '`':
+		inner = w.text[1:n - 1]
+	}
+	return len(inner) > 0 && !strings.contains_any(inner, "&|;<>()`\n\r")
+}
+
+// Does the statement (which loads wayu) load it in every shell that reaches
+// it? `source WORD`, `. WORD` or `eval "$(cmd args)"` (also after `builtin`
+// or `command`), the same `source` behind a test that its file exists, or the
+// line `wayu init` writes.
+@(private = "file")
+rc_loader_plain :: proc(toks: []ShellToken, raw: string, ctx: ^RcContext) -> bool {
+	if strings.trim_space(raw) == bootstrap_source_line(shell_config_name(ctx.shell)) {
+		return true
+	}
+
+	// The words before and after the one `&&`; any other operator does more.
+	split := -1
+	for t, i in toks {
+		if t.kind == .Word {
+			continue
+		}
+
+		if t.op != "&&" || split >= 0 {
+			return false
+		}
+
+		split = i
+	}
+
+	if split < 0 {
+		words := toks
+		if len(words) == 3 &&
+		   (words[0].word.text == "builtin" || words[0].word.text == "command") {
+			words = words[1:]
+		}
+
+		if len(words) != 2 {
+			return false
+		}
+
+		switch words[0].word.text {
+		case "source", ".":
+			return true
+		case "eval":
+			ctx.eval_only = rc_one_substitution(words[1].word)
+			return ctx.eval_only
+		}
+
+		return false
+	}
+
+	test, load := toks[:split], toks[split + 1:]
+	if len(test) < 3 || len(load) != 2 || !rc_word_plain(test[0].word) {
+		return false
+	}
+
+	if load[0].word.text != "source" && load[0].word.text != "." {
+		return false
+	}
+
+	operands := test[1:]
+	closer := ""
+	switch test[0].word.text {
+	case "[":
+		closer = "]"
+	case "[[":
+		closer = "]]"
+	case "test":
+	case:
+		return false
+	}
+
+	if len(closer) > 0 {
+		if operands[len(operands) - 1].word.text != closer {
+			return false
+		}
+
+		operands = operands[:len(operands) - 1]
+	}
+
+	file, ok := rc_file_test_operand(operands)
+	return ok && rc_same_file_word(file, load[1].word)
+}
+
+// Block nesting after the statement `toks`, added to `d`.
+//
+// zsh reads a lone `}` as a closing brace anywhere on a line. bash reads it
+// as one only where a command starts, or directly after `fi`, `done`,
+// `esac`, `}`, `]]`, or the `)` that closes a subshell or an arithmetic
+// command; anywhere else it is an ordinary word: an argument (`echo }`), a
+// redirection's file, an array element, a word of `[[ ... ]]`, or what
+// follows `a=(1)` or `<(cmd)`. Checked with bash 3.2.57 and 5.3.9; they
+// differ only after `]]` and `))`, where 3.2 rejects the text. When it isn't
+// certain that `}` closes the block, the block stays open: the lines after
+// it then stay in the rc file.
+@(private = "package")
+rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
+	bash := shell == .BASH
 	cmdpos := true
-	for t in toks {
+	closes := !d.cond && d.array == 0 // bash: would a `}` here close a block?
+	header := false // the previous token ends a function header's `()`
+	groups := make([dynamic]bool, context.temp_allocator) // bash: open `(`: a command?
+	for t, i in toks {
+		after_header := header
+		header = false
 		if t.kind == .Op {
 			switch t.op {
 			case "(":
 				d.paren += 1
+				if bash && !d.cond && d.array == 0 && i > 0 {
+					prev := toks[i - 1]
+					if prev.kind == .Word &&
+					   prev.end == t.start &&
+					   strings.has_suffix(prev.word.text, "=") {
+						d.array = d.paren
+						closes = false
+					}
+				}
+
+				append(&groups, closes)
 			case ")":
+				array := d.array > 0 && d.paren == d.array
+				if array {
+					d.array = 0
+				}
+
 				if d.paren > 0 {
 					d.paren -= 1
 				}
+				// A `(` of an earlier statement: unknown, so not a command.
+				closes = pop(&groups) if len(groups) > 0 else false
+				header = !array && i > 0 && toks[i - 1].op == "("
+			case:
+				closes = !d.cond && d.array == 0 && !strings.contains_any(t.op, "<>")
 			}
-			cmdpos = true
+			// A redirection target named "done" or "fi" is data.
+			cmdpos = !strings.contains_any(t.op, "<>")
 			continue
 		}
-		w := t.word.text
-		if fish {
+
+		w := t.word.text if rc_word_plain(t.word) else ""
+		if shell == .FISH {
 			if cmdpos {
 				switch w {
 				case "if", "for", "while", "function", "begin", "switch":
@@ -943,17 +1212,48 @@ rc_depth_delta :: proc(toks: []ShellToken, fish: bool, d: ^RcDepth) {
 			cmdpos = w == "and" || w == "or" || w == "not" || w == "begin"
 			continue
 		}
+		if d.array > 0 {
+			continue // an array's elements are data
+		}
+
+		if d.cond {
+			if w == "]]" {
+				d.cond = false
+				closes = true
+				cmdpos = false
+			}
+
+			continue
+		}
+
+		// A case pattern like `})` is data, even at command position.
+		if i + 1 < len(toks) && toks[i + 1].op == ")" && d.paren == 0 {
+			cmdpos = false
+			closes = false
+			continue
+		}
+
 		switch w {
 		case "{":
 			d.kw += 1
 			cmdpos = true
+			closes ||= after_header || (i == 2 && toks[0].word.text == "function")
 			continue
 		case "}":
-			if d.kw > 0 {
-				d.kw -= 1
+			if !bash || closes {
+				if d.kw > 0 {
+					d.kw -= 1
+				}
+
+				cmdpos = true
+				continue
 			}
-			cmdpos = true
-			continue
+		case "[[":
+			if bash && closes {
+				d.cond = true
+				closes = false
+				continue
+			}
 		}
 		if cmdpos {
 			switch w {
@@ -963,68 +1263,117 @@ rc_depth_delta :: proc(toks: []ShellToken, fish: bool, d: ^RcDepth) {
 				if d.kw > 0 {
 					d.kw -= 1
 				}
+			case "foreach":
+				if shell == .ZSH {
+					d.foreach += 1
+				}
+			case "end":
+				if d.foreach > 0 {
+					d.foreach -= 1
+				}
 			}
 		}
 		switch w {
-		case "then", "do", "else", "elif", "if", "while", "until", "!", "function":
+		case "then", "do", "else", "elif", "if", "while", "until", "!":
 			cmdpos = true
+		case "function":
+			cmdpos = true
+			closes = false
+		case "fi", "esac", "done":
+			cmdpos = false // `closes` stays: `fi }` closes a block, `echo fi }` doesn't
 		case:
 			cmdpos = false
+			closes = false
 		}
 	}
 }
 
+// What a scan knows when it reaches the end of a file's content.
+RcScan :: struct {
+	findings:    [dynamic]RcFinding, // statements classified in isolation
+	first_kept:  int, // the first statement after the loader that must stay
+	loaded:      bool, // a statement that loads wayu was seen (or `after_loader`)
+	loader_line: int, // first line of that statement, 0 when it is in an earlier file
+	plain:       bool, // that statement is a plain loader (rc_loader_plain)
+}
+
 // Classify every top-level statement of an rc file's `content` and return
-// the movable ones. Statements before the line that loads wayu (unless
-// `after_loader`), inside blocks, or after a statement the tokenizer could
-// not read are never returned. `loaded`: wayu is loaded by the end of the
-// content. ctx.known_vars grows with the constants found movable (in order).
-rc_scan_content :: proc(
-	content: string,
-	ctx: ^RcContext,
-	after_loader: bool,
-) -> (
-	findings: [dynamic]RcFinding,
-	loaded: bool,
-) {
+// the candidates. Only the prefix before first_kept can move. Statements
+// before the line that loads wayu (unless
+// `after_loader`), inside blocks, joined to the next or previous one (`&&`,
+// `||`, `|`, a function header), or after a statement the tokenizer could
+// not read are never returned. ctx.known_vars grows with the constants found
+// movable (in order). When the statement that loads wayu is not plain, the
+// lines after it may run without wayu: none is returned.
+rc_scan_content :: proc(content: string, ctx: ^RcContext, after_loader: bool) -> (scan: RcScan) {
 	context.allocator = context.temp_allocator
-	findings = make([dynamic]RcFinding, context.temp_allocator)
-	loaded = after_loader
+	scan.findings = make([dynamic]RcFinding, context.temp_allocator)
+	scan.loaded = after_loader
+	scan.plain = after_loader
 	fish := ctx.shell == .FISH
 	stmts := shell_parse_statements(content, .FISH if fish else .POSIX)
 	lines := strings.split(content, "\n", context.temp_allocator)
 	depth: RcDepth
+	open := false // the previous statement left a command open
 	for st in stmts {
 		if len(st.error) > 0 {
+			if scan.loaded && scan.first_kept == 0 {
+				scan.first_kept = st.first_line
+			}
+
 			break
-		} // nothing after it can be trusted
+		}
+
 		before := depth
-		rc_depth_delta(st.tokens[:], fish, &depth)
+		rc_depth_delta(st.tokens[:], ctx.shell, &depth)
+		continued := open
+		open = rc_leaves_open(st.tokens[:], ctx.shell)
 		raw := strings.join(
 			lines[st.first_line - 1:min(st.last_line, len(lines))],
 			"\n",
 			context.temp_allocator,
 		)
-		if !loaded {
+		if !scan.loaded {
 			if rc_loads_wayu(raw) {
-				loaded = true
+				scan.loaded = true
+				scan.loader_line = st.first_line
+				scan.plain =
+					before == {} &&
+					depth == {} &&
+					!continued &&
+					!open &&
+					rc_loader_plain(st.tokens[:], raw, ctx)
+				if !scan.plain {
+					return
+				}
 			}
+
 			continue
 		}
-		if before != {} || depth != {} {
-			continue
+		c: RcClass
+		if before == {} && depth == {} && !continued && !open {
+			c = rc_classify_statement(st.tokens[:], raw, ctx^)
 		}
-		c := rc_classify_statement(st.tokens[:], raw, ctx^)
+
+		if ctx.eval_only && (c.kind == .GENERATOR || c.kind == .FPATH || c.kind == .COMPINIT) {
+			c = rc_keep("export --eval does not load completions or generators")
+		}
+
 		if c.kind == .KEEP {
+			if scan.first_kept == 0 {
+				scan.first_kept = st.first_line
+			}
+
 			continue
 		}
+
 		if c.kind == .ENV {
 			kv := make([dynamic]string, context.temp_allocator)
 			append(&kv, ..ctx.known_vars)
 			append(&kv, c.name)
 			ctx.known_vars = kv[:]
 		}
-		append(&findings, RcFinding{st.first_line, st.last_line, c})
+		append(&scan.findings, RcFinding{st.first_line, st.last_line, c})
 	}
 	return
 }
@@ -1060,16 +1409,53 @@ optimize_rc_files :: proc(shell: ShellType) -> []OptimizeRcFile {
 	return out[:]
 }
 
+// Has every shell that reads `file` loaded wayu before it, when
+// `loader_file` loads it? Only then does a line moved out of `file` still
+// run in the same shells. (zsh with the loader in .zshenv: an interactive or
+// login file's line then also applies to the other shells, as everything
+// wayu manages does there.)
+optimize_file_covered :: proc(shell: ShellType, loader_file, file: string) -> bool {
+	if file == loader_file {
+		return true
+	}
+
+	switch shell {
+	case .FISH:
+		return true // every fish reads every file
+	case .ZSH:
+		return(
+			strings.has_suffix(loader_file, "/.zshenv") ||
+			(strings.has_suffix(loader_file, "/.zprofile") &&
+					strings.has_suffix(file, "/.zlogin")) \
+		)
+	case .BASH, .UNKNOWN:
+	}
+
+	return false
+}
+
 OptimizeFile :: struct {
 	path:     string,
 	content:  string,
 	findings: []RcFinding,
 }
 
+// A file whose lines stay because not every shell that reads it loaded wayu.
+OptimizeUncovered :: struct {
+	path:  string,
+	count: int, // lines that could move otherwise
+}
+
 OptimizePlan :: struct {
-	shell:  ShellType,
-	loaded: bool, // some startup file loads wayu
-	files:  [dynamic]OptimizeFile, // only files with findings, load order
+	shell:        ShellType,
+	loaded:       bool, // some startup file loads wayu
+	loader_file:  string, // the first one that does
+	loader_line:  int,
+	loader_plain: bool, // it does so unconditionally; otherwise nothing moves
+	kept_file:    string,
+	kept_line:    int,
+	files:        [dynamic]OptimizeFile, // only files with findings, load order
+	uncovered:    [dynamic]OptimizeUncovered,
 }
 
 optimize_plan_count :: proc(plan: ^OptimizePlan) -> (n: int) {
@@ -1090,8 +1476,25 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 		shell = shell,
 	}
 	plan.files = make([dynamic]OptimizeFile, context.temp_allocator)
+	plan.uncovered = make([dynamic]OptimizeUncovered, context.temp_allocator)
 	known := make([dynamic]string, context.temp_allocator)
-	for e in store.env {append(&known, e.name)}
+	// Each name has one slot in entries.json. Replacing it in place
+	// would change all earlier references to its previous value.
+	assigned := make(map[string]bool, context.temp_allocator)
+	for e in store.env {
+		append(&known, e.name)
+		if !e.secret do assigned[e.name] = true
+	}
+
+	// The generated shell runs generators after constants and paths, and
+	// before aliases. Crossing a generator can change either side's values.
+	// Include previously moved generators so a second pass is safe too.
+	has_generator := false
+	for g in store.generators {
+		if g.shell == shell_config_name(shell) do has_generator = true
+	}
+
+	has_alias := len(store.aliases) > 0
 	ctx := RcContext {
 		shell      = shell,
 		known_vars = known[:],
@@ -1102,24 +1505,85 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 		}
 		data, err := read_entire_file_capped(f.path, context.temp_allocator)
 		if err != nil {
+			// An unreadable file could set up anything in later files.
+			break
+		}
+
+		ctx.interactive = f.interactive
+		known_before := ctx.known_vars
+		scan := rc_scan_content(string(data), &ctx, plan.loaded)
+		if scan.loader_line > 0 {
+			plan.loaded = true
+			plan.loader_file = f.path
+			plan.loader_line = scan.loader_line
+			plan.loader_plain = scan.plain
+			if !scan.plain {
+				break
+			}
+		}
+
+		// Moved lines run at the loader. Even a harmless-looking skipped
+		// command can affect later statements (for example a guarded PATH
+		// change before an init generator). Never cross it, even across files.
+		findings := scan.findings[:]
+		if !optimize_file_covered(shell, plan.loader_file, f.path) {
+			// Its constants stay too: later files can't rely on them.
+			ctx.known_vars = known_before
+			if len(findings) > 0 {
+				append(&plan.uncovered, OptimizeUncovered{f.path, len(findings)})
+				break
+			}
+
+			if scan.first_kept > 0 {
+				plan.kept_file, plan.kept_line = f.path, scan.first_kept
+				break
+			}
+
 			continue
 		}
-		ctx.interactive = f.interactive
-		findings, loaded := rc_scan_content(string(data), &ctx, plan.loaded)
-		plan.loaded = loaded
+
+		if scan.first_kept > 0 {
+			plan.kept_file, plan.kept_line = f.path, scan.first_kept
+			for fd, i in findings {
+				if fd.first_line >= scan.first_kept {
+					findings = findings[:i]
+					break
+				}
+			}
+		}
+
 		// A constant wayu already keeps encrypted stays a secret (and is
 		// masked in the diff and the plan).
-		for &fd in findings {
-			if fd.class.kind == .ENV {
+		for &fd, index in findings {
+			kind := fd.class.kind
+			early := kind == .ENV || kind == .PATH || kind == .FPATH || kind == .COMPINIT
+			if (kind == .ENV && assigned[fd.class.name]) ||
+			   (has_generator && early && !ctx.eval_only) ||
+			   (has_alias && kind == .GENERATOR) {
+				plan.kept_file, plan.kept_line = f.path, fd.first_line
+				findings = findings[:index]
+				break
+			}
+
+			if kind == .GENERATOR do has_generator = true
+			if kind == .ALIAS do has_alias = true
+			if kind == .ENV {
+				assigned[fd.class.name] = true
 				if i := entries_find(store, .ENV, fd.class.name); i >= 0 && store.env[i].secret {
 					fd.class.secret = true
+					fd.class.run_only = store.env[i].run_only
 				}
 			}
 		}
 		if len(findings) > 0 {
-			append(&plan.files, OptimizeFile{f.path, string(data), findings[:]})
+			append(&plan.files, OptimizeFile{f.path, string(data), findings})
+		}
+
+		if plan.kept_line > 0 {
+			break
 		}
 	}
+
 	return plan
 }
 
@@ -1169,132 +1633,81 @@ optimize_backup_name :: proc(path: string) -> string {
 	return backup_key(path, context.temp_allocator)
 }
 
-// Unified diff (removals only) of `f` against its optimized content, with
-// 3 lines of context.
+// Report ranges and kinds without quoting any rc text. Context, aliases,
+// generator arguments and ordinary-looking exports can all contain secrets.
 optimize_file_diff :: proc(f: OptimizeFile) -> string {
-	lines := strings.split(f.content, "\n", context.temp_allocator)
-	if len(lines) > 0 && lines[len(lines) - 1] == "" {
-		lines = lines[:len(lines) - 1]
-	}
-	n := len(lines)
-	drop := make([]bool, n, context.temp_allocator)
-	// Lines of a secret constant: shown as a placeholder, never the value.
-	secret := make([]string, n, context.temp_allocator)
-	for fd in f.findings {
-		if fd.class.kind == .KEEP {
-			continue
-		}
-		for l in fd.first_line ..= fd.last_line {
-			if l - 1 < n {
-				drop[l - 1] = true
-				if fd.class.kind == .ENV && fd.class.secret {
-					secret[l - 1] = fd.class.name
-				}
-			}
-		}
-	}
 	b := strings.builder_make(context.temp_allocator)
 	shown := optimize_tilde(f.path)
 	fmt.sbprintfln(&b, "%s--- %s%s", get_bold(), shown, RESET)
 	fmt.sbprintfln(&b, "%s+++ %s (optimized)%s", get_bold(), shown, RESET)
-	CONTEXT :: 3
-	dropped_before := 0
-	i := 0
-	for i < n {
-		if !drop[i] {
-			i += 1; continue
+	dropped := 0
+	for fd in f.findings {
+		if fd.class.kind == .KEEP {
+			continue
 		}
-		start := max(0, i - CONTEXT)
-		last := i
-		for j := i; j < n && j - last <= 2 * CONTEXT; j += 1 {
-			if drop[j] {
-				last = j
-			}
-		}
-		end := min(n, last + CONTEXT + 1)
-		removed := 0
-		for k in start ..< end {
-			if drop[k] {
-				removed += 1
-			}
-		}
-		// Lines dropped before this hunk shift its position in the new file.
-		pre := 0
-		for k in 0 ..< start {
-			if drop[k] {
-				pre += 1
-			}
-		}
-		dropped_before = pre
-		old_len := end - start
+
+		n := fd.last_line - fd.first_line + 1
 		fmt.sbprintfln(
 			&b,
-			"%s@@ -%d,%d +%d,%d @@%s",
+			"%s@@ -%d,%d +%d,0 @@%s",
 			get_help_accent(),
-			start + 1,
-			old_len,
-			start + 1 - dropped_before,
-			old_len - removed,
+			fd.first_line,
+			n,
+			fd.first_line - 1 - dropped,
 			RESET,
 		)
-		for k in start ..< end {
-			if drop[k] && len(secret[k]) > 0 {
+		for _ in 0 ..< n {
+			if fd.class.secret {
 				fmt.sbprintfln(
 					&b,
 					"%s-%s  (line of secret %s, value hidden)%s",
 					get_error(),
 					SECRET_MASK,
-					secret[k],
+					fd.class.name,
 					RESET,
 				)
-			} else if drop[k] {
-				fmt.sbprintfln(&b, "%s-%s%s", get_error(), lines[k], RESET)
 			} else {
-				fmt.sbprintfln(&b, " %s", lines[k])
+				fmt.sbprintfln(&b, "%s-%s  (%v)%s", get_error(), SECRET_MASK, fd.class.kind, RESET)
 			}
 		}
-		i = end
+
+		dropped += n
 	}
+
 	return strings.to_string(b)
 }
 
-// One line describing what a finding becomes in wayu.
+// Shared by the preview, --check, auto_optimize and both doctor formats.
 optimize_describe :: proc(c: RcClass, shell: ShellType) -> string {
 	switch c.kind {
 	case .GENERATOR:
 		return fmt.tprintf(
-			"generator  %s %s  (%s, cached by the evalcache)",
+			"generator  %s (arguments hidden, cached for %s)",
 			c.cmd,
-			c.args,
 			shell_config_name(shell),
 		)
 	case .FPATH:
-		all := make([dynamic]string, context.temp_allocator)
-		append(&all, ..c.prepend)
-		append(&all, ..c.appends)
-		note := "" if len(c.appends) == 0 else "  (was appended; wayu puts it in front)"
-		return fmt.tprintf(
-			"fpath      %s%s",
-			strings.join(all[:], " ", context.temp_allocator),
-			note,
-		)
+		return "fpath      directories hidden"
 	case .COMPINIT:
 		return "compinit   removed (wayu already runs compinit)"
 	case .PATH:
-		parts := make([dynamic]string, context.temp_allocator)
-		for d in c.prepend {append(&parts, fmt.tprintf("%s (front)", d))}
-		for d in c.appends {append(&parts, fmt.tprintf("%s (end of the wayu list; was appended)", d))}
-		return fmt.tprintf("path       %s", strings.join(parts[:], ", ", context.temp_allocator))
+		return "path       directories hidden"
 	case .ALIAS:
-		return fmt.tprintf("alias      %s = %s", c.name, c.value)
+		return fmt.tprintf("alias      %s (value hidden)", c.name)
 	case .ENV:
 		if c.secret {
-			return fmt.tprintf("const      %s  (secret: stored encrypted)", c.name)
+			return fmt.tprintf(
+				"const      %s (%s)",
+				c.name,
+				"run-only secret" if c.run_only else "secret: stored encrypted",
+			)
 		}
-		return fmt.tprintf("const      %s = %s", c.name, c.value)
+
+		return fmt.tprintf("const      %s (value hidden)", c.name)
 	case .KEEP:
-		return fmt.tprintf("kept       %s", c.reason)
+		return "kept"
 	}
+
 	return ""
 }
 
@@ -1316,9 +1729,8 @@ optimize_index :: proc(list: []string, v: string) -> int {
 
 // Final order of a dir list (PATH entries or fpath) after the rc lines ran:
 // each prepend puts its dirs in front (later lines further front, a line's
-// own dirs left to right); appends only add dirs not already listed (the
-// first occurrence wins a lookup, so appending a present dir is a no-op).
-// Returns the new list (temp) and whether it differs from `existing`.
+// own dirs left to right), then the dirs already listed. Returns the new
+// list (temp) and whether it differs from `existing`.
 optimize_merge_dirs :: proc(
 	existing: []string,
 	findings: []RcClass,
@@ -1327,7 +1739,6 @@ optimize_merge_dirs :: proc(
 	changed: bool,
 ) {
 	front := make([dynamic]string, context.temp_allocator)
-	back := make([dynamic]string, context.temp_allocator)
 	for c in findings {
 		if len(c.prepend) > 0 {
 			nf := make([dynamic]string, context.temp_allocator)
@@ -1338,19 +1749,6 @@ optimize_merge_dirs :: proc(
 				}
 			}
 			front = nf
-			for d in c.prepend {
-				if i := optimize_index(back[:], d); i >= 0 {
-					ordered_remove(&back, i)
-				}
-			}
-		}
-		for d in c.appends {
-			if optimize_index(front[:], d) >= 0 ||
-			   optimize_index(back[:], d) >= 0 ||
-			   optimize_index(existing, d) >= 0 {
-				continue
-			}
-			append(&back, d)
 		}
 	}
 	res := make([dynamic]string, context.temp_allocator)
@@ -1360,14 +1758,6 @@ optimize_merge_dirs :: proc(
 		}
 	}
 	for d in existing {
-		if optimize_index(front[:], d) >= 0 || optimize_index(back[:], d) >= 0 {
-			continue
-		}
-		if optimize_index(res[:], d) < 0 {
-			append(&res, d)
-		}
-	}
-	for d in back {
 		if optimize_index(res[:], d) < 0 {
 			append(&res, d)
 		}
@@ -1447,12 +1837,13 @@ optimize_merge_store :: proc(store: ^EntryStore, plan: ^OptimizePlan) -> (change
 				if i >= 0 {
 					e := &store.env[i]
 					if secret {
-						if !e.secret || len(e.value) > 0 {
+						if !e.secret || len(e.value) > 0 || e.run_only != c.run_only {
 							changed = true
 						}
 						delete(e.value)
 						e.value = ""
 						e.secret = true
+						e.run_only = c.run_only
 					} else if e.value != c.value {
 						delete(e.value)
 						e.value = strings.clone(c.value)
@@ -1465,6 +1856,7 @@ optimize_merge_store :: proc(store: ^EntryStore, plan: ^OptimizePlan) -> (change
 							name = strings.clone(c.name),
 							value = "" if secret else strings.clone(c.value),
 							secret = secret,
+							run_only = c.run_only,
 						},
 					)
 					changed = true
@@ -1501,15 +1893,7 @@ optimize_merge_store :: proc(store: ^EntryStore, plan: ^OptimizePlan) -> (change
 		}
 	}
 	if len(fpaths) > 0 {
-		// Appends go in front too: wayu has one fpath list.
-		as_prepend := make([dynamic]RcClass, context.temp_allocator)
-		for c in fpaths {
-			all := make([dynamic]string, context.temp_allocator)
-			append(&all, ..c.prepend)
-			append(&all, ..c.appends)
-			append(&as_prepend, RcClass{kind = .FPATH, prepend = all[:]})
-		}
-		merged, ch := optimize_merge_dirs(store.fpath[:], as_prepend[:])
+		merged, ch := optimize_merge_dirs(store.fpath[:], fpaths[:])
 		if ch {
 			nf := make([dynamic]string, 0, len(merged))
 			for d in merged {append(&nf, strings.clone(d))}
@@ -1557,42 +1941,83 @@ optimize_apply :: proc(
 	}
 	defer config_lock_release()
 
-	// The files must still be what the plan was computed from.
-	for f in plan.files {
-		data, rerr := read_entire_file_capped(f.path, context.temp_allocator)
-		if rerr != nil || string(data) != f.content {
-			return 0, false, fmt.tprintf(
-				"%s changed while optimizing; run 'wayu optimize' again",
-				optimize_tilde(f.path),
-			)
-		}
-	}
-
 	store, serr, sok := entries_read()
 	if !sok {
 		return 0, false, serr
 	}
 	defer entries_store_destroy(&store)
 
+	// A competing writer can change which lines may be moved, even when
+	// the rc file itself has not changed. Check the selected prefix again
+	// under the lock. --notify may have selected only the first few files.
+	fresh := optimize_build_plan(plan.shell, &store)
+	if fresh.loader_file != plan.loader_file ||
+	   fresh.loader_line != plan.loader_line ||
+	   len(fresh.files) < len(plan.files) {
+		return 0, false, "Startup files or entries changed. Run 'wayu optimize' again."
+	}
+
+	for f, i in plan.files {
+		now := fresh.files[i]
+		if now.path != f.path || now.content != f.content || len(now.findings) != len(f.findings) {
+			return 0, false, fmt.tprintf(
+				"%s or its entries changed while optimizing. Run 'wayu optimize' again.",
+				optimize_tilde(f.path),
+			)
+		}
+	}
+
+	resize(&fresh.files, len(plan.files))
+	plan^ = fresh
+
 	// Secrets this run created (not secret before, not in secrets.json): the
 	// ones to remove again when entries.json cannot be saved.
 	added_secrets := make([dynamic]string, context.temp_allocator)
+	// Consult both markers under the lock. A copied or interrupted store
+	// may have a run-only record in just one file. Never broaden its scope.
+	secrets: Secrets_Store
+	defer secrets_store_destroy(&secrets)
+
+	checked_secrets := false
+	stopped := false
 	for &f in plan.files {
 		for &fd in f.findings {
 			c := &fd.class
+			if stopped {
+				c.kind = .KEEP
+				continue
+			}
+
 			if c.kind != .ENV {
 				continue
 			}
-			secret := c.secret
+			if !checked_secrets {
+				load_err: string
+				secrets, _, load_err = secrets_store_load()
+				if len(load_err) > 0 {
+					return 0, false, load_err
+				}
+
+				checked_secrets = true
+			}
+
 			was_secret := false
 			if i := entries_find(&store, .ENV, c.name); i >= 0 && store.env[i].secret {
-				secret = true
+				c.secret = true
+				c.run_only ||= store.env[i].run_only
 				was_secret = true
 			}
-			if !secret {
+
+			if i := secrets_store_find(&secrets, c.name); i >= 0 {
+				c.secret = true
+				c.run_only ||= secrets.entries[i].run_only
+			}
+
+			if !c.secret {
 				continue
 			}
-			existed, ok2, e := secrets_set(c.name, c.value)
+
+			existed, ok2, e := secrets_set(c.name, c.value, run_only = c.run_only)
 			if ok2 && !existed && !was_secret {
 				append(&added_secrets, c.name)
 			}
@@ -1608,6 +2033,7 @@ optimize_apply :: proc(
 				}
 				c.kind = .KEEP
 				c.reason = "secret could not be stored"
+				stopped = true
 			}
 		}
 	}
@@ -1672,7 +2098,7 @@ optimize_plan_moves_secret :: proc(plan: ^OptimizePlan) -> bool {
 }
 
 // After moving a secret: the rc file's backup (the undo) still holds it in
-// plaintext. wayu never deletes it on its own.
+// plaintext until it is deleted or rotates out.
 OPTIMIZE_SECRET_BACKUP_NOTE :: "the rc file backup still holds the secret value in plaintext (it is the undo); delete it from <data>/backup/ once you no longer need it"
 
 // ============================================================================
@@ -1700,7 +2126,9 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 		print_optimize_help()
 		return
 	}
-	if notify {
+
+	// Notifications update the stamp and can apply changes automatically.
+	if notify && !check && !wayu.dry_run {
 		optimize_notify()
 		return
 	}
@@ -1713,6 +2141,7 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 	defer entries_store_destroy(&store)
 	plan := optimize_build_plan(wayu.shell, &store)
 	n := optimize_plan_count(&plan)
+	notes := optimize_stay_notes(&plan)
 
 	if check {
 		for f in plan.files {
@@ -1725,13 +2154,15 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 				)
 			}
 		}
+		for note in notes {fmt.println(note)}
+
 		if n > 0 {
 			fmt.printfln("%d line%s can be optimized (wayu optimize)", n, "" if n == 1 else "s")
 			wayu_exit(EXIT_FAILURE)
 		}
 		if !plan.loaded {
 			fmt.println("wayu is not loaded from any startup file; nothing to check")
-		} else {
+		} else if len(notes) == 0 {
 			fmt.println("Nothing to optimize")
 		}
 		return
@@ -1745,6 +2176,14 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 		return
 	}
 	if n == 0 {
+		if len(notes) > 0 {
+			print_info("Nothing to optimize")
+			for note in notes {print_info("%s", note)}
+
+			return
+		}
+
+
 		print_success(
 			"Nothing to optimize: no startup-file line after wayu loads can move into wayu",
 		)
@@ -1752,6 +2191,7 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 	}
 
 	optimize_print_plan(&plan)
+	for note in notes {print_info("%s", note)}
 
 	if wayu.dry_run {
 		print_info("Dry run: nothing was changed. Apply with 'wayu optimize --yes'")
@@ -1798,6 +2238,49 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 	if optimize_plan_moves_secret(&plan) {
 		print_warning("Note: %s", OPTIMIZE_SECRET_BACKUP_NOTE)
 	}
+}
+
+// Why lines after the one that loads wayu stay, one message per case.
+optimize_stay_notes :: proc(plan: ^OptimizePlan) -> []string {
+	notes := make([dynamic]string, context.temp_allocator)
+	if plan.loaded && !plan.loader_plain {
+		append(
+			&notes,
+			fmt.tprintf(
+				"%s:%d loads wayu, but not as a plain 'source' line: the lines after it are not moved",
+				optimize_tilde(plan.loader_file),
+				plan.loader_line,
+			),
+		)
+	}
+
+	if plan.kept_line > 0 {
+		append(
+			&notes,
+			fmt.tprintf(
+				"%s:%d stays in place. Later lines stay too to preserve startup order.",
+				optimize_tilde(plan.kept_file),
+				plan.kept_line,
+			),
+		)
+	}
+
+	for u in plan.uncovered {
+		path := optimize_tilde(u.path)
+		append(
+			&notes,
+			fmt.tprintf(
+				"%s: %d line%s: wayu is loaded from %s, which not every shell that reads %s reads",
+				path,
+				u.count,
+				" stays" if u.count == 1 else "s stay",
+				optimize_tilde(plan.loader_file),
+				path,
+			),
+		)
+	}
+
+	return notes[:]
 }
 
 // The diff of each startup file, then the moves as a table: the line, what
@@ -1969,14 +2452,19 @@ optimize_notify :: proc() {
 		)
 		return
 	}
-	// Only the changed files are rewritten.
-	kept := make([dynamic]OptimizeFile, context.temp_allocator)
-	for f in plan.files {
-		if slice.contains(changed[:], f.path) {
-			append(&kept, f)
+	// Rewriting only changed files must not move a line past one
+	// in an unchanged file, even if both would normally move.
+	for f, i in plan.files {
+		if !slice.contains(changed[:], f.path) {
+			resize(&plan.files, i)
+			break
 		}
 	}
-	plan.files = kept
+
+	if len(plan.files) == 0 {
+		return
+	}
+
 	moved, aok, err := optimize_apply(&plan, quiet = true)
 	if moved > 0 {
 		if !regenerate_init_core_silently() {
@@ -2140,7 +2628,8 @@ emit_rc_watch :: proc(b: ^strings.Builder, shell: ShellType) {
 		)
 		fmt.sbprintfln(
 			b,
-			`      command "${{_WAYU_BIN:-wayu}}" optimize --notify --shell %s </dev/null >/dev/null`,
+			`      _wayu_refresh_bin
+      command "${{_WAYU_BIN:-wayu}}" optimize --notify --shell %s </dev/null >/dev/null`,
 			shell_config_name(shell),
 		)
 		fmt.sbprintln(
@@ -2180,7 +2669,10 @@ emit_rc_watch :: proc(b: ^strings.Builder, shell: ShellType) {
 			`        if test -e $f; and begin; not test -e "$_WAYU_RC_STAMP"; or test $f -nt "$_WAYU_RC_STAMP"; end`,
 		)
 		fmt.sbprintln(b, `            set -l bin wayu`)
-		fmt.sbprintln(b, `            test -n "$_WAYU_BIN"; and set bin $_WAYU_BIN`)
+		fmt.sbprintln(
+			b,
+			`            test -f "$_WAYU_BIN"; and test -x "$_WAYU_BIN"; and set bin $_WAYU_BIN`,
+		)
 		fmt.sbprintln(
 			b,
 			`            command $bin optimize --notify --shell fish </dev/null >/dev/null`,
@@ -2201,6 +2693,22 @@ emit_rc_watch :: proc(b: ^strings.Builder, shell: ShellType) {
 // ============================================================================
 // `wayu completions fpath [list|add DIR|rm DIR]`
 // ============================================================================
+
+// Resolve a relative completion directory at add time, never at shell startup.
+fpath_add_dir :: proc(dir, cwd: string) -> (stored, reason: string) {
+	if completion_has_control(dir) do return "", "contains a control character"
+	candidate := dir
+	if dir != "~" && !strings.has_prefix(dir, "~/") && !strings.has_prefix(dir, "/") {
+		if cwd == "" do return "", "the current directory is unknown"
+		joined, err := filepath.join({cwd, dir}, context.temp_allocator)
+		if err != nil do return "", "could not resolve the directory"
+		candidate = joined
+	}
+
+	if completion_has_control(candidate) do return "", "contains a control character"
+	if problem := fpath_entry_error(candidate); problem != "" do return "", problem
+	return candidate, ""
+}
 
 handle_completions_fpath :: proc(args: []string) {
 	sub := args[0] if len(args) > 0 else "list"
@@ -2224,17 +2732,29 @@ handle_completions_fpath :: proc(args: []string) {
 			print_error_simple("Invalid directory: %q (empty)", dir)
 			wayu_exit(EXIT_DATAERR)
 		}
+
+		cwd, _ := os.getwd(context.temp_allocator)
+		resolved, problem := fpath_add_dir(dir, cwd)
 		if sub == "add" {
-			if reason := fpath_entry_error(dir); len(reason) > 0 {
-				print_error_simple("Invalid directory: %q (%s)", dir, reason)
+			if problem != "" {
+				print_error_simple("Invalid directory: %q (%s)", dir, problem)
 				wayu_exit(EXIT_DATAERR)
 			}
+
+			dir = resolved
 		}
+
 		config_lock_acquire_or_exit()
 		defer config_lock_release()
 		store := entries_load()
 		defer entries_store_destroy(&store)
 		idx := optimize_index(store.fpath[:], dir)
+		// Prefer removing a legacy relative entry exactly as listed.
+		if sub != "add" && idx < 0 && problem == "" && resolved != dir {
+			dir = resolved
+			idx = optimize_index(store.fpath[:], dir)
+		}
+
 		if sub == "add" {
 			if idx >= 0 {
 				print_info("Already on the managed fpath: %s", dir)
@@ -2325,9 +2845,6 @@ check_rc_optimize :: proc(results: ^[dynamic]CheckResult) {
 				cost = " (runs a command every start)"
 			}
 			label := optimize_describe(c, plan.shell)
-			if c.kind == .GENERATOR {
-				label = fmt.tprintf("%s %s", c.cmd, c.args)
-			}
 			append(
 				&parts,
 				fmt.tprintf(

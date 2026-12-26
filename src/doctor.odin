@@ -78,6 +78,11 @@ handle_doctor_command :: proc(
 		wayu_exit(EXIT_USAGE)
 	}
 	if profile_mode {
+		if wayu.dry_run {
+			print_dry_run_lines(fmt.tprintf("Would write %s/startup_profile.zsh", wayu.data))
+			return
+		}
+
 		run_shell_profile()
 		return
 	}
@@ -735,6 +740,7 @@ CheckEntry :: struct {
 CHECKS := []CheckEntry {
 	{"installation", check_wayu_installation, "wayu is on PATH (version)"},
 	{"shell", check_shell_config, "A startup file loads wayu (init.<ext>)"},
+	{"startup", check_generated_startup, "Startup files parse in the selected shell"},
 	{"promptcmd", check_bash_prompt_command, "bash: PROMPT_COMMAND not replaced after wayu loads"},
 	{"path", check_path_entries, "PATH entries: missing directories, duplicates"},
 	{
@@ -1004,6 +1010,40 @@ check_shell_config :: proc(results: ^[dynamic]CheckResult) {
 	}
 
 	found_in, existing := doctor_find_wayu_source()
+	if wayu.shell == .BASH && found_in != "" {
+		targets := startup_targets(.BASH)
+		rc, login := targets[0], targets[1]
+		rc_ok, login_ok := startup_has_loader(rc), startup_has_loader(login)
+		if rc_ok && !login_ok {
+			// A common login file delegates to the interactive one.
+			data, _ := read_entire_file_capped(login, context.temp_allocator)
+			it := make_line_iter(string(data))
+			for line in line_iter_next(&it) {
+				code := rc_active_code(line)
+				if rc_runs_loader(code) && strings.contains(code, ".bashrc") do login_ok = true
+			}
+		}
+
+		if !rc_ok || !login_ok {
+			missing := rc if !rc_ok else login
+			msg := fmt.tprintf(
+				"wayu sourced in %s. Check %s for %s shells or run wayu init --shell bash",
+				doctor_tilde(found_in),
+				doctor_tilde(missing),
+				"non-login" if !rc_ok else "login",
+			)
+			append(
+				results,
+				CheckResult {
+					name = clone_arena("shell configuration"),
+					status = .WARNING,
+					message = clone_arena(msg),
+				},
+			)
+			return
+		}
+	}
+
 	if len(found_in) > 0 {
 		append(
 			results,
@@ -1139,6 +1179,7 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 	missing_count := 0
 	duplicate_count := 0
 	unresolved_count := 0
+	unchecked_count := 0
 	for s in scan {
 		if s.missing {
 			missing_count += 1
@@ -1149,25 +1190,45 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 		if s.unresolved {
 			unresolved_count += 1
 		}
+
+		if s.unchecked {
+			unchecked_count += 1
+		}
 	}
-	unresolved_note := ""
+
+	// Entries left alone: unresolved ones and ones that could not be checked.
+	notes := make([dynamic]string, allocator = arena_alloc)
 	if unresolved_count > 0 {
-		unresolved_note = fmt.aprintf(
-			"%d use%s unset variables or relative paths (left alone)",
-			unresolved_count,
-			unresolved_count == 1 ? "s" : "",
-			allocator = arena_alloc,
+		append(
+			&notes,
+			fmt.aprintf(
+				"%d use%s unset variables or relative paths (left alone)",
+				unresolved_count,
+				unresolved_count == 1 ? "s" : "",
+				allocator = arena_alloc,
+			),
+		)
+	}
+
+	if unchecked_count > 0 {
+		append(
+			&notes,
+			fmt.aprintf(
+				"%d could not be checked (left alone)",
+				unchecked_count,
+				allocator = arena_alloc,
+			),
 		)
 	}
 
 	if missing_count == 0 && duplicate_count == 0 {
 		msg := fmt.aprintf("%d PATH entries, all valid", len(scan), allocator = arena_alloc)
 		status := CheckStatus.OK
-		if unresolved_count > 0 {
+		if len(notes) > 0 {
 			msg = fmt.aprintf(
 				"%d PATH entries, %s",
 				len(scan),
-				unresolved_note,
+				strings.join(notes[:], ", ", allocator = arena_alloc),
 				allocator = arena_alloc,
 			)
 			status = .INFO
@@ -1192,9 +1253,7 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 				fmt.aprintf("%d duplicates", duplicate_count, allocator = arena_alloc),
 			)
 		}
-		if unresolved_count > 0 {
-			append(&msg_parts, unresolved_note)
-		}
+		append(&msg_parts, ..notes[:])
 
 		msg := fmt.aprintf(
 			"%d PATH entries, %s - run 'wayu doctor --fix --yes' (or 'wayu path clean' / 'wayu path dedup')",
@@ -1218,6 +1277,7 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 DoctorPathScan :: struct {
 	entry:      StorePath,
 	missing:    bool, // directory doesn't exist (after $VAR / ~ expansion)
+	unchecked:  bool, // directory could not be checked (dir_presence .Unknown)
 	duplicate:  bool, // expands to the same dir as an earlier entry
 	unresolved: bool, // uses a variable set neither as a constant nor in the environment, or is relative (cwd-dependent)
 	expanded:   string, // the directory the shell would add ("" when unresolved)
@@ -1324,7 +1384,9 @@ doctor_scan_paths :: proc(
 			continue
 		}
 		s.expanded = expanded
-		s.missing = !os.exists(expanded)
+		presence, _ := dir_presence(expanded)
+		s.missing = presence == .Missing
+		s.unchecked = presence == .Unknown
 		if expanded in seen {
 			s.duplicate = true
 		}
@@ -1520,7 +1582,7 @@ check_unregistered_plugins :: proc(results: ^[dynamic]CheckResult) {
 			name = clone_arena("plugin folders"),
 			status = .WARNING,
 			message = fmt.aprintf(
-				"%s in %s not in plugins.json, so never loaded: %s (register with 'wayu plugin add <url>' or delete the folder)",
+				"%s in %s not in plugins.json, so never loaded: %s (review and register with 'wayu plugin add <url> --adopt' or delete the folder)",
 				len(unregistered) == 1 ? "1 folder" : fmt.tprintf("%d folders", len(unregistered)),
 				doctor_tilde(plugins_dir),
 				strings.join(unregistered[:], ", ", context.temp_allocator),
@@ -1708,6 +1770,12 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 	// Same parser as `wayu toml validate` and every reader; name the line.
 	if valid, perr := toml_check(string(content)); !valid {
 		defer delete(perr.msg)
+
+		restore := ""
+		if has_restore_point(toml_path) {
+			restore = " or restore with `wayu backup restore toml --yes`"
+		}
+
 		append(
 			results,
 			CheckResult {
@@ -1715,9 +1783,10 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 				status = .ERROR,
 				message = clone_arena(
 					fmt.tprintf(
-						"wayu.toml is malformed (line %d: %s) — run `wayu toml validate` or restore with `wayu backup restore toml --yes`",
+						"wayu.toml is malformed (line %d: %s) — run `wayu toml validate`%s",
 						perr.line,
 						term_safe(perr.msg),
+						restore,
 					),
 				),
 				fixable = false,
@@ -1776,21 +1845,26 @@ check_toml_config :: proc(results: ^[dynamic]CheckResult) {
 	)
 }
 
+has_restore_point :: proc(path: string) -> bool {
+	backups := list_backups_for_file(path)
+	defer free_backup_infos(backups)
+
+	return select_backup(backups, "") >= 0
+}
+
 // Check: the entry store (<data>/entries.json) parses and is private.
 check_entries_store :: proc(results: ^[dynamic]CheckResult) {
 	ensure_arena_initialized()
 	name :: "entries"
 	file := entries_file_path()
-	store, err, ok := entries_read()
+	store, err, ok := entries_read(doctor = true)
 	if !ok {
 		append(
 			results,
 			CheckResult {
 				name = clone_arena(name),
 				status = .ERROR,
-				message = clone_arena(
-					fmt.tprintf("%s — restore it with `wayu backup restore entries --yes`", err),
-				),
+				message = clone_arena(err),
 				fixable = false,
 			},
 		)
@@ -1998,7 +2072,7 @@ check_sync_status :: proc(results: ^[dynamic]CheckResult) {
 		for dir in strings.split(env_path, ":", alloc) {active[dir] = true}
 		total, missing := 0, 0
 		for s in scan {
-			if s.missing || s.unresolved || s.duplicate {
+			if s.missing || s.unchecked || s.unresolved || s.duplicate {
 				continue
 			}
 			total += 1

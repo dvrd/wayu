@@ -4,6 +4,7 @@
 # for generated commands. Each command runs as a command string and as a
 # script file. A disagreement is reduced to the smallest command that still
 # disagrees and printed with its seed: rerun with --seed N.
+require_relative 'command'
 require 'open3'
 require 'tmpdir'
 require 'optparse'
@@ -152,7 +153,7 @@ class Shell
     File.write(@script, source + "\n")
     [['-c', source], [@script]].each do |args|
       @runs += 1
-      out, err, result = Open3.capture3(@env, @binary, *args, unsetenv_others: true)
+      out, err, result = TestCommand.capture3(@env, @binary, *args, unsetenv_others: true)
       code = result.exitstatus
       status_ok = status == :nonzero ? (code && code.nonzero?) : code == status
       stderr_ok = case stderr

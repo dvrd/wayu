@@ -1,0 +1,113 @@
+# Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
+# Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
+# 68 loud, 37 silent, 5 varies
+q-glob-in-var	silent	glob characters from a variable stay literal
+cs-backtick	loud	use $(...) instead of backquotes
+ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
+pl-status-first-fails	loud	a failed pipeline stage stops the script
+pl-pipe-into-while	loud	-c, line 1: unsupported shell construct while
+pl-bg-status	loud	-c, line 1: unsupported operator (
+pl-not-exec	varies	Bash version determines launch failure status
+rd-loop	loud	no redirects on compound commands
+rd-while-in	loud	no redirects on compound commands
+rd-if	loud	no redirects on compound commands
+fn-recursion	loud	arithmetic positional parameter not supported
+fn-fail-stops	silent	an untested failure stops even a tested function
+fn-keyword-form	loud	no function keyword
+fn-shift	loud	unsupported shell builtin
+fn-local	loud	unsupported shell builtin
+bi-cd-home	varies	macOS temporary HOME may include a symlink
+bi-read	loud	-c, line 1: unsupported shell construct {
+bi-read-file	silent	read retains leading and trailing spaces
+bi-source-args	loud	usage: . FILE
+bi-source-return	loud	return can only end a function. Use exit to end a script.
+mf-redirect-only	loud	-c, line 1: expected a command
+mf-for-bad-name	loud	-c, line 1: expected a loop variable
+mf-backslash-end	loud	-c, line 1: trailing backslash
+mf-arith-empty	loud	wayu: arithmetic expansion: expected an operand
+mf-deep-paren-arith	loud	wayu: arithmetic expansion: expression nested too deeply
+mf-heredoc	loud	-c, line 1: unsupported operator <<
+mf-heredoc-quoted	loud	-c, line 1: unsupported operator <<
+mf-herestring	loud	-c, line 1: unsupported operator <<
+mf-case	loud	-c, line 1: unsupported shell construct case
+mf-subshell	loud	-c, line 1: unsupported operator (
+mf-group	loud	-c, line 1: unsupported shell construct {
+mf-dbl-bracket	loud	no [[ conditional syntax
+mf-arith-cmd	loud	-c, line 1: unsupported operator (
+mf-process-sub	loud	-c, line 1: expected a redirection target
+mf-array	loud	-c, line 1: unsupported operator (
+mf-fd-redirect	loud	-c, line 1: unsupported operator 3>
+mf-amp-redirect	loud	-c, line 1: unsupported operator &>
+mf-clobber	loud	-c, line 1: expected a redirection target
+mf-rw	loud	-c, line 1: expected a redirection target
+mf-param-ops	loud	unsupported parameter operator
+mf-param-default-noncolon	loud	unsupported parameter operator
+mf-eval	loud	unsupported shell builtin
+mf-exec	loud	unsupported shell builtin
+mf-trap	loud	unsupported shell builtin
+mf-set-e	loud	unsupported shell builtin
+mf-set-x	loud	unsupported shell builtin
+mf-set-positional	loud	unsupported shell builtin
+mf-getopts	loud	unsupported shell builtin
+mf-let	loud	unsupported shell builtin
+mf-readonly	loud	unsupported shell builtin
+mf-declare	loud	unsupported shell builtin
+mf-alias-builtin	loud	Unknown Alias action
+mf-unalias	loud	unsupported shell builtin
+mf-hash	loud	unsupported shell builtin
+mf-times	loud	unsupported shell builtin
+mf-jobs	loud	jobs does not print a command in a pipeline child
+mf-pushd	loud	unsupported shell builtin
+mf-printf-v	loud	printf does not assign variables
+mf-echo-escapes-e	silent	different echo -e escape repertoire
+ax-div-zero	silent	arithmetic errors can be tested with ||
+ax-mod-zero	silent	arithmetic errors can be tested with ||
+ax-overflow-add	silent	checked signed 64-bit arithmetic refuses overflow
+ax-overflow-mul	silent	checked signed 64-bit arithmetic refuses overflow
+ax-overflow-neg	silent	checked signed 64-bit arithmetic refuses overflow
+ax-literal-too-big	silent	checked signed 64-bit arithmetic refuses overflow
+ax-hex	silent	decimal arithmetic only
+ax-octal	silent	leading zero does not select octal
+ax-var-nonnum	silent	arithmetic variables must hold decimal integers
+ax-var-space	silent	arithmetic variables must hold decimal integers
+ax-var-expr	silent	arithmetic variables must hold decimal integers
+ax-var-recursive	silent	arithmetic errors can be tested with ||
+ax-compare	silent	arithmetic operator outside the supported subset
+ax-assign	silent	arithmetic operator outside the supported subset
+ax-incr	silent	arithmetic operator outside the supported subset
+ax-ternary	silent	arithmetic operator outside the supported subset
+ax-power	silent	arithmetic operator outside the supported subset
+ax-bit	loud	-c, line 1: here-document inside $(...)
+ax-trailing-op	silent	arithmetic errors can be tested with ||
+ax-two-nums	silent	arithmetic errors can be tested with ||
+ax-positional	silent	only arithmetic variable names and literals
+ax-brace-var	silent	only arithmetic variable names and literals
+px-pct-unknown	varies	%q support depends on external printf
+px-width-huge	varies	external printf handles width overflow differently by OS
+px-b-octal	silent	%b accepts octal only after backslash zero
+sx-source-binary	varies	shell recognition of platform binary format
+sx-func-unset	loud	unset: invalid variable name
+sx-export-n	loud	-c, line 1: export exited with status 64. Execution stopped here.
+sx-export-unset-name	silent	exporting an unset name sets an empty value
+sx-export-bad-name	silent	invalid name is a usage error
+sx-export-print	silent	export does not list variables
+sx-cd-deleted	loud	pwd: Not_Exist
+sx-cd-symlink	silent	PWD is physical
+sx-cd-two-args	silent	cd accepts at most one operand
+sx-pwd-P	silent	PWD is physical
+sx-umask-bad	silent	invalid mode is a usage error
+sx-umask-symbolic	loud	-c, line 1: umask exited with status 64. Execution stopped here.
+sx-wait-nonnum	silent	invalid job is a usage error
+sx-exit-bad	loud	-c, line 1: exit exited with status 64. Execution stopped here.
+sx-exit-two	loud	exit accepts at most one numeric exit status
+sx-return-bad	silent	invalid number is a usage error
+sx-break-outside	loud	-c, line 1: break exited with status 64. Execution stopped here.
+sx-continue-outside	loud	-c, line 1: continue exited with status 64. Execution stopped here.
+sx-break-n	loud	break: requires an enclosing loop
+sx-read-no-name	loud	-c, line 1: read exited with status 64. Execution stopped here.
+sx-read-two-names	loud	usage: read [-r] NAME
+sx-read-bad-name	silent	invalid name is a usage error
+sx-type-kinds	loud	-c, line 1: type exited with status 1. Execution stopped here.
+sx-command-builtin	loud	usage: command -v NAME...
+sx-command-skip-func	loud	usage: command -v NAME...
+sx-builtin-kw	silent	no builtin dispatcher

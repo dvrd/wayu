@@ -18,11 +18,11 @@
 - **Built-in autosuggestions** -- opt-in fish-like history suggestions for zsh (`[autosuggest] enabled = true`), without wrapping every zle widget like the zsh-autosuggestions plugin
 - **Built-in syntax highlighting** colors commands as you type in zsh and the native Wayu shell. Enable it with `[settings] highlight = true` and customize colors with `highlight_styles`.
 - **Functions and scripts** -- shell functions (`wayu function`, sourced at startup) and standalone executables in any language (`wayu script`: swift compiled, python/ruby/node/bun/shells/... linked) on PATH; existing scripts can be imported
-- **Backup & restore** -- Automatic timestamped backups before every modification
+- **Backup & restore** -- Up to five distinct restore points per backed-up file
 - **Shared shell entries** -- Use the same PATH entries, aliases and constants in Bash, Zsh, and Fish
 - **Plugin reconstruction** -- Restore missing checkouts from synced metadata, preserving recorded revisions and settings
 - **Dry-run mode** -- Preview any change before applying it
-- **Scriptable** -- BSD sysexits.h exit codes, no interactive prompts in CLI mode
+- **Scriptable** -- BSD sysexits.h exit codes and explicit confirmation for destructive changes
 - **Standalone core** -- No interpreter required for the CLI; plugins use Git, and scripts use their language's interpreter or compiler
 
 ## Installation
@@ -113,14 +113,20 @@ Run `wayu` to start the native shell. For host-shell integration, choose
 
 `wayu init` creates `~/.config/wayu/` (a `wayu.toml` scaffold and the other
 files you edit) and the data dir `~/.local/share/wayu/` (your PATH entries,
-aliases and constants, plus the generated files), and offers to add one line
-to your rc file — or prints it when stdin is not a terminal:
+aliases and constants, plus the generated files). At a terminal it offers to
+add missing loader lines. Otherwise it prints them for you to install.
 
 | Shell | rc file | Line |
 |---|---|---|
 | zsh | `${ZDOTDIR:-~}/.zshrc` | `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"` |
-| bash | `~/.bash_profile` if it exists, else `~/.bashrc` | `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.bash"` |
-| fish | `~/.config/fish/config.fish` | `if test -n "$WAYU_DATA_DIR"; source $WAYU_DATA_DIR/init.fish; else if test -n "$XDG_DATA_HOME"; source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end` |
+| bash | `~/.bashrc` and the active login file (see below) | `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.bash"` |
+| fish | `$XDG_CONFIG_HOME/fish/config.fish` or `~/.config/fish/config.fish` | `if test -n "$WAYU_DATA_DIR"; source $WAYU_DATA_DIR/init.fish; else if test -n "$XDG_DATA_HOME"; source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end` |
+
+For Bash, `init` picks the first existing `~/.bash_profile`, `~/.bash_login`
+or `~/.profile`. If none exists, it offers to create `~/.bash_profile`. It
+wraps the login line in a Bash check so that a profile that already loads
+`.bashrc` runs the startup code just once. Use the lines from `wayu init`
+when installing by hand.
 
 The line finds the data dir however it was chosen (`WAYU_DATA_DIR`,
 `XDG_DATA_HOME`, or the default). The shell is detected from `$SHELL`;
@@ -142,7 +148,7 @@ is the recommended setup. The alternatives:
 | rc line | When |
 |---|---|
 | `source ".../wayu/init.zsh"` (the line above) | Default. Fast; picks up every wayu change. |
-| `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/turbo.zsh"` | Only for rc files that already use it: `turbo.<ext>` (zsh/bash, written by `wayu export`) is a copy of `core.<ext>`, kept current by wayu. |
+| `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/turbo.zsh"` | Only for rc files that already use it: `turbo.<ext>` (zsh, bash and fish, written by `wayu export`) is a copy of `core.<ext>`, kept current by wayu. |
 | `eval "$(wayu export --eval)"` | Only constants, PATH entries and aliases, as shell code, without plugins, `[tools]`, prompt or completions. For scripts, containers or CI that want the variables but none of the interactive setup. Writes nothing. |
 
 After editing `wayu.toml` by hand, run `wayu build` (or `wayu toml validate`
@@ -388,9 +394,10 @@ pipe: a value given as an argument also works, but is visible to other
 local users in `ps` and saved in your shell history (wayu warns). Nothing
 in the config or generated files holds the value in plaintext. The master key lives in the macOS keychain (Secret Service on
 Linux, or a `0600` key file: `[secrets] backend = "file"`). Shells load
-secrets from a per-session cache in `$XDG_RUNTIME_DIR` / `$TMPDIR`
-(decrypted once, then sourced without forking); that cache is plaintext on
-disk (`0600`) until `wayu secrets lock` or the next store change deletes it.
+secrets from a private cache under an absolute `$XDG_RUNTIME_DIR` or
+`$TMPDIR`, with `<data>/run` as the fallback. This plaintext file
+(`0600`) can survive logout. Run `wayu secrets lock` to delete it.
+Changing the store also clears it.
 
 ```bash
 wayu const add OPENAI_API_KEY --secret      # prompts, input hidden
@@ -575,7 +582,7 @@ prompt in interactive shells only.
 Measured with `tests/benchmark/startup.sh` (20 PATH entries, 60 aliases,
 20 constants; macOS, hyperfine, empty zsh ≈ 3.5 ms, empty bash ≈ 2–3 ms):
 
-| | before (5.0) | now |
+| | 5.0.0 | 6.0.0 |
 |---|---|---|
 | `zsh -f -c 'source init.zsh'` | 22.8 ms | 9.3 ms |
 | `zsh -f -i -c 'source init.zsh'` (compinit) | 22.3 ms | 16.0 ms |
@@ -629,7 +636,7 @@ odin build build -out:build_it
 ./build_it release [vX.Y.Z] # manual release override (version optional; see Releasing)
 ./build_it help           # show all targets
 
-# Integration Tests (Ruby)
+# Integration tests (Odin and Ruby)
 ./build_it integration
 ```
 
@@ -655,7 +662,9 @@ Releases are **automatic**. Every push to `main` runs
    Nothing is released unless the automated gates pass.
 2. Derives the next version from [Conventional Commits](https://www.conventionalcommits.org/)
    since the last tag via [`git-cliff`](https://github.com/orhun/git-cliff)
-   (`feat` → minor, `fix`/`refactor`/etc. → patch, `!`/`BREAKING CHANGE` → major).
+   (`feat` → minor, `fix`/`refactor`/`perf`/`revert` → patch,
+   `!`/`BREAKING CHANGE` → major). Nonbreaking `docs`, `test`, `ci` and
+   `chore` commits alone do not trigger a release.
 3. Bumps `VERSION` in `src/main.odin`, regenerates `CHANGELOG.md`, renames
    the `## Unreleased` section of `docs/UPGRADING.md` to the version, commits
    `chore: release vX.Y.Z`, and tags it.

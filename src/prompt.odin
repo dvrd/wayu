@@ -6,41 +6,64 @@ import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
 // Convert a wayu style string (e.g. "bold green", "red italic", "242")
-// into zsh prompt escapes (e.g. "%B%F{2}", "%F{1}%3m", "%F{242}").
-style_to_zsh :: proc(style: string) -> string {
+// into the zsh prompt escapes that start it (e.g. "%B%F{2}") and end it, in
+// reverse order ("%f%b"). zsh has no escape for italic or dim: they are raw
+// sequences inside %{...%}. Unknown words are ignored. The caller frees both.
+style_to_zsh :: proc(style: string) -> (start: string, end: string) {
 	b: strings.Builder
 	strings.builder_init(&b)
 	defer strings.builder_destroy(&b)
+
+	ends := make([dynamic]string)
+	defer delete(ends)
+
 	tokens := strings.split(style, " ")
 	defer delete(tokens)
+
 	for token in tokens {
 		t := strings.trim_space(token)
 		if len(t) == 0 {
 			continue
 		}
+
 		switch t {
 		case "bold":
 			strings.write_string(&b, "%B")
+			append(&ends, "%b")
 		case "italic":
-			strings.write_string(&b, "%3m")
+			strings.write_string(&b, "%{\x1b[3m%}")
+			append(&ends, "%{\x1b[23m%}")
 		case "underline":
 			strings.write_string(&b, "%U")
+			append(&ends, "%u")
 		case "dim":
-			strings.write_string(&b, "%2m")
+			strings.write_string(&b, "%{\x1b[2m%}")
+			append(&ends, "%{\x1b[22m%}")
 		case:
 			num := color_name_to_num(t)
 			if num >= 0 {
 				strings.write_string(&b, "%F{")
 				strings.write_int(&b, num)
 				strings.write_string(&b, "}")
+				append(&ends, "%f")
 			} else if all_digits(t) {
 				strings.write_string(&b, "%F{")
 				strings.write_string(&b, t)
 				strings.write_string(&b, "}")
+				append(&ends, "%f")
 			}
 		}
 	}
-	return strings.clone(strings.to_string(b))
+
+	e: strings.Builder
+	strings.builder_init(&e)
+	defer strings.builder_destroy(&e)
+
+	#reverse for suffix in ends {
+		strings.write_string(&e, suffix)
+	}
+
+	return strings.clone(strings.to_string(b)), strings.clone(strings.to_string(e))
 }
 
 color_name_to_num :: proc(name: string) -> int {
@@ -118,11 +141,14 @@ dsl_to_zsh_format :: proc(format: string) -> string {
 		rparen += lparen
 		text := strings.trim_space(format[lbracket + 1:rbracket])
 		style_str := strings.trim_space(format[lparen + 1:rparen])
-		zsh := style_to_zsh(style_str)
-		defer delete(zsh)
-		strings.write_string(&b, zsh)
+		style_start, style_end := style_to_zsh(style_str)
+		defer delete(style_start)
+
+		defer delete(style_end)
+
+		strings.write_string(&b, style_start)
 		strings.write_string(&b, text)
-		strings.write_string(&b, "%f")
+		strings.write_string(&b, style_end)
 		i = rparen + 1
 	}
 	return strings.clone(strings.to_string(b))
@@ -464,7 +490,12 @@ generate_prompt_token :: proc(builder: ^strings.Builder, cfg: PromptConfigFull, 
 	} else if name == "language_context" || name == "context_icon" {
 		// Render per-language format from [prompt.contexts], fallback to shell name
 		fmt.sbprintln(builder, `  case "$_WAYU_CONTEXT" in`)
-		for lang, fmt_str in cfg.context_formats {
+		for lang in cfg.context_order {
+			fmt_str, has := cfg.context_formats[lang]
+			if !has {
+				continue
+			}
+
 			// $version -> async-fetched version string
 			rendered := prompt_render_module(fmt_str, {{`\$version`, PROMPT_CONTEXT_VER}})
 			strings.write_string(builder, `    `)
@@ -526,14 +557,25 @@ generate_prompt_token :: proc(builder: ^strings.Builder, cfg: PromptConfigFull, 
 // (work tree top, "" when unknown) without forking (OKAMI-285). The git dir
 // is found by walking up from $PWD — a `.git` dir, or a `.git` file
 // "gitdir: ..." (worktrees, submodules); $GIT_DIR wins — and HEAD is read
-// with the `read` builtin: "ref: refs/heads/<branch>", or a commit id when
+// with a bounded nonblocking read: "ref: refs/heads/<branch>", or a commit id when
 // detached (first 7 characters). Only the reftable placeholder HEAD
 // (refs/heads/.invalid) asks git itself. A checkout shows at the next prompt.
 // Control characters (ESC, BEL, CR, ...) in the branch, which a crafted HEAD
 // can hold, show as `?`: they would reach the terminal as escape sequences.
-PROMPT_GIT_INFO_ZSH :: `_wayu_update_git_info() {
+PROMPT_GIT_INFO_ZSH :: `_wayu_git_line() {
   emulate -L zsh
-  local d=$PWD g="" top="" l=""
+  local fd bytes data
+  [[ -f $1 ]] && zmodload zsh/system || return 1
+  sysopen -r -o nonblock,cloexec -u fd -- "$1" || return 1
+  sysread -i $fd -s 4097 -c bytes data
+  exec {fd}<&-
+  (( bytes > 0 && bytes <= 4096 )) || return 1
+  REPLY=${data%%$'\n'*}
+}
+
+_wayu_update_git_info() {
+  emulate -L zsh
+  local d=$PWD g="" top="" l="" REPLY
   if [[ -n ${GIT_DIR-} ]]; then
     g=${GIT_DIR:a}
   else
@@ -542,7 +584,8 @@ PROMPT_GIT_INFO_ZSH :: `_wayu_update_git_info() {
         g=$d/.git top=$d
         break
       elif [[ -f $d/.git ]]; then
-        { read -r l < $d/.git } 2>/dev/null
+        _wayu_git_line "$d/.git" 2>/dev/null || break
+        l=$REPLY
         if [[ $l == 'gitdir: '* ]]; then
           g=${l#gitdir: } top=$d
           [[ $g == /* ]] || g=$d/$g
@@ -555,8 +598,8 @@ PROMPT_GIT_INFO_ZSH :: `_wayu_update_git_info() {
   fi
   _WAYU_GIT_BRANCH="" _WAYU_GIT_DIR=$top
   [[ -n $g ]] || return 0
-  l=""
-  { read -r l < $g/HEAD } 2>/dev/null || return 0
+  _wayu_git_line "$g/HEAD" 2>/dev/null || return 0
+  l=$REPLY
   if [[ $l == 'ref: refs/heads/.invalid' ]]; then
     _WAYU_GIT_BRANCH="$(command git symbolic-ref --short HEAD 2>/dev/null)"
   elif [[ $l == 'ref: refs/heads/'* ]]; then
@@ -655,8 +698,11 @@ generate_full_prompt :: proc(cfg: PromptConfigFull) -> string {
 							style_str := strings.trim_space(part[close_bracket + 3:close_paren])
 
 							// Emit style start
-							token_style := style_to_zsh(style_str)
+							token_style, token_style_end := style_to_zsh(style_str)
 							defer delete(token_style)
+
+							defer delete(token_style_end)
+
 							fmt.sbprint(&builder, `  result+="`)
 							fmt.sbprint(&builder, token_style)
 							fmt.sbprintln(&builder, `"`)
@@ -665,7 +711,9 @@ generate_full_prompt :: proc(cfg: PromptConfigFull) -> string {
 							generate_prompt_token(&builder, cfg, token_name)
 
 							// Emit style end
-							fmt.sbprintln(&builder, `  result+="%f"`)
+							fmt.sbprint(&builder, `  result+="`)
+							fmt.sbprint(&builder, token_style_end)
+							fmt.sbprintln(&builder, `"`)
 
 							pos = close_paren + 1
 							continue
@@ -817,8 +865,8 @@ generate_interactive_prompt :: proc(base_prompt: string, cfg: InteractiveConfig)
 	// The prompt is rendered without command substitution (OKAMI-375):
 	// PROMPT='${_WAYU_PS1}' (promptsubst) and _wayu_prompt_render computes
 	// _WAYU_PS1 in the shell itself — from precmd (_wayu_prompt_master,
-	// which captures the exit status first), and from the widgets / signal
-	// handler that change what it shows (vi mode, toggle, async data) right
+	// which captures the exit status first), and from the widgets
+	// that change what it shows (vi mode, toggle, async data) right
 	// before their `zle reset-prompt`. A parameter's value is not expanded
 	// again, so a `$(...)` in a branch name stays text.
 	fmt.sbprintln(&builder, "# --- Master Prompt Function ---")
@@ -923,7 +971,7 @@ generate_vi_mode_feature :: proc(b: ^strings.Builder, cfg: InteractiveConfig) {
 PROMPT_VI_INDICATOR_ZSH :: `_wayu_vi_mode_from_keymap() {
   local m
   case $KEYMAP in
-    vicmd) m=NORMAL ;;
+    vicmd) (( REGION_ACTIVE )) && m=VISUAL || m=NORMAL ;;
     visual|vivis) m=VISUAL ;;
     *) [[ ${ZLE_STATE-} == *overwrite* ]] && m=REPLACE || m=INSERT ;;
   esac
@@ -941,26 +989,31 @@ _wayu_zle_line_init() {
 }
 # Install $2 as special widget $1, keeping an existing $1 as _wayu_prev_$1.
 _wayu_zle_chain() {
-  [[ ${widgets[$1]-} == "user:$2" ]] && return 0
+  # A later widget may wrap ours. Never save that wrapper as our predecessor.
+  (( ${+widgets[_wayu_installed_$1]} && ${+widgets[$1]} )) && return 0
   if (( ${+widgets[$1]} )); then
     zle -A "$1" "_wayu_prev_$1"
   fi
   zle -N "$1" "$2"
+  zle -A "$1" "_wayu_installed_$1"
 }
 _wayu_zle_chain zle-keymap-select _wayu_zle_keymap_select
 _wayu_zle_chain zle-line-init _wayu_zle_line_init
 
-# Visual mode (zle-keymap-select doesn't fire for it)
-_wayu_visual_mode() {
-  zle visual-mode
-  _WAYU_VI_MODE="VISUAL"
-  _wayu_prompt_render; zle reset-prompt
+# Selecting, toggling and cancelling a region can leave the keymap alone.
+_wayu_visual_redraw() {
+  # ZLE clears the yank flag after a widget unless it passes it on.
+  # Preserve the paste overlay for subsequent redraw hooks.
+  local -i was_yank=${YANK_ACTIVE:-0}
+  if [[ $KEYMAP == vicmd || $_WAYU_VI_MODE == VISUAL ]]; then
+    _wayu_vi_mode_from_keymap
+  fi
+  (( was_yank )) && zle -f yank
+  return 0
 }
-_wayu_visual_line_mode() {
-  zle visual-line-mode
-  _WAYU_VI_MODE="VISUAL"
-  _wayu_prompt_render; zle reset-prompt
-}
+zle -N _wayu_visual_redraw
+autoload -Uz add-zle-hook-widget
+add-zle-hook-widget zle-line-pre-redraw _wayu_visual_redraw
 _wayu_vi_replace_chars() {
   _WAYU_VI_MODE="REPLACE_ONE"
   _wayu_prompt_render; zle reset-prompt; zle -R
@@ -968,16 +1021,13 @@ _wayu_vi_replace_chars() {
   _wayu_vi_mode_from_keymap
 }
 zle -N vi-replace-chars _wayu_vi_replace_chars
-zle -N _wayu_visual_mode
-zle -N _wayu_visual_line_mode
-bindkey -M vicmd 'v' _wayu_visual_mode
-bindkey -M vicmd 'V' _wayu_visual_line_mode
 
 # Leave visual mode: 'i' -> INSERT, Esc -> NORMAL (cancelling the selection)
 bindkey -M visual 'i' vi-insert
 _wayu_visual_exit() {
   zle deactivate-region
   zle vi-cmd-mode
+  _wayu_vi_mode_from_keymap
 }
 zle -N _wayu_visual_exit
 bindkey -M visual $'\e' _wayu_visual_exit
@@ -1231,7 +1281,8 @@ generate_async_feature :: proc(b: ^strings.Builder, rprompt_format: string, show
 		{{"{git_pending}", "${git_pending}"}, {"{git_branch}", PROMPT_GIT_BRANCH}},
 	)
 	fmt.sbprintln(b, "_wayu_async_worker() {")
-	fmt.sbprintln(b, `  local git_pending="" ver="" dir="$_WAYU_ASYNC_DIR" tmpf`)
+	fmt.sbprintln(b, "  emulate -L zsh")
+	fmt.sbprintln(b, `  local git_pending="" ver=""`)
 	fmt.sbprintln(b, "  local -a st fl")
 	fmt.sbprintln(b, "  local -i rc")
 	fmt.sbprintln(b, `  if [[ -n "$_WAYU_GIT_BRANCH" ]]; then`)
@@ -1260,65 +1311,56 @@ generate_async_feature :: proc(b: ^strings.Builder, rprompt_format: string, show
 		)
 		fmt.sbprintln(b, `  fi`)
 	}
-	// Results go through the shell's private 0700 dir (_wayu_start_async):
-	// written to a file named after the worker's pid, then renamed over
-	// `data` so the reader never sees a torn write.
-	fmt.sbprintln(b, `  [[ -n "$dir" && -d "$dir" ]] || return 0`)
-	fmt.sbprintln(b, `  if zmodload zsh/system 2>/dev/null && (( ${+builtins[zf_mv]} )); then`)
-	fmt.sbprintln(b, `    tmpf="$dir/.w.$sysparams[pid]"`)
-	fmt.sbprintln(
-		b,
-		`    builtin printf '%s\n%s' "$git_pending" "$ver" >| "$tmpf" && zf_mv -f -- "$tmpf" "$dir/data" || { zf_rm -f -- "$tmpf"; return 0; }`,
-	)
-	fmt.sbprintln(b, "  else")
-	fmt.sbprintln(b, `    tmpf="$(command mktemp "$dir/.w.XXXXXX" 2>/dev/null)" || return 0`)
-	fmt.sbprintln(
-		b,
-		`    builtin printf '%s\n%s' "$git_pending" "$ver" > "$tmpf" && command mv -f -- "$tmpf" "$dir/data" 2>/dev/null || { command rm -f -- "$tmpf"; return 0; }`,
-	)
-	fmt.sbprintln(b, "  fi")
-	fmt.sbprintln(b, "  builtin kill -USR1 $$ 2>/dev/null")
-	fmt.sbprintln(b, "  return 0")
+	fmt.sbprintln(b, `  builtin printf '%s\n%s\n' "$git_pending" "$ver"`)
 	fmt.sbprintln(b, "}")
 	fmt.sbprintln(b)
-
-	// USR1 handler (the async worker signals the shell). A TRAPUSR1 function
-	// defined before wayu is kept as _wayu_prev_TRAPUSR1 and called first
-	// (OKAMI-375); re-sourcing core doesn't chain wayu's handler to itself.
 	fmt.sbprint(b, PROMPT_ASYNC_HANDLER_ZSH)
 	fmt.sbprintln(b)
 }
 
-// The USR1 handler, the TRAPUSR1 chain and the per-prompt worker start. The
-// private dir is created lazily on the first prompt that needs the worker
-// (zsh/files' builtin mkdir, -m 700 on a fresh random name that must not
-// exist yet; `mktemp -d` without zsh/files) and removed when the shell
-// exits. Re-sourcing core keeps the existing dir.
-PROMPT_ASYNC_HANDLER_ZSH :: `_wayu_async_on_usr1() {
-  local f="$_WAYU_ASYNC_DIR/data" a="" v=""
-  if [[ -n "$_WAYU_ASYNC_DIR" && -f "$f" ]]; then
-    { IFS= read -r a; IFS= read -r v } < "$f" 2>/dev/null
-    _WAYU_ASYNC_DATA=$a _WAYU_CONTEXT_VER=${v//[[:cntrl:]]/}
-    [[ -n $_WAYU_ASYNC_KEY ]] && _WAYU_VER_CACHE[$_WAYU_ASYNC_KEY]=$_WAYU_CONTEXT_VER
-    if (( ${+builtins[zf_rm]} )); then zf_rm -f -- "$f"; else command rm -f -- "$f"; fi
-  fi
-  unset _WAYU_ASYNC_PID
-  _wayu_prompt_render; zle && zle reset-prompt
-  return 0
-}
-if (( ${+functions[TRAPUSR1]} )) && [[ ${functions[TRAPUSR1]} != *_wayu_async_on_usr1* ]]; then
-  functions[_wayu_prev_TRAPUSR1]=${functions[TRAPUSR1]}
+// Every worker gets its own pipe. The editor watches the read end, so a
+// worker finishing after exec cannot signal the replacement process. When
+// another prompt arrives first, coalesce requests into one fresh lookup.
+PROMPT_ASYNC_HANDLER_ZSH :: `if (( ! ${+functions[_wayu_async_ready]} )); then
+  typeset -g _WAYU_ASYNC_FD="" _WAYU_ASYNC_REPEAT=0
 fi
-function TRAPUSR1 {
-  (( ${+functions[_wayu_prev_TRAPUSR1]} )) && _wayu_prev_TRAPUSR1 "$@"
-  _wayu_async_on_usr1
-  return 0
+typeset -g _WAYU_ASYNC_KEY="" _WAYU_VER_PATH=""
+typeset -gA _WAYU_VER_CACHE
+_wayu_async_close() {
+  emulate -L zsh
+  [[ -n $_WAYU_ASYNC_FD ]] || return 0
+  zle -F "$_WAYU_ASYNC_FD" 2>/dev/null
+  exec {_WAYU_ASYNC_FD}<&-
+  _WAYU_ASYNC_FD=""
 }
 
-typeset -g _WAYU_ASYNC_DIR="${_WAYU_ASYNC_DIR-}" _WAYU_ASYNC_KEY="" _WAYU_VER_PATH=""
-typeset -gA _WAYU_VER_CACHE
+_wayu_async_ready() {
+  emulate -L zsh
+  local a="" v=""
+  [[ -n $_WAYU_ASYNC_FD && $1 == $_WAYU_ASYNC_FD ]] || return 0
+  IFS= read -r -u "$1" a
+  IFS= read -r -u "$1" v
+  _wayu_async_close
+  if (( _WAYU_ASYNC_REPEAT )); then
+    _WAYU_ASYNC_REPEAT=0
+    _wayu_start_async
+  else
+    _WAYU_ASYNC_DATA=$a _WAYU_CONTEXT_VER=${v//[[:cntrl:]]/}
+    [[ -n $_WAYU_ASYNC_KEY ]] && _WAYU_VER_CACHE[$_WAYU_ASYNC_KEY]=$_WAYU_CONTEXT_VER
+  fi
+  _wayu_prompt_render
+  zle && zle reset-prompt
+  return 0
+}
+zle -N _wayu_async_ready
 _wayu_start_async() {
   local ret=$?
+  emulate -L zsh
+  if [[ -n $_WAYU_ASYNC_FD ]]; then
+    _WAYU_ASYNC_DATA="" _WAYU_CONTEXT_VER=""
+    _WAYU_ASYNC_REPEAT=1
+    return $ret
+  fi
   local _wayu_have_ver=0 _wayu_cached_ver="" _wayu_key=""
   _WAYU_ASYNC_KEY=""
   if [[ $PATH != "$_WAYU_VER_PATH" ]]; then
@@ -1341,32 +1383,12 @@ _wayu_start_async() {
     _WAYU_ASYNC_DATA=""
     return $ret
   fi
-  if [[ -z "$_WAYU_ASYNC_DIR" || ! -d "$_WAYU_ASYNC_DIR" ]]; then
-    _WAYU_ASYNC_DIR=""
-    if zmodload -F zsh/files b:zf_mkdir b:zf_mv b:zf_rm 2>/dev/null; then
-      local _d _i
-      for _i in 1 2 3; do
-        _d="${TMPDIR:-/tmp}"; _d="${_d%/}/wayu-async.$$.$RANDOM$RANDOM"
-        if zf_mkdir -m 700 -- "$_d" 2>/dev/null; then _WAYU_ASYNC_DIR=$_d; break; fi
-      done
-    else
-      _WAYU_ASYNC_DIR="$(command mktemp -d "${TMPDIR:-/tmp}/wayu-async.XXXXXX" 2>/dev/null)" || _WAYU_ASYNC_DIR=""
-    fi
-  fi
-  [[ -n "$_WAYU_ASYNC_DIR" ]] || return $ret
-  if [[ -n "$_WAYU_ASYNC_PID" ]] && builtin kill -0 $_WAYU_ASYNC_PID 2>/dev/null; then
-    builtin kill $_WAYU_ASYNC_PID 2>/dev/null
-  fi
-  _wayu_async_worker &!
-  typeset -g _WAYU_ASYNC_PID=$!
+  exec {_WAYU_ASYNC_FD}< <(_wayu_async_worker) || return $ret
+  zle -F -w "$_WAYU_ASYNC_FD" _wayu_async_ready || _wayu_async_close
   return $ret
 }
-_wayu_async_cleanup() {
-  [[ -n "$_WAYU_ASYNC_DIR" && -d "$_WAYU_ASYNC_DIR" ]] && command rm -rf -- "$_WAYU_ASYNC_DIR"
-  return 0
-}
 add-zsh-hook precmd _wayu_start_async
-add-zsh-hook zshexit _wayu_async_cleanup
+add-zsh-hook zshexit _wayu_async_close
 `
 
 // 5. TRANSIENT FEATURE
@@ -1647,7 +1669,7 @@ fish_prompt_emit_token :: proc(
 			cfg.dir_format,
 			{
 				{"$basename", "(_wayu_prompt_dir 1)"},
-				{"$pwd", `"$PWD"`},
+				{"$pwd", "(_wayu_prompt_dir 2)"},
 				{"$dir", "(_wayu_prompt_dir)"},
 			},
 		)
@@ -1718,16 +1740,17 @@ PROMPT_FISH_HELPERS :: `set -g _wayu_git_branch ''
 set -g _wayu_context default
 set -g _wayu_context_ver ''
 function _wayu_prompt_dir
-    set -l p $PWD
-    if test "$p" = "$HOME"
-        set p '~'
-    else if test -n "$HOME"; and string match -q -- "$HOME/*" "$p"
-        set p '~'(string sub -s (math (string length -- "$HOME") + 1) -- $p)
+    set -l p (string replace -ra -- '[\x01-\x1f\x7f-\x9f]' '?' "$PWD")
+    if not set -q argv[1]
+        if test "$PWD" = "$HOME"
+            set p '~'
+        else if test -n "$HOME"; and string match -q -- "$HOME/*" "$PWD"
+            set p '~'(string sub -s (math (string length -- "$HOME") + 1) -- "$p")
+        end
+    else if test "$argv[1]" = 1; and test "$p" != /
+        set p (string replace -r '.*/' '' -- "$p")
     end
-    if set -q argv[1]; and test "$p" != /; and test "$p" != '~'
-        set p (string replace -r '.*/' '' -- $p)
-    end
-    printf '%s' $p
+    printf '%s' "$p"
 end
 function _wayu_update_git_info
     set -g _wayu_git_branch ''
@@ -1742,7 +1765,8 @@ function _wayu_update_git_info
                 set g $d/.git
                 break
             else if test -f "$d/.git"
-                test -r "$d/.git"; and read l <"$d/.git"
+                test -r "$d/.git"; and read -n 4097 l <"$d/.git"; or break
+                test (string length -- "$l") -le 4096; or break
                 if string match -q -- 'gitdir: *' "$l"
                     set g (string replace -- 'gitdir: ' '' "$l")
                     string match -q -- '/*' $g; or set g $d/$g
@@ -1754,9 +1778,10 @@ function _wayu_update_git_info
             set d (path dirname -- $d)
         end
     end
-    test -n "$g"; and test -r "$g/HEAD"; or return 0
+    test -n "$g"; and test -f "$g/HEAD"; and test -r "$g/HEAD"; or return 0
     set l ''
-    read l <"$g/HEAD"
+    read -n 4097 l <"$g/HEAD"; or return 0
+    test (string length -- "$l") -le 4096; or return 0
     switch "$l"
         case 'ref: refs/heads/.invalid'
             set -g _wayu_git_branch (command git symbolic-ref --short HEAD 2>/dev/null)
@@ -1767,7 +1792,7 @@ function _wayu_update_git_info
         case '*'
             set -g _wayu_git_branch (string sub -l 7 -- "$l")
     end
-    set -g _wayu_git_branch (string replace -ra -- '[\x01-\x1f\x7f]' '?' "$_wayu_git_branch")
+    set -g _wayu_git_branch (string replace -ra -- '[\x01-\x1f\x7f-\x9f]' '?' "$_wayu_git_branch")
     return 0
 end
 `
@@ -1837,14 +1862,13 @@ fish_detect_condition :: proc(detects: []string) -> string {
 	return strings.to_string(sb)
 }
 
-// The async worker, run as `fish --no-config -c <script> -- <dir> <branch>
-// <context> <parent pid>` in the prompt's directory: pending count and tool
-// version into <dir>/data (atomic rename), then USR1 to the shell.
+// The async worker, run as `fish --no-config -c <script> -- <branch>
+// <context>` in the prompt's directory. The shell reads stdout after exit.
 // Temp-allocated.
 fish_async_worker_script :: proc(show_version: bool) -> string {
 	sb := strings.builder_make(context.temp_allocator)
 	fmt.sbprintln(&sb, "set -l n ''")
-	fmt.sbprintln(&sb, `if test -n "$argv[2]"`)
+	fmt.sbprintln(&sb, `if test -n "$argv[1]"`)
 	// See PROMPT_GIT_STATUS: no count when the repo defines a filter driver.
 	fmt.sbprintfln(
 		&sb,
@@ -1863,7 +1887,7 @@ fish_async_worker_script :: proc(show_version: bool) -> string {
 	fmt.sbprintln(&sb, "end")
 	fmt.sbprintln(&sb, "set -l ver ''")
 	if show_version {
-		fmt.sbprintln(&sb, "switch $argv[3]")
+		fmt.sbprintln(&sb, "switch $argv[2]")
 		versions := PROMPT_VERSION_CMDS
 		for v in versions {
 			fmt.sbprintfln(&sb, "    case %s", v[0])
@@ -1871,11 +1895,7 @@ fish_async_worker_script :: proc(show_version: bool) -> string {
 		}
 		fmt.sbprintln(&sb, "end")
 	}
-	fmt.sbprintln(&sb, "set -l tmp $argv[1]/.w.$fish_pid")
-	fmt.sbprintln(
-		&sb,
-		`printf '%s\n%s\n' "$n" "$ver" >$tmp; and command mv -f -- $tmp $argv[1]/data; and kill -USR1 $argv[4]`,
-	)
+	fmt.sbprintln(&sb, `printf '%s\n%s\n' "$n" "$ver"`)
 	return strings.to_string(sb)
 }
 
@@ -2039,13 +2059,18 @@ fish_prompt_emit_async :: proc(b: ^strings.Builder, icfg: InteractiveConfig) {
 	for v in versions {append(&names, v[0])}
 	fmt.sbprintln(b, "# --- Feature: Async RPROMPT ---")
 	fmt.sbprintln(b, "set -g _wayu_async_data ''")
-	fmt.sbprintln(b, "set -q _wayu_async_dir; or set -g _wayu_async_dir ''")
 	fmt.sbprintfln(
 		b,
 		"set -g _wayu_async_script %s",
 		escape_fish_string(fish_async_worker_script(show_version), context.temp_allocator),
 	)
 	fmt.sbprintln(b, "function _wayu_async_start")
+	fmt.sbprintln(b, "    if functions -q _wayu_async_finish")
+	fmt.sbprintln(b, "        set -g _wayu_async_repeat 1")
+	fmt.sbprintln(b, "        set -g _wayu_async_data ''")
+	fmt.sbprintln(b, "        set -g _wayu_context_ver ''")
+	fmt.sbprintln(b, "        return 0")
+	fmt.sbprintln(b, "    end")
 	if show_version {
 		fmt.sbprintfln(
 			b,
@@ -2067,39 +2092,38 @@ fish_prompt_emit_async :: proc(b: ^strings.Builder, icfg: InteractiveConfig) {
 	fmt.sbprintln(b, "end")
 }
 
-// Rest of _wayu_async_start, the USR1 handler and the exit cleanup. The
-// private dir (mktemp -d, once per shell) holds the worker's result.
+// Each worker writes a fresh private file. Only the two event handlers
+// capture its name. No inherited path, shared temp directory or signal.
 PROMPT_FISH_ASYNC :: `        set -g _wayu_async_data ''
         set -g _wayu_context_ver ''
         return 0
     end
-    if test -z "$_wayu_async_dir"; or not test -d "$_wayu_async_dir"
-        set -l t /tmp
-        test -n "$TMPDIR"; and set t (string trim -r -c / -- "$TMPDIR")
-        set -g _wayu_async_dir (command mktemp -d $t/wayu-async.XXXXXX 2>/dev/null); or set -g _wayu_async_dir ''
-        test -n "$_wayu_async_dir"; or return 0
-    end
+    set -l t /tmp
+    string match -q -- '/*' "$TMPDIR"; and set t (string trim -r -c / -- "$TMPDIR")
+    set -l result (command mktemp "$t/wayu-async.XXXXXX" 2>/dev/null); or return 0
     set -l fb (status fish-path)
-    if set -q _wayu_async_pid[1]; and kill -0 $_wayu_async_pid 2>/dev/null
-        kill $_wayu_async_pid 2>/dev/null
+    set -g _wayu_async_repeat 0
+    command $fb --no-config -c $_wayu_async_script -- "$_wayu_git_branch" "$_wayu_context" >"$result" &
+    function _wayu_async_cleanup --on-event fish_exit --inherit-variable result
+        command rm -f -- "$result"
     end
-    command $fb --no-config -c $_wayu_async_script -- $_wayu_async_dir "$_wayu_git_branch" "$_wayu_context" $fish_pid &
-    set -g _wayu_async_pid $last_pid
-    disown $last_pid 2>/dev/null
+    function _wayu_async_finish --on-process-exit $last_pid --inherit-variable result
+        set -l a ''
+        set -l v ''
+        if test -f "$result"; and test -O "$result"
+            read -L a v <"$result"
+        end
+        _wayu_async_cleanup
+        functions -e _wayu_async_cleanup _wayu_async_finish
+        if test $_wayu_async_repeat = 1
+            _wayu_async_start
+        else
+            set -g _wayu_async_data "$a"
+            set -g _wayu_context_ver (string replace -ra '[[:cntrl:]]' '' -- "$v")
+        end
+        commandline -f repaint 2>/dev/null
+    end
     return 0
-end
-function _wayu_async_on_usr1 --on-signal SIGUSR1
-    test -n "$_wayu_async_dir"; and test -f "$_wayu_async_dir/data"; or return 0
-    set -l a ''
-    set -l v ''
-    read -L a v <"$_wayu_async_dir/data"
-    set -e _wayu_async_pid
-    set -g _wayu_async_data $a
-    set -g _wayu_context_ver (string replace -ra '[[:cntrl:]]' '' -- "$v")
-    commandline -f repaint 2>/dev/null
-end
-function _wayu_async_cleanup --on-event fish_exit
-    test -n "$_wayu_async_dir"; and test -d "$_wayu_async_dir"; and command rm -rf -- "$_wayu_async_dir"
 end
 `
 

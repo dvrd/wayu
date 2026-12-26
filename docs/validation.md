@@ -1,9 +1,7 @@
 # Validation before a release
 
-Wayu uses several kinds of evidence: tests of the command contract, memory
-checks, real shell sessions, filesystem/process failures, upgrades and
-measured startup budgets. A passing run establishes those tested behaviors;
-it does not prove that every possible input or system failure is safe.
+Before publishing a release, Wayu tests shell sessions, upgrades, startup
+time and recovery from failures on macOS and Linux.
 
 ## Automated gates
 

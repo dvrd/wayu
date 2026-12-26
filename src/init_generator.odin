@@ -321,17 +321,51 @@ generate_runtime_files_for_active_shell :: proc(plugins := false) -> (files: She
 //
 regenerate_init_core_silently :: proc() -> bool {
 	if wayu.dry_run do return true
+	if !config_lock_acquire() do return false
+	defer config_lock_release()
 
 	// Only makes sense when there's a wayu.toml to read from - without it
 	// the generators would just write empty files.
 	toml_path := fmt.aprintf("%s/wayu.toml", wayu.config)
 	defer delete(toml_path)
+
 	if !os.exists(toml_path) do return true
 
 	// Invalidate stale cache BEFORE generation so generators read the
 	// current wayu.toml.
 	clear_toml_content_cache()
 
+	return regenerate_cached_init_core()
+}
+
+// The editor, watcher and prompt hook all validate the snapshot they publish.
+// Caller holds the config lock. Editor input errors and invalid files read
+// by reload have different exit codes.
+load_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
+	clear_toml_content_cache()
+
+	content, ok := get_cached_toml_content()
+	if !ok {
+		print_error_simple("Cannot read %s", toml_path)
+		return EXIT_NOINPUT
+	}
+
+	if !validate_toml_content(toml_path, content) do return invalid_code
+	if !validate_tools_args() do return EXIT_CONFIG
+	return EXIT_SUCCESS
+}
+
+regenerate_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
+	defer clear_toml_content_cache()
+
+	if code := load_checked_config(toml_path, invalid_code); code != EXIT_SUCCESS do return code
+	if !regenerate_cached_init_core() do return EXIT_IOERR
+	return EXIT_SUCCESS
+}
+
+// Caller holds the lock and has either cleared or validated the cache.
+@(private = "file")
+regenerate_cached_init_core :: proc() -> bool {
 	ok := true
 	shells, n := shells_to_generate()
 	saved_shell, saved_ext := wayu.shell, wayu.shell_ext
@@ -365,16 +399,29 @@ KNOWN_INIT_TEMPLATE_HASHES :: [?]u64 {
 	// zsh: previous, current
 	0x96ea40ba08bbab77,
 	0xa898eeefc79dbe01,
-	// bash: previous, current
+	// bash: previous orchestrators and login-aware template
 	0xb2b8327b7b68ed26,
 	0x5b5f29c251fbdb06,
+	0x10b058dc86fca2cc,
 	// fish: previous, current
 	0xfda840b65f7815f1,
 	0x1815574ae9245a00,
 }
 
 is_known_init_template :: proc(content: string) -> bool {
-	h := hash.fnv64a(transmute([]byte)content)
+	body := content
+	// Exclude only a numeric version comment on the second line. Keep
+	// recognizing all unedited templates without pinning each release.
+	first, _, rest := strings.partition(content, "\n")
+	line, _, tail := strings.partition(rest, "\n")
+	if strings.has_prefix(line, "# wayu version ") {
+		version := line[len("# wayu version "):]
+		if len(version) > 0 && strings.trim(version, "0123456789.") == "" {
+			body = strings.concatenate({first, "\n", tail}, context.temp_allocator)
+		}
+	}
+
+	h := hash.fnv64a(transmute([]byte)body)
 	known := KNOWN_INIT_TEMPLATE_HASHES
 	return slice.contains(known[:], h)
 }
@@ -530,12 +577,18 @@ emit_env_exports :: proc(b: ^strings.Builder, sep: string = "\n", mask := false)
 	}
 	for e in toml_env {
 		if !is_shell_var_name(e.name) {
-			fmt.sbprintf(b, "# wayu: skipping invalid env name %q%s", e.name, sep)
+			if sep == "\n" {
+				fmt.sbprintf(b, "# wayu: skipping invalid env name %q%s", e.name, sep)
+			}
+
 			continue
 		}
 		// A protected name stored by hand (doctor reports it) is not set.
 		if len(protected_env_name_error(e.name)) > 0 {
-			fmt.sbprintf(b, "# wayu: skipping protected env name %s%s", e.name, sep)
+			if sep == "\n" {
+				fmt.sbprintf(b, "# wayu: skipping protected env name %s%s", e.name, sep)
+			}
+
 			continue
 		}
 		v := expand_leading_tilde_to_home_var(e.value, context.temp_allocator)
@@ -562,12 +615,16 @@ emit_alias_definitions :: proc(b: ^strings.Builder, sep: string = "\n") {
 	}
 	for a in toml_aliases {
 		if !is_safe_alias_name(a.name) {
-			fmt.sbprintf(b, "# wayu: skipping invalid alias name %q%s", a.name, sep)
+			if sep == "\n" {
+				fmt.sbprintf(b, "# wayu: skipping invalid alias name %q%s", a.name, sep)
+			}
+
 			continue
 		}
 		fmt.sbprintf(
 			b,
-			"alias %s=%s%s",
+			"alias %s%s=%s%s",
+			"-- " if a.name[0] == '+' else "",
 			a.name,
 			shell_single_quote(a.command, context.temp_allocator),
 			sep,
@@ -789,6 +846,7 @@ _wayu_paths_sync() {
   (( ${+_wayu_paths_seen} )) && _wayu_paths_restore
   if [[ ${_WAYU_PATHS_REGEN-1} == 1 && ( ${_WAYU_TOML_FILE-} -nt $_WAYU_PATHS_FILE || ${_WAYU_ENTRIES_FILE-} -nt $_WAYU_PATHS_FILE ) ]] &&
      [[ ! -e $_WAYU_PATHS_FILE.regen-failed || ! ${_WAYU_TOML_FILE-} -ot $_WAYU_PATHS_FILE.regen-failed || ! ${_WAYU_ENTRIES_FILE-} -ot $_WAYU_PATHS_FILE.regen-failed ]]; then
+    _wayu_refresh_bin
     WAYU_PROMPT_HOOK=1 command "${_WAYU_BIN:-wayu}" build </dev/null >/dev/null
     if [[ ${_WAYU_TOML_FILE-} -nt $_WAYU_PATHS_FILE || ${_WAYU_ENTRIES_FILE-} -nt $_WAYU_PATHS_FILE ]]; then
       { : >| $_WAYU_PATHS_FILE.regen-failed } 2>/dev/null || typeset -g _WAYU_PATHS_REGEN=0
@@ -880,6 +938,7 @@ _wayu_paths_sync() {
   if [[ $- == *i* && ${_wayu_warp_pwd-} != "$PWD" ]]; then _wayu_warp_visit; fi
   if [ "${_WAYU_PATHS_REGEN-1}" = 1 ] && { [ "${_WAYU_TOML_FILE-}" -nt "$_WAYU_PATHS_FILE" ] || [ "${_WAYU_ENTRIES_FILE-}" -nt "$_WAYU_PATHS_FILE" ]; } &&
      { [ ! -e "$m" ] || ! [ "${_WAYU_TOML_FILE-}" -ot "$m" ] || ! [ "${_WAYU_ENTRIES_FILE-}" -ot "$m" ]; }; then
+    _wayu_refresh_bin
     WAYU_PROMPT_HOOK=1 command "${_WAYU_BIN:-wayu}" build </dev/null >/dev/null
     if [ "${_WAYU_TOML_FILE-}" -nt "$_WAYU_PATHS_FILE" ] || [ "${_WAYU_ENTRIES_FILE-}" -nt "$_WAYU_PATHS_FILE" ]; then
       { : >| "$m"; } 2>/dev/null || _WAYU_PATHS_REGEN=0
@@ -950,7 +1009,7 @@ function _wayu_paths_sync --on-event fish_prompt
     set -l m "$_WAYU_PATHS_FILE.regen-failed"
     if test "$_WAYU_PATHS_REGEN" != 0; and begin; test "$_WAYU_TOML_FILE" -nt "$_WAYU_PATHS_FILE"; or test "$_WAYU_ENTRIES_FILE" -nt "$_WAYU_PATHS_FILE"; end; and begin; not test -e "$m"; or not test "$_WAYU_TOML_FILE" -ot "$m"; or not test "$_WAYU_ENTRIES_FILE" -ot "$m"; end
         set -l bin wayu
-        test -n "$_WAYU_BIN"; and set bin $_WAYU_BIN
+        test -f "$_WAYU_BIN"; and test -x "$_WAYU_BIN"; and set bin $_WAYU_BIN
         WAYU_PROMPT_HOOK=1 command $bin build </dev/null >/dev/null
         if begin; test "$_WAYU_TOML_FILE" -nt "$_WAYU_PATHS_FILE"; or test "$_WAYU_ENTRIES_FILE" -nt "$_WAYU_PATHS_FILE"; end
             true >"$m" 2>/dev/null; or set -g _WAYU_PATHS_REGEN 0
@@ -987,9 +1046,10 @@ HELPER_EVALCACHE_FISH :: `function _wayu_evalcache
     test -s $cache_file; and read -l line <$cache_file
     if test "$line" != "$sig"
         command mkdir -p -- $base/wayu/evalcache
-        set -l out (command $argv 2>/dev/null; echo "wayu-status:$status")
+        set -l out (command $argv 2>/dev/null)
+        set -l rc $status
         set -l tmp $cache_file.tmp.$fish_pid
-        if test "$out[-1]" = wayu-status:0; and set -q out[2]; and printf '%s\n' $sig $out[1..-2] >$tmp
+        if test $rc = 0; and set -q out[1]; and printf '%s\n' $sig $out >$tmp
             command mv -f -- $tmp $cache_file
         else
             command rm -f -- $tmp
@@ -1218,6 +1278,7 @@ emit_path_apply_call_fish :: proc(b: ^strings.Builder, values: []string, sig: u6
 
 // Write $data/path_sync.<ext>: line 1 is the signature (FNV-1a of the raw
 // [paths] values, so an unchanged list never triggers a resync), line 2
+// identifies the generating version, and the rest
 // applies the list (values expanded by the shell, see
 // path_value_shell_word). Always rewritten: .Written, or .Failed when the
 // file cannot be replaced.
@@ -1233,6 +1294,7 @@ write_path_sync_file :: proc() -> Publication_State {
 	strings.builder_init(&b)
 	defer strings.builder_destroy(&b)
 	fmt.sbprintfln(&b, "# wayu-paths %x", sig)
+	fmt.sbprintln(&b, RUNTIME_VERSION_LINE)
 	if wayu.shell == .FISH {
 		emit_path_apply_call_fish(&b, values[:], sig)
 	} else {
@@ -1331,6 +1393,7 @@ build_core_content :: proc(mask := false) -> string {
 	b := strings.builder_make()
 
 	fmt.sbprintln(&b, get_shebang(wayu.shell))
+	fmt.sbprintln(&b, RUNTIME_VERSION_LINE)
 	fmt.sbprintfln(
 		&b,
 		"# core.%s - generated by wayu from wayu.toml and entries.json (`wayu build`); do not edit.",
@@ -1351,15 +1414,23 @@ build_core_content :: proc(mask := false) -> string {
 
 	fmt.sbprintln(
 		&b,
-		`if [[ $- == *i* ]]; then
+		`# Keep using the generating binary until it moves, even in an open shell.
+function _wayu_refresh_bin {
+    if [[ -n "${_WAYU_BIN-}" && ( ! -f "$_WAYU_BIN" || ! -x "$_WAYU_BIN" ) ]]; then
+        unset _WAYU_BIN
+    fi
+}
+if [[ $- == *i* ]]; then
 : "${_wayu_warp_pwd:=$PWD}"
 function _wayu_warp_visit {
     if [[ $_wayu_warp_pwd != "$PWD" ]]; then
+        _wayu_refresh_bin
         command "${_WAYU_BIN:-wayu}" __warp_visit "$PWD" && _wayu_warp_pwd=$PWD
     fi
     return 0
 }
 function wayu {
+    _wayu_refresh_bin
     case "${1-}:${2-}" in
         warp:|warp:edit|warp:search|warp:help|warp:-*) ;;
         warp:*)
@@ -1723,7 +1794,8 @@ autosuggest_style_valid :: proc(style: string) -> bool {
 }
 
 // `[settings] autosuggest` (OKAMI-376): fish-like suggestions from history,
-// built into core.zsh. Interactive zsh >= 5.3 with zle only; nothing forks.
+// built into core.zsh. Interactive zsh >= 5.3 with zle only. One startup
+// subshell to inspect key bindings, no forks while editing.
 //
 // The zsh-autosuggestions plugin wraps every zle widget at the first prompt
 // (and by default re-wraps them before every prompt). Here the suggestion
@@ -1798,6 +1870,7 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
   }
   function _wayu_suggest_redraw {
     emulate -L zsh
+    local -i was_yank=${YANK_ACTIVE:-0}
     local -i end=$#BUFFER
     [[ $KEYMAP == vicmd ]] && (( end-- ))
     if (( CURSOR != end || PENDING )) || [[ -z $BUFFER && -n $_wayu_suggest_buf ]] || [[ $LASTWIDGET == (*history*|*search*) ]]; then
@@ -1825,6 +1898,8 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
       POSTDISPLAY=${_wayu_suggest_full[$#BUFFER+1,-1]}
     fi
     _wayu_suggest_paint
+    # Keep the active yank for a following highlighter.
+    (( was_yank )) && zle -f yank
     return 0
   }
   function _wayu_suggest_paint {
@@ -1942,9 +2017,18 @@ ZSH_SUGGEST :: `if [[ -o interactive && -o zle ]]; then
       zle -N $w _wayu_suggest_$w
     done
     local map key direction binding
+    # Capture the four builtin queries together in one subshell.
+    local -a bindings=( "${(@f)$(
+      for key in '^N' '^P'; do
+        for map in emacs viins; do
+          bindkey -M $map "$key" || print -r -- custom
+        done
+      done
+    )}" )
+    local -i slot=0
     for direction key in next '^N' previous '^P'; do
       for map in emacs viins; do
-        binding=$(bindkey -M $map "$key")
+        binding=$bindings[++slot]
         # Leave macros and custom key bindings in place.
         case ${binding##* } in
           up-line-or-history|down-line-or-history|vi-up-line-or-history|vi-down-line-or-history|self-insert|undefined-key|_wayu_toggle_prompt) ;;
@@ -2281,73 +2365,79 @@ _wayu_evalcache() {
 
 // zsh-only helpers: built-in zsh-defer (interactive shells; a no-op
 // elsewhere, where nothing ever drained the queue). The queue drains one
-// command per idle moment of the line editor once the prompt is drawn: a
-// `zle -F` handler on a /dev/null fd (always readable) runs as soon as zle
-// waits for input — no fork, no signal (it used a precmd hook, which runs
-// before the prompt is drawn, plus `sleep 0.1 && kill -USR1` subshells, and
-// owned TRAPUSR1; OKAMI-375).
+// command per idle moment of the line editor. The fd is immediately
+// readable unless a delay was requested. Only the timer runs in a child.
 HELPER_ZSH_DEFER :: `
-# ============================================================================
-# ZSH-DEFER BUILT-IN - Implementation without external plugin
-# Defers execution until the prompt is drawn and the line editor is idle
-# ============================================================================
 if [[ -o interactive ]]; then
-  # Deferred command queue
-  (( ${+_wayu_defer_queue} )) || typeset -ga _wayu_defer_queue
+  # Each queue item stores an argument count and a delay. Keep the actual
+  # arguments in a parallel array so empty words and whitespace survive.
+  typeset -ga _wayu_defer_queue _wayu_defer_argv _wayu_defer_delays
   typeset -g _wayu_defer_fd="${_wayu_defer_fd-}"
 
   function zsh-defer {
     local delay=0
-    while [[ "$1" == -* ]]; do
+    while [[ "${1-}" == -* ]]; do
       case "$1" in
-        -t|--time) delay="$2"; shift 2 ;;
+        --) shift; break ;;
+        -t|--time)
+          [[ ${2-} == (<->|<->.<->|.<->) ]] || return 2
+          delay="$2"
+          shift 2 ;;
         *) shift ;;
       esac
     done
-    local cmd="$*"
-    [[ -n "$cmd" ]] || return 0
-    _wayu_defer_queue+=("$cmd:$delay")
+    (( $# )) || return 0
+    _wayu_defer_queue+=("$#")
+    _wayu_defer_delays+=("$delay")
+    _wayu_defer_argv+=("$@")
     _wayu_defer_arm
-    return 0
   }
 
-  # Process one deferred command
   function _wayu_defer_process_one {
-    (( ${#_wayu_defer_queue} )) || return 0
-    local item="${_wayu_defer_queue[@]:0:1}"  # first item, with or without KSH_ARRAYS
-    local cmd="${item%:*}"
-    local delay="${item##*:}"
-    shift _wayu_defer_queue
-    if [[ "$delay" != "0" && -n "$delay" ]]; then
-      (command sleep "$delay" && eval "$cmd") &!
-    else
-      eval "$cmd"
-    fi
+    (( ${#_wayu_defer_queue[@]} )) || return 0
+    local n="${_wayu_defer_queue[@]:0:1}"
+    local -a _wayu_args=( "${_wayu_defer_argv[@]:0:$n}" )
+    shift "$n" _wayu_defer_argv
+    shift _wayu_defer_queue _wayu_defer_delays
+    "${_wayu_args[@]}"
     return 0
   }
 
   function _wayu_defer_arm {
     [[ -z $_wayu_defer_fd ]] || return 0
-    {
-      exec {_wayu_defer_fd}</dev/null &&
-        zle -N _wayu_defer_resume &&
-        zle -F -w $_wayu_defer_fd _wayu_defer_resume
-    } 2>/dev/null || _wayu_defer_fd=""
-    return 0
+    local delay="${_wayu_defer_delays[@]:0:1}"
+    if [[ $delay == 0 ]]; then
+      exec {_wayu_defer_fd}</dev/null || return 1
+    else
+      # A pipe closed without data can report only a hangup to ZLE on Linux.
+      # Write a byte so the timer always produces a readable event.
+      exec {_wayu_defer_fd}< <(command sleep "$delay"; builtin print -rn -- .) || return 1
+    fi
+    if ! zle -N _wayu_defer_resume || ! zle -F -w $_wayu_defer_fd _wayu_defer_resume; then
+      exec {_wayu_defer_fd}<&-
+      _wayu_defer_fd=""
+      return 1
+    fi
   }
 
   # zle -F widget: run one queued command, then wait for the next idle moment.
   function _wayu_defer_resume {
-    zle -F $_wayu_defer_fd 2>/dev/null
-    exec {_wayu_defer_fd}<&-
+    # ZLE stops polling a hung-up fd until the next keypress. Keep it open
+    # while arming the next item so even a nested zsh-defer gets a new fd.
+    local _wayu_finished_fd=$_wayu_defer_fd
+    zle -F $_wayu_finished_fd 2>/dev/null
     _wayu_defer_fd=""
-    _wayu_defer_process_one
-    (( ${#_wayu_defer_queue} )) && _wayu_defer_arm
+    {
+      _wayu_defer_process_one
+      (( ${#_wayu_defer_queue[@]} )) && _wayu_defer_arm
+    } always {
+      exec {_wayu_finished_fd}<&-
+    }
     zle reset-prompt 2>/dev/null
     zle -R 2>/dev/null
     return 0
   }
-  (( ${#_wayu_defer_queue} )) && _wayu_defer_arm
+  (( ${#_wayu_defer_queue[@]} )) && _wayu_defer_arm
 else
   function zsh-defer { return 0; }
 fi
@@ -2356,13 +2446,8 @@ fi
 # WAYU COMPILE - Compile init files to bytecode (manual command)
 # ============================================================================
 wayu_compile() {
-  local f d=@WAYU_DATA_DIR@
-  echo "Compiling init files to bytecode..."
-  for f in core plugins turbo; do
-    [[ -f "$d/$f.zsh" ]] || continue
-    zcompile "$d/$f.zsh" 2>/dev/null && echo "✓ $f.zsh"
-  done
-  echo "Done. Loading 2-3x faster."
+  _wayu_refresh_bin
+  WAYU_DATA_DIR=@WAYU_DATA_DIR@ command "${_WAYU_BIN:-wayu}" __zcompile
 }
 `
 
@@ -3325,6 +3410,7 @@ build_core_content_fish :: proc(mask := false) -> string {
 	sync_file := fmt.tprintf("%s/path_sync.fish", wayu.data)
 
 	fmt.sbprintln(b, "#!/usr/bin/env fish")
+	fmt.sbprintln(b, RUNTIME_VERSION_LINE)
 	fmt.sbprintln(b, "# core.fish - generated by wayu")
 	fmt.sbprintln(b)
 	emit_dir_overrides(b, true)
@@ -3342,7 +3428,7 @@ set -q _wayu_warp_pwd; or set -g _wayu_warp_pwd "$PWD"
 function _wayu_warp_visit --on-variable PWD
     if test "$_wayu_warp_pwd" != "$PWD"
         set -l exe wayu
-        if set -q _WAYU_BIN; and test -n "$_WAYU_BIN"
+        if test -f "$_WAYU_BIN"; and test -x "$_WAYU_BIN"
             set exe $_WAYU_BIN
         end
         command $exe __warp_visit "$PWD"; and set -g _wayu_warp_pwd "$PWD"
@@ -3350,7 +3436,7 @@ function _wayu_warp_visit --on-variable PWD
 end
 function wayu
     set -l exe wayu
-    if set -q _WAYU_BIN; and test -n "$_WAYU_BIN"
+    if test -f "$_WAYU_BIN"; and test -x "$_WAYU_BIN"
         set exe $_WAYU_BIN
     end
     if test "$argv[1]" = warp; and test (count $argv) -ge 2

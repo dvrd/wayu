@@ -1,5 +1,6 @@
 package wayu
 
+import "core:c"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:strings"
@@ -317,8 +318,65 @@ native_key_byte :: proc() -> (u8, bool) {
 		if n < 0 && posix.errno() == .EINTR {
 			continue
 		}
+		if n < 0 && posix.errno() == .EAGAIN {
+			input := posix.pollfd {
+				fd     = 0,
+				events = {.IN},
+			}
+
+			if posix.poll(&input, 1, -1) >= 0 || posix.errno() == .EINTR {
+				continue
+			}
+		}
+
 		return ch, n == 1
 	}
+}
+
+// Both the editor and Ctrl+R accept a bounded paste. Track the end
+// marker separately so it can straddle the size limit without exposing
+// overflow bytes to the key decoder as commands.
+native_read_paste :: proc() -> (string, bool) {
+	LIMIT :: 1 << 20
+	end_marker := "\x1b[201~"
+	b := strings.builder_make(context.temp_allocator)
+	input := posix.pollfd {
+		fd     = 0,
+		events = {.IN},
+	}
+
+	matched := 0
+	for {
+		ready := posix.poll(&input, 1, 500)
+		if ready < 0 && posix.errno() == .EINTR {
+			continue
+		}
+
+		if ready <= 0 {
+			break
+		}
+
+		ch, ok := native_key_byte()
+		if !ok {
+			return "", false
+		}
+
+		if ch != end_marker[matched] {
+			strings.write_string(&b, end_marker[:min(matched, LIMIT - len(b.buf))])
+			matched = 0
+		}
+
+		if ch == end_marker[matched] {
+			matched += 1
+			if matched == len(end_marker) {
+				break
+			}
+		} else if len(b.buf) < LIMIT {
+			strings.write_byte(&b, ch)
+		}
+	}
+
+	return native_paste_normalize(strings.to_string(b)), true
 }
 
 native_key :: proc(e: ^Native_Editor) -> string {
@@ -346,17 +404,30 @@ native_key :: proc(e: ^Native_Editor) -> string {
 			if ok {
 				n += 1
 			}
-			if n == 2 && bytes[1] != '[' {
+			if n == 2 && bytes[1] != '[' && bytes[1] != 'O' {
 				e.pending_byte = int(bytes[1])
 				n = 1
 			} else if n == 2 {
-				for n < len(bytes) && posix.poll(&fd, 1, 35) > 0 {
-					bytes[n], ok = native_key_byte()
-					if !ok {
+				// SS3 and CSI share arrow/Home/End final bytes. Consume
+				// unfamiliar sequences as a unit even past the storage limit.
+				bytes[1] = '['
+				for posix.poll(&fd, 1, 35) > 0 {
+					part, read := native_key_byte()
+					if !read {
 						break
 					}
-					n += 1
-					if bytes[n - 1] >= 0x40 && bytes[n - 1] <= 0x7e {
+
+					if part < 0x20 || part > 0x7e {
+						e.pending_byte = int(part)
+						break
+					}
+
+					if n < len(bytes) {
+						bytes[n] = part
+						n += 1
+					}
+
+					if part >= 0x40 && !(n == 3 && part == '[') {
 						break
 					}
 				}
@@ -389,6 +460,13 @@ native_editor_signal :: proc "c" (sig: posix.Signal) {
 }
 
 native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, bool) {
+	// A child shares the terminal's open file description. Reset a flag it
+	// may have left behind before the editor's first read.
+	flags := posix.fcntl(s.tty, .GETFL)
+	if flags >= 0 && flags & c.int(posix.O_NONBLOCK) != 0 {
+		_ = posix.fcntl(s.tty, .SETFL, flags &~ c.int(posix.O_NONBLOCK))
+	}
+
 	native_saved_modes = s.modes
 	signals := [?]posix.Signal {
 		.SIGTERM,
@@ -404,6 +482,10 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 	for sig, i in signals {previous[i] = posix.signal(sig, native_editor_signal)}
 	defer {for sig, i in signals {posix.signal(sig, previous[i])}}
 	raw := s.modes
+	// Redraw and picker output already use CRLF. Terminal translation
+	// would turn those into CRCRLF and leave cursor tracking ambiguous.
+	raw.c_oflag -= {.ONLCR}
+
 	raw.c_lflag -= {.ECHO, .ICANON, .ISIG, .IEXTEN}
 	raw.c_iflag -= {.IXON, .ICRNL}
 	raw.c_cc[.VMIN] = 1
@@ -426,7 +508,7 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 		pending_byte = -1,
 		undo_limit   = s.undo_bytes,
 		matches      = make([dynamic]string, context.temp_allocator),
-		out_prefix   = "\n\x1b[?2004h" if s.prompt_gap else "\x1b[?2004h",
+		out_prefix   = "\r\n\x1b[?2004h" if s.prompt_gap else "\x1b[?2004h",
 	}
 	defer native_edit_destroy(&e)
 
@@ -563,6 +645,10 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 		switch key {
 		case "\t":
 			native_complete(s, &e, &completion)
+		case "\x1b[3~":
+			if e.cursor < len(e.line) {
+				native_edit_replace(&e, e.cursor, native_forward(e.edit), "")
+			}
 		case "", "\x04":
 			if key == "" || len(e.line) == 0 {
 				fmt.eprint("\r\n")
@@ -623,9 +709,9 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 			} else {
 				e.cursor = native_forward(e.edit)
 			}
-		case "\x01", "\x1b[H":
+		case "\x01", "\x1b[H", "\x1b[1~", "\x1b[7~":
 			e.cursor = 0
-		case "\x05", "\x1b[F":
+		case "\x05", "\x1b[F", "\x1b[4~", "\x1b[8~":
 			e.cursor = len(e.line)
 		case "\x7f", "\x08":
 			if e.cursor > 0 {
@@ -647,48 +733,12 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 				native_edit_redo(&e)
 			}
 		case "\x1b[200~":
-			b := strings.builder_make(context.temp_allocator)
-			PASTE_MAX :: 1 << 20
-			PASTE_END :: "\x1b[201~"
-			tail: [6]u8
-			tail_n := 0
-			paste_fd := posix.pollfd {
-				fd     = 0,
-				events = {.IN},
+			paste, ok := native_read_paste()
+			if !ok {
+				return "", false
 			}
-			for {
-				if posix.poll(&paste_fd, 1, 500) == 0 {
-					break
-				}
-				ch, ok := native_key_byte()
-				if !ok {
-					return "", false
-				}
-				if len(b.buf) < PASTE_MAX {
-					strings.write_byte(&b, ch)
-					if strings.has_suffix(strings.to_string(b), PASTE_END) {
-						resize(&b.buf, len(b.buf) - len(PASTE_END))
-						break
-					}
-				} else {
-					// Over the cap: discard, keeping a tail to find the end marker.
-					if tail_n == len(tail) {
-						copy(tail[:], tail[1:])
-						tail_n -= 1
-					}
-					tail[tail_n] = ch
-					tail_n += 1
-					if tail_n == len(tail) && string(tail[:]) == PASTE_END {
-						break
-					}
-				}
-			}
-			native_edit_replace(
-				&e,
-				e.cursor,
-				e.cursor,
-				native_paste_normalize(strings.to_string(b)),
-			)
+
+			native_edit_replace(&e, e.cursor, e.cursor, paste)
 		case "\x1b":
 			if s.vi_mode {
 				e.vi = true

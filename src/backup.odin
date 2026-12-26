@@ -55,7 +55,7 @@ create_backup :: proc(file_path: string, tag := "") -> (backup_path: string, ok:
 	}
 
 	// Read original file
-	content, read_ok := safe_read_file(file_path)
+	content, read_ok := safe_read_file(file_path, backup_size_limit(file_path))
 	if !read_ok {
 		debug("Failed to read original file for backup")
 		return "", false
@@ -85,9 +85,9 @@ create_backup :: proc(file_path: string, tag := "") -> (backup_path: string, ok:
 	// existing backup is never clobbered.
 	//
 	// Format: <key>.backup.YYYY-MM-DD_HH-MM-SS.UUUUUU[-N] (UTC; see backup_key)
-	now := time.now()
-	year, month, day := time.date(now)
-	hour, min, sec, nanos := time.precise_clock_from_time(now)
+	stamp := backup_next_stamp(file_path)
+	year, month, day := time.date(stamp)
+	hour, min, sec, nanos := time.precise_clock_from_time(stamp)
 
 	stem := fmt.aprintf(
 		"%s/%s.backup.%04d-%02d-%02d_%02d-%02d-%02d.%06d",
@@ -145,6 +145,134 @@ create_backup :: proc(file_path: string, tag := "") -> (backup_path: string, ok:
 	return "", false
 }
 
+// The time a new backup of `file_path` is stamped with: now, or one
+// microsecond after the newest existing backup when now is not later than it
+// (the clock was set back, or the backups come from a machine whose clock is
+// ahead). The backup just taken is thus always the newest of its series.
+@(private = "file")
+backup_next_stamp :: proc(file_path: string) -> time.Time {
+	backups := list_backups_for_file(file_path)
+	defer free_backup_infos(backups)
+
+	// Compared at the resolution of the stamp in the file name.
+	now := time.now()
+	now._nsec -= now._nsec % i64(time.Microsecond)
+	if len(backups) > 0 && time.diff(backups[0].timestamp, now) <= 0 {
+		return time.time_add(backups[0].timestamp, time.Microsecond)
+	}
+
+	return now
+}
+
+// True when the newest backup of `file_path` already holds the file's
+// current state, so another backup would add no restore point. False when
+// anything cannot be read: a backup is then made.
+//
+// Only the newest backup counts, pre-restore snapshots included: skipping a
+// state an older backup holds would break "the newest backup is the state
+// before the last change".
+backup_newest_holds_current :: proc(file_path: string) -> bool {
+	backups := list_backups_for_file(file_path)
+	defer free_backup_infos(backups)
+
+	if len(backups) == 0 {
+		return false
+	}
+
+	newest := backups[0].backup_file
+
+	current, cerr := read_entire_file_capped(
+		file_path,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
+	if cerr != nil {
+		return false
+	}
+
+	saved, serr := read_entire_file_capped(
+		newest,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
+	if serr != nil {
+		return false
+	}
+
+	if get_base_name(file_path) == PLUGINS_JSON_NAME {
+		if !plugins_json_same_state(string(current), string(saved)) {
+			return false
+		}
+	} else if string(current) != string(saved) {
+		return false
+	}
+
+	// entries.json and secrets.json are one state.
+	if file_path == entries_file_path() {
+		return backup_secrets_companion_state(newest) == .Same
+	}
+
+	return true
+}
+
+@(private = "file")
+PLUGINS_JSON_NAME :: "plugins.json"
+
+// Keys plugins.json gets new values for on every plugin command: they alone
+// are not a new state. A new field of that kind must be added here, or
+// `plugin check` pushes restore points out again.
+@(private = "file", rodata)
+PLUGINS_JSON_BOOKKEEPING := [?]string{`"last_updated":`, `"last_checked":`, `"remote_commit":`}
+
+// Do two plugins.json texts differ in bookkeeping lines at most?
+@(private = "file")
+plugins_json_same_state :: proc(a, b: string) -> bool {
+	next_line :: proc(rest: ^string) -> (line: string, ok: bool) {
+		for l in strings.split_lines_iterator(rest) {
+			if !plugins_json_bookkeeping_line(l) {
+				return l, true
+			}
+		}
+
+		return "", false
+	}
+
+	rest_a, rest_b := a, b
+	for {
+		line_a, ok_a := next_line(&rest_a)
+		line_b, ok_b := next_line(&rest_b)
+		if ok_a != ok_b || line_a != line_b {
+			return false
+		}
+
+		if !ok_a {
+			return true
+		}
+	}
+}
+
+// Is `line` one bookkeeping key and its string value, nothing else? A line
+// with more on it (a hand-edited file) is compared like any other.
+@(private = "file")
+plugins_json_bookkeeping_line :: proc(line: string) -> bool {
+	text := strings.trim_left(line, " ")
+	for key in PLUGINS_JSON_BOOKKEEPING {
+		if !strings.has_prefix(text, key) {
+			continue
+		}
+
+		value := strings.trim_space(text[len(key):])
+		value = strings.trim_suffix(value, ",")
+		return(
+			len(value) >= 2 &&
+			value[0] == '"' &&
+			strings.index_byte(value[1:], '"') == len(value) - 2 \
+		)
+	}
+
+	return false
+}
+
 // ---------------------------------------------------------------------------
 // secrets.json copies kept with entries.json backups
 // ---------------------------------------------------------------------------
@@ -195,6 +323,41 @@ backup_write_secrets_companion :: proc(backup_path: string) -> bool {
 		return false
 	}
 	return true
+}
+
+@(private = "file")
+Companion_State :: enum {
+	Missing, // no copy (or not a regular file)
+	Same, // holds the current secrets.json (empty: there is none)
+	Different, // holds another one, or one of the two cannot be read
+}
+
+// How the secrets.json copy of an entries.json backup compares with the
+// current secrets.json.
+@(private = "file")
+backup_secrets_companion_state :: proc(backup_path: string) -> Companion_State {
+	companion := backup_secrets_companion(backup_path)
+	if !is_regular_file_nofollow(companion) {
+		return .Missing
+	}
+
+	saved, serr := read_entire_file_capped(companion, context.temp_allocator)
+	if serr != nil {
+		return .Different
+	}
+
+	current: []byte
+	src := fmt.tprintf("%s/%s", wayu.data, SECRETS_STORE_FILE)
+	if os.exists(src) {
+		data, err := read_entire_file_capped(src, context.temp_allocator)
+		if err != nil {
+			return .Different
+		}
+
+		current = data
+	}
+
+	return .Same if string(saved) == string(current) else .Different
 }
 
 // Delete a backup file and, for an entries.json backup, its secrets.json copy.
@@ -339,7 +502,8 @@ delete_backup_keys :: proc(keys: []string, allocator := context.allocator) {
 
 // CLI version - fails immediately without prompt
 // Used by all CLI commands to ensure non-interactive behavior.
-// Returns true when the backup was created or the file didn't exist yet (no-op).
+// Returns true when the backup was created, the newest backup already holds the
+// file's current state, or the file didn't exist yet (no-op).
 // Returns false only when the file existed but the backup failed.
 //
 // Retention: after a new backup, only the newest BACKUP_KEEP_COUNT are kept.
@@ -351,6 +515,13 @@ create_backup_cli :: proc(file_path: string) -> bool {
 		if f == file_path {
 			return true
 		}
+	}
+
+	// A command that changes nothing must not push older restore points out.
+	if backup_newest_holds_current(file_path) {
+		debug("Newest backup already holds the current state of: %s", file_path)
+		backup_mark_done_this_run(file_path)
+		return true
 	}
 
 	file_existed := os.exists(file_path)
@@ -367,14 +538,19 @@ create_backup_cli :: proc(file_path: string) -> bool {
 	}
 
 	if ok {
-		if _backed_up_this_run.allocator.procedure == nil {
-			_backed_up_this_run.allocator = runtime.heap_allocator()
-		}
-		append(&_backed_up_this_run, strings.clone(file_path, runtime.heap_allocator()))
-
-		prune_backups(file_path, BACKUP_KEEP_COUNT)
+		backup_mark_done_this_run(file_path)
+		prune_backups(file_path, BACKUP_KEEP_COUNT, backup_path)
 	}
 	return true
+}
+
+@(private = "file")
+backup_mark_done_this_run :: proc(file_path: string) {
+	if _backed_up_this_run.allocator.procedure == nil {
+		_backed_up_this_run.allocator = runtime.heap_allocator()
+	}
+
+	append(&_backed_up_this_run, strings.clone(file_path, runtime.heap_allocator()))
 }
 
 // Forget which files were backed up in this process (tests that simulate
@@ -468,8 +644,11 @@ select_backup :: proc(backups: []BackupInfo, selector: string) -> int {
 //   * the backup content is validated before anything is written (wayu.toml:
 //     toml_content_is_sane, entries.json: entries_parse), so a corrupt
 //     backup can't replace a working config;
-//   * the CURRENT file is backed up first (tagged pre-restore), so a restore
-//     is itself undoable (`wayu backup restore <type> 1`);
+//   * a file that already equals the chosen backup is left alone: nothing is
+//     written, backed up or pruned;
+//   * the CURRENT file is backed up first (tagged pre-restore) unless the
+//     newest backup already holds it, so a restore is itself undoable
+//     (`wayu backup restore <type> 1`);
 //   * after restoring wayu.toml or entries.json the generated shell init is
 //     regenerated so the shell actually sees the restored state.
 // The --yes confirmation gate lives in the CLI handler (restore_config_backup).
@@ -502,6 +681,15 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	}
 	chosen := backups[idx]
 
+	if backup_matches_file(file_path, chosen.backup_file) {
+		print_info(
+			"%s already matches backup %s; nothing to restore",
+			file_path,
+			chosen.backup_file,
+		)
+		return true
+	}
+
 	if wayu.dry_run {
 		print_header("DRY RUN - No changes will be made")
 		rows := make([dynamic]Help_Row, context.temp_allocator)
@@ -521,7 +709,7 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	}
 
 	debug("Restoring from: %s", chosen.backup_file)
-	content, read_ok := safe_read_file(chosen.backup_file)
+	content, read_ok := safe_read_file(chosen.backup_file, backup_size_limit(file_path))
 	if !read_ok {
 		return false
 	}
@@ -600,7 +788,7 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 	}
 
 	// Back up the current state so the restore can be undone.
-	if os.exists(file_path) {
+	if os.exists(file_path) && !backup_newest_holds_current(file_path) {
 		pre_path, pre_ok := create_backup(file_path, BACKUP_PRE_RESTORE_TAG)
 		if !pre_ok {
 			print_error_simple("Could not back up current %s — aborting restore", file_path)
@@ -684,8 +872,8 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 		}
 		secrets_cache_invalidate()
 	}
-	// Keep the retention cap across repeated restores. The newest entry is the
-	// snapshot just taken; the chosen backup is protected explicitly.
+	// Keep the retention cap across repeated restores. The newest entry holds
+	// the state just replaced; the chosen backup is protected explicitly.
 	prune_backups(file_path, BACKUP_KEEP_COUNT, chosen.backup_file)
 
 	// entries.json holds secrets: keep it owner-only whatever the backup's mode.
@@ -706,6 +894,34 @@ restore_from_backup :: proc(file_path: string, selector := "") -> bool {
 
 	print_success("Restored from backup: %s", chosen.backup_file)
 	return true
+}
+
+// Would restoring `backup_file` change nothing? The bytes must be equal, for
+// the live entries.json also those of secrets.json when the backup has a copy.
+@(private = "file")
+backup_matches_file :: proc(file_path, backup_file: string) -> bool {
+	current, cerr := read_entire_file_capped(
+		file_path,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
+	if cerr != nil {
+		return false
+	}
+
+	saved, serr := read_entire_file_capped(
+		backup_file,
+		context.temp_allocator,
+		backup_size_limit(file_path),
+	)
+	if serr != nil || string(current) != string(saved) {
+		return false
+	}
+
+	return(
+		file_path != entries_file_path() ||
+		backup_secrets_companion_state(backup_file) != .Different \
+	)
 }
 
 // List all backups for a file from backup/ directory
@@ -950,16 +1166,6 @@ backup_table_add :: proc(table: ^Table, file_name: string, backups: []BackupInfo
 
 		table_add_row(table, row[:])
 	}
-}
-
-// Helper functions for file path manipulation
-@(require) // used only by the unit tests
-get_directory_path :: proc(file_path: string) -> string {
-	last_slash := strings.last_index(file_path, "/")
-	if last_slash == -1 {
-		return "."
-	}
-	return file_path[:last_slash]
 }
 
 get_base_name :: proc(file_path: string) -> string {
@@ -1259,13 +1465,7 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 		}
 	}
 
-	if wayu.dry_run {
-		print_backup_note(shared_note)
-		restore_from_backup(config_file, selector)
-		return
-	}
-
-	if !wayu.yes_flag {
+	if !wayu.dry_run && !wayu.yes_flag {
 		print_error("This operation requires confirmation.")
 		fmt.println()
 		name := get_base_name(config_file)
@@ -1293,15 +1493,31 @@ restore_config_backup :: proc(config_type: string, selector := "") {
 		wayu_exit(EXIT_USAGE)
 	}
 
-	// Serialize with every other writer: without the lock a
-	// concurrent `wayu const add` that read the file before the restore
-	// overwrites it afterwards and the restore is silently lost. The backup
-	// is re-selected under the lock (restore_from_backup).
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	// Select the backup again under the lock, as with every other writer.
+	// Preview must not create a lock file.
+	if !wayu.dry_run {
+		config_lock_acquire_or_exit()
+	}
+
+	defer if !wayu.dry_run do config_lock_release()
+
+	// Malformed stores can be repaired by restoring a backup. An intact
+	// newer format must instead be opened by a newer wayu.
+	if is_entries {
+		newer := false
+		store, err, ok := entries_read(newer_out = &newer)
+		if ok {
+			entries_store_destroy(&store)
+		}
+
+		if newer {
+			print_error_simple("%s", err)
+			wayu_exit(EXIT_CONFIG)
+		}
+	}
 
 	print_backup_note(shared_note)
-	if !restore_from_backup(config_file, selector) {
+	if !restore_from_backup(config_file, selector) && !wayu.dry_run {
 		wayu_exit(EXIT_IOERR)
 	}
 }
@@ -1594,4 +1810,10 @@ print_backup_help :: proc() {
 			"Restore backs up the current file first ([pre-restore]); without N it uses the newest backup that is not a [pre-restore] one",
 		},
 	)
+}
+
+@(private = "file")
+backup_size_limit :: proc(path: string) -> int {
+	if strings.has_prefix(path, fmt.tprintf("%s/scripts/", wayu.data)) do return SCRIPT_FILE_BYTES_MAX
+	return CONFIG_FILE_BYTES_MAX
 }

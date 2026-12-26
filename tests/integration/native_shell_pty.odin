@@ -19,10 +19,15 @@ send :: proc(t: ^testing.T, fd: posix.FD, data: string) {
 	written := posix.write(fd, raw_data(data), c.size_t(len(data)))
 	testing.expect_value(t, int(written), len(data))
 }
-expect_text :: proc(t: ^testing.T, fd: posix.FD, want: string) -> string {
+expect_text :: proc(
+	t: ^testing.T,
+	fd: posix.FD,
+	want: string,
+	timeout := 5 * time.Second,
+) -> string {
 	start := time.tick_now()
 	response := strings.builder_make(context.temp_allocator)
-	for time.tick_since(start) < 5 * time.Second {
+	for time.tick_since(start) < timeout {
 		poll := posix.pollfd {
 			fd     = fd,
 			events = {.IN},
@@ -37,7 +42,7 @@ expect_text :: proc(t: ^testing.T, fd: posix.FD, want: string) -> string {
 			break
 		}
 		strings.write_string(&response, string(buf[:n]))
-		if strings.contains(strings.to_string(response), want) {
+		if strings.has_suffix(strings.to_string(response), want) {
 			return strings.to_string(response)
 		}
 	}
@@ -122,7 +127,8 @@ native_shell_terminal :: proc(t: ^testing.T) {
 		strings.repeat("printf . | cat\n", 64, context.temp_allocator),
 	)
 	send(t, master, "source ~/foreground.wayu\r")
-	expect_text(t, master, strings.repeat(".", 64, context.temp_allocator))
+	// This exercises 64 process handoffs. Allow for slower translated builds.
+	expect_text(t, master, strings.repeat(".", 64, context.temp_allocator), 20 * time.Second)
 	expect_text(t, master, "wayu> ")
 	send(t, master, "false; echo unreachable\r")
 	expect_text(t, master, "exited with status 1.")
@@ -130,42 +136,39 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	send(t, master, "echo $?\r")
 	expect_text(t, master, "1\r\n")
 	expect_text(t, master, "wayu> ")
-	send(t, master, "sleep 30\r")
-	expect_text(t, master, "\x1b[?2004l")
-	time.sleep(100 * time.Millisecond)
+	send(t, master, "sh -c 'echo ready; read line; echo resumed; exec sleep 30'\r")
+	expect_text(t, master, "\x1b[?2004lready\r\n")
 	send(t, master, "\x1a")
 	expect_text(t, master, "wayu> ")
 	send(t, master, "jobs\r")
-	expect_text(t, master, "Stopped sleep")
+	expect_text(t, master, "Stopped sh")
 	send(t, master, "fg\r")
 	expect_text(t, master, "\x1b[?2004l")
-	time.sleep(100 * time.Millisecond)
+	send(t, master, "\r")
+	expect_text(t, master, "resumed\r\n")
 	send(t, master, "\x03")
 	expect_text(t, master, "wayu> ")
 	send(t, master, "echo $?\r")
 	expect_text(t, master, "130\r\n")
 	expect_text(t, master, "wayu> ")
-	send(t, master, "while true; do sleep 30; done\r")
-	expect_text(t, master, "\x1b[?2004l")
-	time.sleep(100 * time.Millisecond)
+	send(t, master, "while true; do sh -c 'echo ready; exec sleep 30'; done\r")
+	expect_text(t, master, "\x1b[?2004lready\r\n")
 	send(t, master, "\x03")
 	expect_text(t, master, "wayu> ")
 	send(t, master, "echo $?\r")
 	expect_text(t, master, "130\r\n")
 	expect_text(t, master, "wayu> ")
-	send(t, master, "f() { defer echo cleanup-complete; read value; }; f\r")
-	expect_text(t, master, "\x1b[?2004l")
-	time.sleep(100 * time.Millisecond)
+	send(t, master, "f() { defer echo cleanup-complete; echo ready; read value; }; f\r")
+	expect_text(t, master, "\x1b[?2004lready\r\n")
 	send(t, master, "\x03")
 	expect_text(t, master, "cleanup-complete\r\n")
 	expect_text(t, master, "wayu> ")
 	send(t, master, "echo $?\r")
 	expect_text(t, master, "130\r\n")
 	expect_text(t, master, "wayu> ")
-	for command in ([]string{"read value", "sleep 2 & wait"}) {
+	for command in ([]string{"echo ready; read value", "sleep 2 & echo ready; wait"}) {
 		send(t, master, fmt.tprintf("%s\r", command))
-		expect_text(t, master, "\x1b[?2004l")
-		time.sleep(100 * time.Millisecond)
+		expect_text(t, master, "ready\r\n")
 		send(t, master, "\x03")
 		expect_text(t, master, "wayu> ")
 		send(t, master, "echo $?\r")
@@ -783,6 +786,7 @@ native_argument_completion :: proc(t: ^testing.T) {
 	sh := cli
 	sh.binary = "/bin/sh"
 	if _, status := run_cli(t, sh, "-c", "command -v fish"); status != 0 {
+		fmt.eprintln("SKIP native_argument_completion: fish is unavailable")
 		return
 	}
 
@@ -978,6 +982,9 @@ native_history_sessions :: proc(t: ^testing.T) {
 	cli := new_cli(t)
 	defer os.remove_all(cli.home)
 
+	// The prompt is drawn before its history is flushed. Wait for the
+	// expected record count before another session depends on that write.
+	history := fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)
 	a, a_pid := start_native_pty(t, cli)
 	defer {
 		posix.close(a)
@@ -999,18 +1006,21 @@ native_history_sessions :: proc(t: ^testing.T) {
 	send(t, a, "echo from-a\r")
 	expect_text(t, a, "\x1b[?2004lfrom-a\r\n")
 	expect_text(t, a, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 1)), 1)
 	send(t, b, "echo from-b\r")
 	expect_text(t, b, "\x1b[?2004lfrom-b\r\n")
 	expect_text(t, b, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 2)), 2)
 
 	send(t, a, "\x1b[A\r")
 	expect_text(t, a, "\x1b[?2004lfrom-b\r\n")
 	expect_text(t, a, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 3)), 3)
 	send(t, b, "\x12from-a\r")
 	expect_text(t, b, "\x1b[?2004lfrom-a\r\n")
 	expect_text(t, b, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 4)), 4)
 
-	history := fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)
 	testing.expect_value(
 		t,
 		history_commands(t, history),
@@ -1028,6 +1038,7 @@ native_history_sessions :: proc(t: ^testing.T) {
 	expect_text(t, a, "wayu> ")
 	expect_text(t, b, fmt.tprintf("\x1b[?2004lb-%d\r\n", burst - 1))
 	expect_text(t, b, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 4 + 2 * burst)), 4 + 2 * burst)
 	records := make(map[string]int, context.temp_allocator)
 	lines := strings.split_lines(
 		strings.trim_right(history_commands(t, history), "\n"),
@@ -1047,9 +1058,11 @@ native_history_sessions :: proc(t: ^testing.T) {
 	send(t, a, "\x1b[A\r")
 	expect_text(t, a, "\x1b[?2004lrotated\r\n")
 	expect_text(t, a, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 2)), 2)
 	send(t, b, "echo after-rotation\r")
 	expect_text(t, b, "\x1b[?2004lafter-rotation\r\n")
 	expect_text(t, b, "wayu> ")
+	testing.expect_value(t, len(history_records(t, history, 3)), 3)
 	testing.expect_value(
 		t,
 		history_commands(t, history),
@@ -1081,7 +1094,8 @@ native_foreign_history_is_read_only :: proc(t: ^testing.T) {
 	expect_text(t, fd, "\x1b[2mlaunching-shell")
 	// Ctrl+U clears the line. Up has no native command to recall.
 	send(t, fd, "\x15\x1b[Aecho recalled-nothing\r")
-	expect_text(t, fd, "\x1b[?2004lrecalled-nothing\r\n")
+	reply := expect_text(t, fd, "\x1b[?2004lrecalled-nothing\r\n")
+	testing.expect(t, !strings.contains(reply, "\r\r\n"), reply)
 	expect_text(t, fd, "wayu> ")
 	// Ctrl+R searches the launching shell's history too; Tab edits the match.
 	send(t, fd, "\x12launching\t-found\r")
@@ -1094,6 +1108,11 @@ native_foreign_history_is_read_only :: proc(t: ^testing.T) {
 	expect_text(t, fd, "\x1b[?2004lafter-cancel\r\n")
 	expect_text(t, fd, "wayu> ")
 	testing.expect_value(t, read_fixture(t, launching), recorded)
+	testing.expect_value(
+		t,
+		len(history_records(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home), 3)),
+		3,
+	)
 	testing.expect_value(
 		t,
 		history_commands(t, fmt.tprintf("%s/.local/share/wayu/history.jsonl", cli.home)),
@@ -1187,6 +1206,7 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 		fmt.tprintf("%s/wayu.toml", cfg),
 		"[secrets]\nbackend = \"file\"\n\n[autosuggest]\naccept_keybind = \"ctrl+m\"\n",
 	)
+	checked_cli(t, cli, "alias", "add", "save_demo", "wayu const add DEMO_TWO --secret")
 	history := fmt.tprintf("%s/history.jsonl", data)
 	fd, pid := start_native_pty(t, cli)
 	defer {
@@ -1197,8 +1217,16 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 	}
 
 	expect_text(t, fd, "wayu> ")
-	send(t, fd, "wayu const add DEMO_TOKEN plain-value-123 --secret\r")
-	expect_text(t, fd, "wayu> ")
+	for line in ([]string {
+			"wayu const add DEMO_TOKEN plain-value-123 --secret",
+			"save_demo plain-value-123",
+			"env X=1 wayu const add DEMO_THREE plain-value-123 --run-only",
+		}) {
+		send(t, fd, fmt.tprintf("%s\r", line))
+		expect_text(t, fd, "\x1b[?2004l")
+		expect_text(t, fd, "wayu> ")
+	}
+
 	send(t, fd, "echo after\r")
 	expect_text(t, fd, "after\r\n")
 	expect_text(t, fd, "wayu> ")
@@ -1214,4 +1242,160 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 	raw := read_fixture(t, history)
 	testing.expectf(t, !strings.contains(raw, "plain-value-123"), "secret in file: %s", raw)
 	testing.expect(t, os.exists(fmt.tprintf("%s/secrets.json", data)))
+}
+
+@(test)
+native_redirected_terminal :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	write_fixture(t, fmt.tprintf("%s/in", cli.home), "through-file\n")
+	write_fixture(t, fmt.tprintf("%s/run.wy", cli.home), "cat\n")
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	for command in ([]string {
+			"f() { cat | cat; }; f < ~/in",
+			"source ~/run.wy < ~/in",
+			"g() { echo \"$(cat)\"; }; g < ~/in",
+		}) {
+		send(t, fd, fmt.tprintf("%s\r", command))
+		expect_text(t, fd, "\x1b[?2004lthrough-file\r\n")
+		expect_text(t, fd, "wayu> ")
+	}
+
+	send(t, fd, "stty intr '^X'\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	modes: posix.termios
+	testing.expect_value(t, posix.tcgetattr(fd, &modes), .OK)
+	testing.expect_value(t, int(modes.c_cc[.VINTR]), 24)
+	send(t, fd, "python3 -c 'import os; os.set_blocking(0,False)'\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo alive\r")
+	expect_text(t, fd, "\x1b[?2004lalive\r\n")
+}
+
+@(test)
+native_script_signal_cleanup :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	for sig in ([]posix.Signal{.SIGINT, .SIGTERM, .SIGHUP}) {
+		for command in ([]string {
+				`sh -c 'echo ready; exec sleep 10'`,
+				`x=$(sh -c 'echo ready >&2; exec sleep 10')`,
+				`echo ready; read x`,
+			}) {
+			script := fmt.tprintf(
+				"defer echo clean; defer echo first; %s || echo resumed; echo wrong",
+				command,
+			)
+			fd, pid := start_native_pty(t, cli, {"-c", script})
+			defer posix.close(fd)
+
+			status: c.int
+			reaped := false
+			defer if !reaped {
+				posix.kill(pid, .SIGKILL)
+				posix.waitpid(pid, &status, {})
+			}
+
+			expect_text(t, fd, "ready\r\n")
+			testing.expect_value(t, posix.kill(pid, sig), .OK)
+			out := expect_text(t, fd, "first\r\nclean\r\n")
+			testing.expect(
+				t,
+				!strings.contains(out, "resumed") && !strings.contains(out, "wrong"),
+				out,
+			)
+			until := time.tick_now()
+			for time.tick_since(until) < 3 * time.Second {
+				if posix.waitpid(pid, &status, {.NOHANG}) == pid {
+					reaped = true
+					break
+				}
+
+				time.sleep(time.Millisecond)
+			}
+
+			testing.expect(t, reaped && posix.WIFEXITED(status))
+			testing.expect_value(t, int(posix.WEXITSTATUS(status)), 128 + int(sig))
+		}
+	}
+}
+
+@(test)
+native_complete_literal_and_local :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/one/~", cli.home)), nil)
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "dir=\"$HOME/one\"; cd \"$dir\"\r")
+	expect_text(t, fd, "\x1b[?2004l")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo \t\r")
+	expect_text(t, fd, "\x1b[?2004l~/\r\n")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "echo $dir/\t\r")
+	expect_text(t, fd, fmt.tprintf("\x1b[?2004l%s/one/~/\r\n", cli.home))
+}
+
+@(test)
+native_key_sequences_and_picker_paste :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	for keys in ([][2]string {
+			{"\x1bOH", "\x1bOF"},
+			{"\x1b[1~", "\x1b[4~"},
+			{"\x1b[7~", "\x1b[8~"},
+		}) {
+		send(
+			t,
+			fd,
+			fmt.tprintf(
+				"abc界d%s echo %s\x1bOD\x1bOD\x1b[3~\x1bOC!\x1bOP\x1b[20~\r",
+				keys[0],
+				keys[1],
+			),
+		)
+		expect_text(t, fd, "\x1b[?2004labcd!\r\n")
+		expect_text(t, fd, "wayu> ")
+	}
+
+	send(t, fd, "\x1bOA\x1bOBecho picked-text\r")
+	expect_text(t, fd, "\x1b[?2004lpicked-text\r\n")
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "\x12\x1b[20~\x1b[1;2A\x1bOP\x1b[200~picked")
+	// An unterminated paste must complete before the picker redraws
+	// its query. Wait for that redraw before accepting the result.
+	expect_text(t, fd, "> picked\x1b[?25h")
+	send(t, fd, "\t-ok\r")
+	expect_text(t, fd, "\x1b[?2004lpicked-text-ok\r\n")
 }

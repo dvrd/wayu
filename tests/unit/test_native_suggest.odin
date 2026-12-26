@@ -34,3 +34,16 @@ test_suggest_query_resets_its_arena :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, q.prefix, "ech")
 }
+
+@(test)
+test_atuin_requires_a_tool_table :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	cfg := wayu.Native_Suggest_Config {
+		enabled = true,
+	}
+
+	wayu.native_suggest_configure(&cfg, "[tools]\natuin = false\n")
+	testing.expect(t, !cfg.atuin)
+	wayu.native_suggest_configure(&cfg, "[tools]\natuin = {}\n")
+	testing.expect(t, cfg.atuin)
+}

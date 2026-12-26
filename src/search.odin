@@ -45,7 +45,7 @@ handle_search_command :: proc(args: []string) {
 		wayu_exit(EXIT_USAGE)
 	}
 
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 

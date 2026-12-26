@@ -661,10 +661,10 @@ foreign_history_line :: proc(r: ^Foreign_History_Reader, line: string, long: boo
 	}
 }
 
-// A line that passes a secret value on the command line: any statement whose
-// first word is `wayu` (or a path ending in `/wayu`) and that contains the
-// words `const` and `--secret` or `--run-only`. Unparseable lines that
-// contain one of those flags are treated as sensitive too.
+// Inspect the source too: a command can be skipped by a conditional,
+// fail before launch, or carry an inline value inside a substitution.
+// Suppress ambiguous lines rather than guess the order of wrappers,
+// arguments, redirections, and quoted words.
 native_history_is_sensitive :: proc(line: string) -> bool {
 	if !strings.contains(line, "--secret") && !strings.contains(line, "--run-only") {
 		return false
@@ -678,37 +678,25 @@ native_history_is_sensitive :: proc(line: string) -> bool {
 			return true
 		}
 
-		// Operators (`;`, `&&`, `|`, ...) end a command inside one statement.
-		start := 0
-		tokens := part.tokens[:]
-		for i := 0; i <= len(tokens); i += 1 {
-			if i < len(tokens) && tokens[i].kind != .Op {
-				continue
-			}
-			if native_history_command_is_sensitive(tokens[start:i]) {
+		for token in part.tokens {
+			text := token.word.text
+			if native_history_is_constants_name(text) ||
+			   strings.contains(text, "const ") ||
+			   strings.contains(text, "constants ") ||
+			   strings.contains(text, "env ") {
 				return true
 			}
-			start = i + 1
 		}
 	}
 
 	return false
 }
 
-@(private = "file")
-native_history_command_is_sensitive :: proc(tokens: []ShellToken) -> bool {
-	if len(tokens) == 0 {
-		return false
-	}
-
-	first := tokens[0].word.text
-	if first != "wayu" && !strings.has_suffix(first, "/wayu") {
-		return false
-	}
-
+// Also inspect actual argv before launch: aliases and variables can supply
+// the flag or command name without it ever appearing in the source.
+native_history_sensitive_args :: proc(args: []string) -> bool {
 	has_const, has_flag := false, false
-	for token in tokens[1:] {
-		text := token.word.text
+	for text in args {
 		if text == "--secret" || text == "--run-only" {
 			has_flag = true
 		} else if native_history_is_constants_name(text) {

@@ -54,10 +54,14 @@ import "core:log"
 import "core:mem"
 ```
 
-- All `core:` imports are **unaliased** — `import "core:fmt"` not `import fmt "core:fmt"`
-- Import order: `fmt`, `os`, `strings`, then specialized (`slice`, `log`, `mem`, `time`)
-- **No blank-line grouping** — flat block of imports
-- Import only what the module uses
+- Omit the alias when it repeats the last import path component. Use
+  `import "core:fmt"` and keep aliases only when the local name differs.
+- Let `odinfmt` sort imports according to `odinfmt.json`.
+- Leave a blank line after a completed brace-delimited construct before
+  the next statement or declaration. The exception is an `if` followed
+  immediately by a `defer` freeing memory.
+- Follow every complete `defer` with a blank line, including before another
+  `defer` or a closing brace.
 
 ## Memory Management Patterns
 
@@ -160,14 +164,14 @@ No Result/Error types — just `ok` bools. The only struct-based error is `Valid
 
 ```odin
 // Tier 1: Simple colored error (stderr) — for user-facing command errors
-print_error("Missing required arguments for '%s %s'", spec.file_name, action)
+print_error("Missing required arguments for '%s %s'", spec.cli_name, action)
 
 // Tier 2: Same output as tier 1 (stderr), the older name — kept for existing callers
 print_error_simple("ERROR: %s", shell_msg)
 
 // Tier 3: Rich error with suggestions (stderr) — for file/config errors
 print_error_with_context(.FILE_NOT_FOUND, file_path)
-// → "File not found: path.zsh"
+// → "File not found: entries.json"
 // → "Suggestion: Run wayu init to create configuration files"
 ```
 
@@ -191,12 +195,16 @@ terminal cleanup.
 | 64 | `EXIT_USAGE` | Bad CLI arguments |
 | 65 | `EXIT_DATAERR` | Invalid input data |
 | 66 | `EXIT_NOINPUT` | File not found |
+| 69 | `EXIT_UNAVAILABLE` | Required interpreter or compiler missing |
+| 71 | `EXIT_OSERR` | Could not set up the terminal |
 | 73 | `EXIT_CANTCREAT` | Can't create file |
 | 74 | `EXIT_IOERR` | Read/write failure |
-| 77 | `EXIT_NOPERM` | Permission denied |
-| 78 | `EXIT_CONFIG` | Config not initialized |
+| 77 | `EXIT_NOPERM` | Reserved for permission failures |
+| 78 | `EXIT_CONFIG` | Invalid configuration or missing setup |
+| 126 | `EXIT_EXEC_NOT_RUNNABLE` | Command cannot be executed |
+| 127 | `EXIT_EXEC_NOT_FOUND` | Command cannot be found |
 
-Additional codes defined but rarely used: `EXIT_UNAVAILABLE` (69), `EXIT_SOFTWARE` (70), `EXIT_OSERR` (71), `EXIT_OSFILE` (72).
+Exit through `wayu_exit` so the terminal is restored.
 
 ### Safe file I/O wrappers
 
@@ -231,16 +239,18 @@ Structure: **ERROR → Usage → Example**
 
 ```odin
 ConfigEntrySpec :: struct {
-    type:         ConfigEntryType,
-    file_name:    string,
-    validator:    proc(ConfigEntry) -> ValidationResult,
-    format_line:  proc(ConfigEntry) -> string,
-    parse_line:   proc(string) -> (ConfigEntry, bool),
-    // ...
+    type:          ConfigEntryType,
+    cli_name:      string,
+    fields_count:  int,
+    store_add:     proc(entry: ConfigEntry) -> (ok: bool, err: string),
+    store_remove:  proc(name: string) -> (ok: bool, err: string),
+    store_list:    proc(),
+    store_get:     proc(name: string),
+    // Field labels, hooks and help options omitted.
 }
 
-// Usage: all commands go through the generic handler
-handle_config_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) { ... }
+// Alias and constant commands use this dispatcher. PATH has its own handler.
+handle_entry_command :: proc(spec: ^ConfigEntrySpec, action: Action, args: []string) { ... }
 ```
 
 ### Config file read-modify-write
@@ -294,7 +304,7 @@ fmt.print(output)
 ```odin
 if wayu.dry_run {
     print_header("DRY RUN - No changes will be made")
-    fmt.printfln("Would add to path.zsh:")
+    fmt.printfln("Would add to entries.json:")
     fmt.printfln("  %s", line)
     fmt.printfln("To apply changes, remove --dry-run flag")
     return
@@ -355,13 +365,13 @@ path_help :: proc(t: ^testing.T) {
 - Use adaptive color getters (`get_primary()`, `get_success()`) not raw ANSI codes
 - Use `strings.clone()` when storing data that outlives its source
 - Follow the `print_error() + wayu_exit(EXIT_*)` pattern
-- Test in both Zsh and Bash when modifying shell-specific code
+- Test the affected shells, including Fish when changing shared startup code
 - Add `@(test)` annotation to all test procs
 
 ### Don't
 
 - Don't use `fmt.aprintf()` without a corresponding `delete()` or `defer delete()`
-- Don't add interactive prompts to CLI code — CLI is fully non-interactive (exception: `wayu init` has one stdin prompt, bypassable with `--yes`)
+- Keep management commands scriptable. `wayu init` asks at a terminal and prints loader lines for redirected input. `--yes` confirms destructive changes only.
 - Don't use raw ANSI escape codes — use the style/color system (known debt: `table.odin` has inline ANSI codes)
 - Don't forget `strings.clone()` on builder output: `strings.clone(strings.to_string(builder))`
 - Don't skip the `--yes` flag check for destructive CLI operations

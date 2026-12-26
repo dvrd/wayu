@@ -25,36 +25,6 @@ plugin_use_temp_config :: proc() -> Saved_Dirs {
 }
 
 @(test)
-test_parse_shell_compat :: proc(t: ^testing.T) {
-	// Test shell compatibility parsing
-	test_cases := []struct {
-		input:    string,
-		expected: wayu.ShellCompat,
-	} {
-		{"zsh", wayu.ShellCompat.ZSH},
-		{"bash", wayu.ShellCompat.BASH},
-		{"both", wayu.ShellCompat.BOTH},
-		{"ZSH", wayu.ShellCompat.ZSH},
-		{"BASH", wayu.ShellCompat.BASH},
-		{"BOTH", wayu.ShellCompat.BOTH},
-		{"invalid", wayu.ShellCompat.BOTH}, // defaults to BOTH
-		{"", wayu.ShellCompat.BOTH},
-	}
-
-	for test_case in test_cases {
-		result := wayu.parse_shell_compat(test_case.input)
-		msg := fmt.aprintf(
-			"parse_shell_compat('%s') should return %v, got %v",
-			test_case.input,
-			test_case.expected,
-			result,
-		)
-		testing.expect(t, result == test_case.expected, msg)
-		delete(msg)
-	}
-}
-
-@(test)
 test_shell_compat_to_string :: proc(t: ^testing.T) {
 	// Test shell compatibility to string conversion
 	test_cases := []struct {
@@ -93,21 +63,6 @@ test_get_plugins_dir :: proc(t: ^testing.T) {
 	testing.expect(t, strings.has_suffix(path, "plugins"), "Should end with plugins")
 	// Verify it's an absolute path (starts with /)
 	testing.expect(t, strings.has_prefix(path, "/"), "Should be an absolute path")
-}
-
-@(test)
-test_is_git_repo :: proc(t: ^testing.T) {
-	// Test git repository detection
-
-	// Test with non-existent directory
-	testing.expect(
-		t,
-		!wayu.is_git_repo("/nonexistent/directory"),
-		"Should return false for non-existent directory",
-	)
-
-	// Test with /tmp (not a git repo)
-	testing.expect(t, !wayu.is_git_repo("/tmp"), "Should return false for non-git directory")
 }
 
 @(test)
@@ -361,9 +316,6 @@ test_get_remote_commit_memory_safety :: proc(t: ^testing.T) {
 		// Clean up immediately
 		delete(remote_commit)
 	}
-
-	// If we reach here without crashes, memory management is working correctly
-	testing.expect(t, true, "Memory safety test passed - no leaks detected")
 }
 
 @(test)
@@ -877,120 +829,6 @@ test_find_plugin_json_not_found :: proc(t: ^testing.T) {
 
 	_, ok := wayu.find_plugin_json(&config, "nonexistent")
 	testing.expect(t, !ok, "Plugin should not be found")
-}
-
-@(test)
-test_validate_dependencies_all_satisfied :: proc(t: ^testing.T) {
-	config := wayu.PluginConfigJSON {
-		version      = "1.0",
-		last_updated = "2025-10-27T00:00:00Z",
-		plugins      = make([dynamic]wayu.PluginMetadata),
-	}
-	defer {
-		for &p in config.plugins {
-			delete(p.dependencies)
-		}
-		delete(config.plugins)
-	}
-
-	// Add dependency plugins
-	dep1 := wayu.PluginMetadata {
-		name         = "dep1",
-		dependencies = make([dynamic]string),
-	}
-	dep2 := wayu.PluginMetadata {
-		name         = "dep2",
-		dependencies = make([dynamic]string),
-	}
-	append(&config.plugins, dep1)
-	append(&config.plugins, dep2)
-
-	// Add plugin with satisfied dependencies
-	plugin := wayu.PluginMetadata {
-		name         = "main-plugin",
-		dependencies = make([dynamic]string),
-	}
-	append(&plugin.dependencies, "dep1")
-	append(&plugin.dependencies, "dep2")
-	append(&config.plugins, plugin)
-
-	missing := wayu.validate_plugin_dependencies(&config.plugins[2], &config)
-	defer {
-		for m in missing {
-			delete(m)
-		}
-		delete(missing)
-	}
-
-	testing.expect(t, len(missing) == 0, "All dependencies should be satisfied")
-}
-
-@(test)
-test_validate_dependencies_some_missing :: proc(t: ^testing.T) {
-	config := wayu.PluginConfigJSON {
-		version      = "1.0",
-		last_updated = "2025-10-27T00:00:00Z",
-		plugins      = make([dynamic]wayu.PluginMetadata),
-	}
-	defer {
-		for &p in config.plugins {
-			delete(p.dependencies)
-		}
-		delete(config.plugins)
-	}
-
-	// Add only one dependency
-	dep1 := wayu.PluginMetadata {
-		name         = "dep1",
-		dependencies = make([dynamic]string),
-	}
-	append(&config.plugins, dep1)
-
-	// Add plugin with partially satisfied dependencies
-	plugin := wayu.PluginMetadata {
-		name         = "main-plugin",
-		dependencies = make([dynamic]string),
-	}
-	append(&plugin.dependencies, "dep1")
-	append(&plugin.dependencies, "missing-dep") // Missing dependency
-	append(&config.plugins, plugin)
-
-	missing := wayu.validate_plugin_dependencies(&config.plugins[1], &config)
-	defer {
-		for m in missing {
-			delete(m)
-		}
-		delete(missing)
-	}
-
-	testing.expect(t, len(missing) == 1, "One dependency should be missing")
-	testing.expect(t, missing[0] == "missing-dep", "missing-dep should be missing")
-}
-
-@(test)
-test_validate_dependencies_empty :: proc(t: ^testing.T) {
-	config := wayu.PluginConfigJSON {
-		version      = "1.0",
-		last_updated = "2025-10-27T00:00:00Z",
-		plugins      = make([dynamic]wayu.PluginMetadata),
-	}
-	defer {
-		for &p in config.plugins {
-			delete(p.dependencies)
-		}
-		delete(config.plugins)
-	}
-
-	plugin := wayu.PluginMetadata {
-		name         = "plugin",
-		dependencies = make([dynamic]string),
-	}
-	append(&config.plugins, plugin)
-
-	missing := wayu.validate_plugin_dependencies(&config.plugins[0], &config)
-	defer delete(missing)
-
-	testing.expect(t, len(missing) == 0, "No dependencies means none missing")
 }
 
 @(test)

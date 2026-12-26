@@ -1,4 +1,5 @@
 #!/usr/bin/env ruby
+require_relative 'command'
 require_relative '../scenarios/publication_phases'
 require 'optparse'
 
@@ -10,7 +11,11 @@ end.parse!
 WayuFixture.with_directory('wayu-replay') do |workspace|
   instrumented = PublicationPhases.build(workspace)
   build_hash = Digest::SHA256.file(instrumented).hexdigest
-  compiler = `odin version`.strip
+  compiler = if (prebuilt = ENV['WAYU_TEST_PREBUILT_DIR'])
+               File.read(File.join(prebuilt, 'compiler.txt')).strip
+             else
+               `odin version`.strip
+             end
   # The phase controls exist only in the instrumented build.
   candidate = File.expand_path(ENV.fetch('WAYU_BIN', 'bin/wayu'))
   raise 'the instrumented build has no phase controls' unless File.binread(instrumented).include?('WAYU_TEST_PHASE')
@@ -56,7 +61,7 @@ WayuFixture.with_directory('wayu-replay') do |workspace|
         end
         # A renamed runtime was complete at its rename: regenerating it with
         # the binary that wrote it changes nothing in it.
-        _, build_err, built = Open3.capture3(model.env, instrumented, 'build', unsetenv_others: true)
+        _, build_err, built = TestCommand.capture3(model.env, instrumented, 'build', unsetenv_others: true)
         raise "instrumented build: #{build_err}" unless built.success?
         files.each_with_index do |file, index|
           next if index.zero? || index >= renamed

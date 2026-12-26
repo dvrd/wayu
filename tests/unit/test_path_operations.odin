@@ -8,8 +8,10 @@
 package test_wayu
 
 import wayu "../../src"
+import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 
 // ============================================================================
@@ -288,6 +290,67 @@ test_ops_clean_mask_keeps_unresolved_and_env_paths :: proc(t: ^testing.T) {
 	testing.expect_value(t, drop[1], false)
 	testing.expect_value(t, drop[2], true)
 	testing.expect_value(t, drop[3], true)
+}
+
+@(test)
+test_ops_clean_mask_keeps_what_it_cannot_check :: proc(t: ^testing.T) {
+	root := test_tmp("clean-unchecked")
+	here := fmt.tprintf("%s/here/bin", root)
+	gone := fmt.tprintf("%s/gone/bin", root)
+	file := fmt.tprintf("%s/file", root)
+	under_file := fmt.tprintf("%s/bin", file)
+	locked := fmt.tprintf("%s/locked", root)
+	locked_bin := fmt.tprintf("%s/inner/bin", locked)
+	loop_a := fmt.tprintf("%s/loop-a", root)
+	loop_b := fmt.tprintf("%s/loop-b", root)
+	under_loop := fmt.tprintf("%s/bin", loop_a)
+
+	testing.expect_value(t, os.make_directory_all(here), nil)
+	testing.expect_value(t, os.make_directory_all(locked_bin), nil)
+	testing.expect_value(t, os.write_entire_file(file, transmute([]u8)string("x")), nil)
+	testing.expect_value(t, posix.symlink("loop-b", fmt.ctprintf("%s", loop_a)), posix.result.OK)
+	testing.expect_value(t, posix.symlink("loop-a", fmt.ctprintf("%s", loop_b)), posix.result.OK)
+
+	locked_c := fmt.ctprintf("%s", locked)
+	testing.expect_value(t, posix.chmod(locked_c, {}), posix.result.OK)
+	// Put the mode back so the directory can be removed.
+	defer posix.chmod(fmt.ctprintf("%s", locked), {.IRUSR, .IWUSR, .IXUSR})
+
+	entries := []wayu.StorePath {
+		{key = "here", dir = here},
+		{key = "gone", dir = gone},
+		{key = "under_file", dir = under_file},
+		{key = "locked", dir = locked_bin},
+		{key = "loop", dir = under_loop},
+	}
+
+	drop := wayu.path_clean_drop_mask(entries, nil)
+	defer delete(drop)
+
+	// Mode 000 does not stop root.
+	is_root := posix.geteuid() == 0
+	testing.expect_value(t, drop[0], false)
+	testing.expect_value(t, drop[1], true)
+	testing.expect_value(t, drop[2], true)
+	if !is_root {
+		testing.expect_value(t, drop[3], false)
+	}
+
+	testing.expect_value(t, drop[4], false)
+
+	dirs := []string{here, gone, under_file, locked_bin, under_loop}
+
+	expected := []wayu.Dir_Presence{.Present, .Missing, .Missing, .Unknown, .Unknown}
+
+	for dir, i in dirs {
+		if is_root && dir == locked_bin {
+			continue
+		}
+
+		presence, why := wayu.dir_presence(dir)
+		testing.expect_value(t, presence, expected[i])
+		testing.expect_value(t, len(why) > 0, expected[i] == .Unknown)
+	}
 }
 
 @(test)

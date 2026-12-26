@@ -6,6 +6,7 @@ import "core:mem/virtual"
 // Keep source offsets for function definitions. Their bodies outlive the
 // command arena and are parsed with the aliases in effect when invoked.
 Native_Parser :: struct {
+	input:      ^Native_Stdin,
 	session:    ^Native_Session,
 	source:     string,
 	tokens:     []ShellToken,
@@ -27,6 +28,7 @@ Native_Node_Kind :: enum {
 
 Native_Node :: struct {
 	kind:                    Native_Node_Kind,
+	negate:                  bool,
 	line, body_line:         int,
 	condition, name, source: string,
 	test, body, otherwise:   []Native_Node,
@@ -98,6 +100,16 @@ native_expect :: proc(p: ^Native_Parser, key: string) -> bool {
 		return false
 	}
 
+	// In the stdin completeness pass, a logical line break separates a
+	// for header from do. Other required delimiters may be on the next line.
+	if p.input != nil && p.i == len(p.tokens) {
+		if key == ";" {
+			return true
+		}
+
+		native_stdin_next(p)
+	}
+
 	if native_keyword(p) == key {
 		p.i += 1
 		return true
@@ -163,7 +175,11 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 	}
 
 	condition := ""
-	for p.i < len(p.tokens) && p.err == "" {
+	for p.err == "" {
+		if p.i == len(p.tokens) && (p.depth == 1 || !native_stdin_next(p)) {
+			break
+		}
+
 		key := native_keyword(p)
 		if key == ";" && p.tokens[p.i].start == p.tokens[p.i].end {
 			p.i += 1
@@ -172,6 +188,23 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 
 		line := p.tokens[p.i].line
 		n: Native_Node
+		negate := key == "!"
+		if negate {
+			p.i += 1
+			key = native_keyword(p)
+			invalid :=
+				p.i == len(p.tokens) || is_shell_var_name(key) && native_keyword(p, 1) == "("
+			switch key {
+			case ";", "&&", "||", "&", "|", "then", "elif", "else", "fi", "do", "done", "}", "!":
+				invalid = true
+			}
+
+			if invalid {
+				p.err = "expected a command after !"
+				break
+			}
+		}
+
 		switch key {
 		case "then", "elif", "else", "fi", "do", "done", "}":
 			if condition == "&&" || condition == "||" {
@@ -302,11 +335,26 @@ native_list :: proc(p: ^Native_Parser) -> []Native_Node {
 			break
 		}
 
+		if negate {
+			if native_keyword(p) == "&" || len(n.pipelines) > 0 && n.pipelines[0].background {
+				p.err = "a negated command cannot run in the background"
+				break
+			}
+
+			if n.kind == .Simple && len(n.pipelines) > 0 {
+				// Alias expansion can produce a list. Only its first pipeline is negated.
+				n.pipelines[0].negate = true
+			} else {
+				n.negate = true
+			}
+		}
+
 		n.line = line
 		n.condition = condition
 		append(&nodes, n)
 		if p.i == len(p.tokens) {
-			break
+			condition = ""
+			continue
 		}
 
 		condition = native_keyword(p)
@@ -371,12 +419,17 @@ native_run_list :: proc(
 			tested = next == "&&" || next == "||"
 		}
 
+		tested = tested || n.negate
 		quiet := s.quiet_failure
 		s.quiet_failure = quiet || tested
 		native_run_node(s, n, tested, &arena if scoped else nil)
 		s.quiet_failure = quiet
 		if tested {
 			s.unhandled = false
+		}
+
+		if n.negate && !native_stop_list(s) {
+			s.status = int(s.status == 0)
 		}
 	}
 }
@@ -527,10 +580,16 @@ native_run_node :: proc(
 				checked = next == "&&" || next == "||"
 			}
 
-			previous := s.tested_status
+			checked = checked || p.negate
+			previous, quiet := s.tested_status, s.quiet_failure
 			s.tested_status = checked
+			s.quiet_failure = quiet || p.negate
 			s.status = native_pipeline(s, p)
-			s.tested_status = previous
+			s.tested_status, s.quiet_failure = previous, quiet
+			if p.negate && !native_stop_list(s) {
+				s.status = int(s.status == 0)
+			}
+
 			if s.status != 0 && !checked && !native_stop_list(s) {
 				s.unhandled = true
 				if !s.quiet_failure {

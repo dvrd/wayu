@@ -1,119 +1,97 @@
 # Quickstart
 
-Install wayu, add its one line to your shell, and move your first PATH
-entries, aliases and secrets into it. Every command, flag and exit code is in
-the [CLI reference](cli.md); every config key in the
-[configuration reference](config-reference.md).
+Run `wayu` to try the native shell, or use `wayu init` to share PATH entries,
+aliases and environment variables across Zsh, Bash and Fish.
 
 ## Install
 
-Homebrew (macOS 15 or later on Apple silicon or Intel, Linux on x86_64 or
-arm64):
+Prebuilt releases support macOS 15 or later and Linux with glibc on
+ARM64 and x86-64. Choose one install method.
 
-```bash
-brew tap dvrd/wayu
-brew install wayu
+**Homebrew**
+
+```sh
+brew install dvrd/wayu/wayu
 ```
 
-Or the install script, on the same platforms without Homebrew:
+**Install script**
 
-```bash
+```sh
 curl -fsSL https://wayu.dvrd.io/install.sh | sh
 ```
 
-It downloads the release archive for your OS and CPU, checks its SHA-256
-(and its [build provenance attestation](https://github.com/dvrd/wayu/blob/main/SECURITY.md#verifying-release-binaries)
-when the GitHub CLI `gh` is installed and logged in), and installs `wayu` to
-`~/.local/bin`, replacing an older one atomically. `WAYU_VERSION=v7.0.0`
-installs that release, `WAYU_INSTALL_DIR` another directory. It refuses to
-install next to a Homebrew-managed wayu (`WAYU_FORCE=1` overrides), and says
-when the directory is not on your `PATH`. To upgrade, run it again. Read it
-first if you like: [install.sh](https://wayu.dvrd.io/install.sh).
+The [script](https://wayu.dvrd.io/install.sh) verifies the download and
+installs `wayu` in `~/.local/bin`. If the shell can't find `wayu`, add
+that directory to your PATH.
 
-Other platforms (older macOS, musl Linux, the BSDs) build from source with
-an Odin compiler. Releases are built and tested with the one pinned in
-[`.github/odin-release`](https://github.com/dvrd/wayu/blob/main/.github/odin-release),
-a commit of [`odin-lang/Odin`](https://github.com/odin-lang/Odin) master built with clang and
-the LLVM major in `.github/odin-llvm`:
-
-```bash
-git clone https://github.com/dvrd/wayu && cd wayu
-git clone https://github.com/odin-lang/Odin ../Odin
-git -C ../Odin checkout "$(cut -d: -f2 .github/odin-release)"
-(cd ../Odin && ./build_odin.sh release) && export PATH="$PWD/../Odin:$PATH"
-odin build build -out:build_it && ./build_it install   # installs to /usr/local/bin (asks for sudo if needed)
-```
-
-Use one install method: while Homebrew manages wayu, `./build_it install`
-and the install script refuse to run.
+For other platforms, follow the [source build instructions](https://github.com/dvrd/wayu#from-source).
 
 ## Set up your shell
 
-Run `wayu` to start the native shell. For host-shell integration, choose
-`wayu init --shell bash`, `wayu init --shell zsh`, or `wayu init --shell fish`.
+**Try the native shell (beta).** Run `wayu` in a terminal. Press Ctrl+R
+to search history or Tab to complete a command. Type `exit` to return
+to your previous shell. Your login shell stays the same.
 
-`wayu init` creates `~/.config/wayu/` (`wayu.toml` and the other files you
-edit) and `~/.local/share/wayu/` (your entries and the generated files), and
-offers to add one line to your rc file, or prints it when stdin is not a
-terminal:
+**Keep your current shell.** Run the command for each shell you use.
 
-| Shell | rc file | Line |
+| Shell | Command | Startup files Wayu checks |
 |---|---|---|
-| zsh | `${ZDOTDIR:-~}/.zshrc` | `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"` |
-| bash | `~/.bash_profile` if it exists, else `~/.bashrc` | `source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.bash"` |
-| fish | `~/.config/fish/config.fish` | `if test -n "$WAYU_DATA_DIR"; source $WAYU_DATA_DIR/init.fish; else if test -n "$XDG_DATA_HOME"; source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end` |
+| Zsh | `wayu init --shell zsh` | Zsh startup files under `$ZDOTDIR` or your home directory |
+| Bash | `wayu init --shell bash` | `~/.bashrc` and the first existing login file in Bash’s search order |
+| Fish | `wayu init --shell fish` | `config.fish` and `conf.d/*.fish` in your Fish config directory |
 
-The shell is detected from `$SHELL`; `wayu init --shell bash` (or `zsh`,
-`fish`) picks another one. Run it once per shell you use: they share one
-`wayu.toml` and one set of entries. Open a new shell afterwards.
+At a terminal, Wayu asks before adding missing lines. With redirected
+input, it prints the lines for you to add. Open a new terminal after setup.
+
+If you're upgrading Bash integration, run `wayu init --shell bash` again.
+It checks `.bash_profile`, `.bash_login` and `.profile` in that order and
+offers to create `.bash_profile` if none exists. The login line skips a
+second load. See [shell startup files](cli.md#wayu-init) for details.
 
 ## First commands
 
-```bash
-# PATH entries: open shells pick them up at their next prompt
-wayu path add ~/.cargo/bin
-wayu path list
+Add a shortcut for Git status and check that Wayu saved it.
 
-# Aliases and constants (exported variables)
+```sh
 wayu alias add gs 'git status -sb'
-wayu const add EDITOR nvim
-
-# An encrypted secret: the value is read with hidden input
-wayu const add OPENAI_API_KEY --secret
-
-# A secret only one command gets, never exported to the shell
-wayu const add GH_TOKEN --run-only
-wayu secrets run GH_TOKEN -- gh auth status
-
-# Plugins, from the registry or a git URL
-wayu plugin add autosuggestions
-
-# Check the whole setup
-wayu doctor
+wayu alias get gs
 ```
 
-Running `wayu` with no arguments starts the native shell. Every write is
-backed up first: `wayu backup list` shows the backups, and
-`wayu backup restore entries --yes` undoes the last change to your entries.
+In a Git repository, run `gs` at the next native prompt. In Zsh, Bash or
+Fish, open a new shell first. PATH changes take effect at the next prompt
+in all four shells. Replace `~/.cargo/bin` with a directory on your machine.
+
+```sh
+wayu path add ~/.cargo/bin
+wayu path list
+```
+
+Run `wayu doctor` to check your setup.
 
 ## Bring over an existing rc file
 
-Lines that installers appended to your `.zshrc` (`eval "$(tool init zsh)"`,
-`source <(tool completion zsh)`, `fpath` edits, PATH exports, aliases) can
-move into wayu, where they are cached:
+Preview which aliases, exports and tool initializers Wayu can move.
 
-```bash
-wayu optimize --dry-run   # the diff and the list of what would move
-wayu optimize --yes       # back the file up, rewrite it, update wayu
+```sh
+wayu optimize --dry-run
 ```
 
-Only top-level lines after wayu's own line are touched;
-`wayu backup restore .zshrc --yes` undoes it.
+The preview lists line ranges and hides values. Wayu starts after its
+loader and stops at the first statement it must leave in place.
+
+If the preview looks right, apply the changes.
+
+```sh
+wayu optimize --yes
+```
+
+Wayu backs up the files it changes. A startup file backup can still contain
+plaintext secrets. To undo the move, follow the restore commands Wayu
+prints for the startup files and entries. [Restoring entries](cli.md#wayu-backup)
+also restores the paired secrets.
 
 ## Next
 
-- [CLI reference](cli.md): every command, the `--json` shapes, exit codes.
-- [Configuration](config-reference.md): `wayu.toml` (`[settings]`, `[tools]`,
-  `[prompt]`, `[secrets]`), `entries.json` and the generated files.
-- [Stability](STABILITY.md): what each release promises.
-- [Upgrading](UPGRADING.md): what changed in each release.
+- [Store a secret for one command](cli.md#wayu-secrets-secret)
+- [Configure tools and the prompt](config-reference.md#wayutoml)
+- [Check what changed in your release](UPGRADING.md)

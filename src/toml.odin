@@ -40,31 +40,7 @@ import "core:strings"
 // WAYU.TOML BOOTSTRAP
 // ============================================================================
 
-// ensure_wayu_toml_exists creates a minimal wayu.toml scaffold if the file is
-// absent (path/alias/const dispatchers call it so a deleted wayu.toml doesn't
-// read as "not initialized"). If the wayu config directory
-// itself doesn't exist we leave things untouched so downstream code can
-// report the standard "wayu not initialized" error.
-ensure_wayu_toml_exists :: proc() -> bool {
-	if !os.exists(wayu.config) {
-		return true
-	}
-
-	toml_file := fmt.aprintf("%s/wayu.toml", wayu.config)
-	defer delete(toml_file)
-
-	if os.exists(toml_file) {
-		return true
-	}
-
-	scaffold := wayu_toml_scaffold(wayu.shell)
-	defer delete(scaffold)
-
-	return init_config_file(toml_file, scaffold)
-}
-
-// The one wayu.toml scaffold (ensure_wayu_toml_exists, `wayu init`,
-// `wayu config edit`). Caller owns the returned string.
+// Shared scaffold for init and config edit. The caller owns the result.
 wayu_toml_scaffold :: proc(shell: ShellType) -> string {
 	return fmt.aprintf(`[shell]
 type = "%s"
@@ -268,7 +244,15 @@ handle_validate :: proc() -> bool {
 		return false
 	}
 	defer delete(content)
-	if valid, perr := toml_check(string(content)); !valid {
+
+	if !validate_toml_content(config_path, string(content)) do return false
+	print_success("TOML config is valid")
+	return true
+}
+
+// Use the same strict checks for an editor save and for toml validate.
+validate_toml_content :: proc(config_path, content: string) -> bool {
+	if valid, perr := toml_check(content); !valid {
 		defer delete(perr.msg)
 		fmt.eprintfln(
 			"Error: Failed to parse %s: line %d: %s",
@@ -278,7 +262,7 @@ handle_validate :: proc() -> bool {
 		)
 		return false
 	}
-	issues := toml_content_schema_issues(string(content))
+	issues := toml_content_schema_issues(content)
 	for is in issues {
 		if is.is_error {
 			fmt.eprintfln("Validation failed: line %d: %s", is.line, term_safe(is.msg))
@@ -286,7 +270,7 @@ handle_validate :: proc() -> bool {
 		}
 	}
 
-	config, _ := toml_parse(string(content))
+	config, _ := toml_parse(content)
 	defer cleanup_toml_config(&config)
 
 	result := toml_validate(config)
@@ -300,7 +284,7 @@ handle_validate :: proc() -> bool {
 	for is in issues {
 		print_warning("line %d: %s", is.line, term_safe(is.msg))
 	}
-	print_success("TOML config is valid")
+
 	return true
 }
 
@@ -445,6 +429,113 @@ toml_key_known :: proc(p: []string) -> bool {
 	return false
 }
 
+// What wayu's readers take for a key: a value of another type is ignored
+// by them, so the schema check reports it.
+@(private = "file")
+TomlWant :: enum {
+	Any, // checked elsewhere, or no single type
+	Bool,
+	String,
+	Strings, // array whose elements are all strings
+	Table,
+}
+
+// The type the reader of key path `p` takes (see toml_key_known).
+@(private = "file")
+toml_key_want :: proc(p: []string) -> TomlWant {
+	if !toml_key_known(p) {
+		return .Any
+	}
+
+	switch p[0] {
+	case "version", "shell":
+		return .String
+	case "settings":
+		if len(p) != 2 {
+			return .Any
+		}
+
+		switch p[1] {
+		case "auto_optimize", "compinit_guard", "defer_plugins", "lazy_compinit":
+			return .Bool
+		case "autosuggestions_accept_keys":
+			return .Strings
+		}
+	case "tools":
+		if len(p) == 2 {
+			return .Table
+		}
+
+		switch p[2] {
+		case "kind", "args", "init_script":
+			return .String
+		case "eager", "login_only":
+			return .Bool
+		case "hook_commands":
+			return .Strings
+		}
+	case "prompt":
+		if len(p) == 3 && p[1] == "contexts" {
+			return .Table
+		}
+
+		switch p[len(p) - 1] {
+		case "enabled",
+		     "vi_mode",
+		     "show_always",
+		     "toggle_enabled",
+		     "transient_enabled",
+		     "vi_mode_indicator",
+		     "context_aware",
+		     "async_rprompt":
+			return .Bool
+		case "detect":
+			return .Strings
+		case:
+			// The formats, symbols and the toggle key.
+			return .String
+		}
+	}
+
+	return .Any
+}
+
+// "<key> must be ..." when `v` is not what `want` asks for, else "".
+// Temp-allocated.
+@(private = "file")
+toml_type_issue :: proc(p: []string, v: ^TomlValue, want: TomlWant) -> string {
+	ok := false
+	expected := ""
+	switch want {
+	case .Any:
+		return ""
+	case .Bool:
+		ok = v != nil && v.type == .BOOLEAN
+		expected = "true or false"
+	case .String:
+		ok = v != nil && v.type == .STRING
+		expected = "a string"
+	case .Strings:
+		ok = v != nil && v.type == .ARRAY
+		if ok {
+			for el in v.arr_val {
+				ok &&= el != nil && el.type == .STRING
+			}
+		}
+
+		expected = "an array of strings"
+	case .Table:
+		ok = v != nil && v.type == .TABLE
+		expected = "a table"
+	}
+
+	if ok {
+		return ""
+	}
+
+	return fmt.tprintf("%s must be %s", strings.join(p, ".", context.temp_allocator), expected)
+}
+
 // Is `[p]` a table header wayu reads?
 @(private = "file")
 toml_table_known :: proc(p: []string) -> bool {
@@ -457,6 +548,9 @@ toml_table_known :: proc(p: []string) -> bool {
 			(p[0] == "prompt" && slice.contains(TOML_PROMPT_TABLES, p[1])) ||
 			(p[0] == "settings" && p[1] == "highlight_styles") \
 		)
+	case 3:
+		// [prompt.contexts.<name>]
+		return p[0] == "prompt" && p[1] == "contexts"
 	}
 	return false
 }
@@ -668,6 +762,11 @@ toml_schema_issues :: proc(doc: ^TomlDoc) -> [dynamic]TomlSchemaIssue {
 			)
 			continue
 		}
+		if msg := toml_type_issue(p, e.value, toml_key_want(p)); len(msg) > 0 {
+			append(&issues, TomlSchemaIssue{line, msg, true})
+			continue
+		}
+
 		// Inline tables of [tools] / [prompt.contexts]: check their keys.
 		inline :=
 			(len(p) == 2 && p[0] == "tools") ||
@@ -689,6 +788,12 @@ toml_schema_issues :: proc(doc: ^TomlDoc) -> [dynamic]TomlSchemaIssue {
 							false,
 						},
 					)
+				} else if msg := toml_type_issue(
+					sub[:],
+					e.value.table_val[k],
+					toml_key_want(sub[:]),
+				); len(msg) > 0 {
+					append(&issues, TomlSchemaIssue{line, msg, true})
 				}
 			}
 		}

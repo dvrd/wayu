@@ -40,6 +40,11 @@ release_formula :: proc(t: ^testing.T) {
 		strings.trim_space(read_fixture(t, ".github/macos-minimum-version")),
 		".",
 	)
+	installer := read_fixture(t, "docs/install.sh")
+	testing.expect(t, strings.contains(installer, fmt.tprintf("macos_min_major=%s\n", major)))
+	testing.expect(t, strings.contains(installer, "https://wayu.dvrd.io/docs/quickstart/"))
+	testing.expect(t, os.is_file("docs/docs/quickstart/index.html"))
+
 	floor := ""
 	switch major {
 	case "11":
@@ -172,7 +177,8 @@ cliff_footer :: proc(t: ^testing.T) {
 	cli.binary = "git"
 	_, code := run_cli(t, cli, "cliff", "--version")
 	if code != 0 {
-		fmt.println("Skipping footer rendering because git-cliff is unavailable"); return
+		fmt.eprintln("SKIP cliff_footer: git-cliff is unavailable")
+		return
 	}
 	set_cli_env(&cli, "GIT_CONFIG_NOSYSTEM", "1")
 	set_cli_env(&cli, "GIT_CONFIG_GLOBAL", "/dev/null")
@@ -221,4 +227,80 @@ cliff_footer :: proc(t: ^testing.T) {
 		) &&
 		strings.contains(out, "END-OF-FOOTER."),
 	)
+}
+
+@(test)
+release_major_needs_upgrade_notes :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cli.binary = ".github/scripts/upgrading-version.sh"
+	path := fmt.tprintf("%s/UPGRADING.md", cli.home)
+	older :: "## 9.0.0\n\nEarlier release.\n"
+	notes :: "## Unreleased\n\n- Refresh generated files.\n\n" + older
+	named :: "## 10.0.0\n\n- Refresh generated files.\n\n" + older
+	empty :: "## Unreleased\n \n\t\n"
+	empty_named :: "## 10.0.0\n\n" + older
+	Fixture :: struct {
+		version: string,
+		before:  string,
+		after:   string,
+		code:    int,
+	}
+
+	for row in ([]Fixture {
+			{"v10.0.0", notes, named, 0},
+			{"v10.0.0", older, older, 65},
+			{"v10.0.0", empty + older, empty + older, 65},
+			{"v10.0.0", named, named, 0},
+			{"v10.0.0", empty_named, empty_named, 65},
+			{"v9.1.0", older, older, 0},
+			{"v9.1.0", empty, "## 9.1.0\n \n\t\n", 0},
+		}) {
+		write_fixture(t, path, row.before)
+		out, code := run_cli(t, cli, row.version, path)
+		testing.expect_value(t, code, row.code)
+		testing.expect_value(t, read_fixture(t, path), row.after)
+		if row.code == 65 {
+			testing.expect(
+				t,
+				strings.contains(out, "## Unreleased") && strings.contains(out, "major"),
+			)
+		}
+	}
+}
+
+@(test)
+release_apt_key_check :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cli.binary = ".github/scripts/apt-key-check.sh"
+	path := fmt.tprintf("%s/listing", cli.home)
+	pinned :: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	other :: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+	pub :: "pub:-:4096:1:15CF4D18AF4F7421:1366059167:::-:::scSC::::::23::0:\n"
+	uid :: "uid:-::::1366059167::HASH::name <mail@example.invalid>::::::::::0:\n"
+	first :: pub + "fpr:::::::::" + pinned + ":\n" + uid
+	second :: pub + "fpr:::::::::" + other + ":\n" + uid
+	sub ::
+		"sub:-:4096:1:0FC3042E345AD05D:1366059167::::::e::::::23:\n" +
+		"fpr:::::::::BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB:\n"
+	write_fixture(t, path, first + sub)
+	checked_cli(t, cli, pinned, path)
+
+	for listing in ([]string{first + second, second + first, second, "", first + pub}) {
+		write_fixture(t, path, listing)
+		out, code := run_cli(t, cli, pinned, path)
+		testing.expect_value(t, code, 1)
+		if listing == first + second || listing == second + first {
+			testing.expect(t, strings.contains(out, "2 key(s)"))
+			testing.expect(t, strings.contains(out, pinned) && strings.contains(out, other))
+		} else if listing == "" {
+			testing.expect(t, strings.contains(out, "0 key(s)") && strings.contains(out, "none"))
+		}
+	}
+
+	_, usage := run_cli(t, cli, pinned)
+	testing.expect_value(t, usage, 64)
 }

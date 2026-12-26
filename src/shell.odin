@@ -38,18 +38,26 @@ detect_shell :: proc() -> ShellType {
 		return .FISH
 	}
 
-	// Fallback: scan full path for substring
-	if strings.contains(shell_env, "zsh") {
-		return .ZSH
-	}
-	if strings.contains(shell_env, "bash") {
-		return .BASH
-	}
-	if strings.contains(shell_env, "fish") {
-		return .FISH
+	return .UNKNOWN
+}
+
+// The native shell and nonstandard login shells still need a supported
+// shell when managing generated files. An explicit --shell wins later.
+manager_shell :: proc() -> ShellType {
+	path := fmt.tprintf("%s/wayu.toml", wayu.config)
+	if data, err := read_entire_file_capped(path, context.temp_allocator); err == nil {
+		if config, ok := toml_parse(string(data)); ok {
+			defer cleanup_toml_config(&config)
+
+			if sh := parse_shell_type(config.shell); sh != .UNKNOWN do return sh
+		}
 	}
 
-	return .UNKNOWN
+	for sh in ([]ShellType{.ZSH, .BASH, .FISH}) {
+		if os.is_file(fmt.tprintf("%s/init.%s", wayu.data, get_shell_extension(sh))) do return sh
+	}
+
+	return .ZSH
 }
 
 // Get shell-specific file extension for config files
@@ -85,7 +93,7 @@ get_rc_file_path :: proc(shell: ShellType) -> string {
 		// zsh reads its rc files from $ZDOTDIR when set.
 		return fmt.aprintf("%s/.zshrc", zsh_dotdir(home))
 	case .FISH:
-		return fmt.aprintf("%s/.config/fish/config.fish", home)
+		return fmt.aprintf("%s/config.fish", fish_config_dir(home))
 	case .UNKNOWN:
 		return fmt.aprintf("%s/.profile", home)
 	}
@@ -96,6 +104,17 @@ get_rc_file_path :: proc(shell: ShellType) -> string {
 zsh_dotdir :: proc(home: string) -> string {
 	zdot := os.get_env("ZDOTDIR", context.temp_allocator)
 	return len(zdot) > 0 ? zdot : home
+}
+
+// $XDG_CONFIG_HOME/fish when absolute, else `home`/.config/fish.
+// Temp-allocated.
+fish_config_dir :: proc(home: string) -> string {
+	xdg := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
+	if strings.has_prefix(xdg, "/") {
+		return fmt.tprintf("%s/fish", xdg)
+	}
+
+	return fmt.tprintf("%s/.config/fish", home)
 }
 
 // Every startup file `shell` may read (login and interactive), in load
@@ -122,7 +141,7 @@ shell_startup_files :: proc(shell: ShellType, allocator := context.allocator) ->
 			append(&files, fmt.aprintf("%s/%s", home, name))
 		}
 	case .FISH:
-		fish_dir := fmt.aprintf("%s/.config/fish", home)
+		fish_dir := fish_config_dir(home)
 		append(&files, fmt.aprintf("%s/config.fish", fish_dir))
 		conf_d := fmt.aprintf("%s/conf.d", fish_dir)
 		if handle, err := os.open(conf_d); err == nil {
@@ -347,7 +366,8 @@ shell_single_quote_len :: proc(s: string) -> int {
 // way, so `${X:-$(cmd)}` stays inert). Every other `$` is literal: `$(`,
 // `$1`, `$$`, a trailing `$`, an unclosed `${` (a syntax error that used to
 // break the whole generated file) and zsh flags such as `${(e)...}` (which
-// would evaluate its text, running commands).
+// would evaluate its text, running commands). Apostrophes in a default
+// need inner double quotes in bash. Patterns keep only portable glob syntax.
 shell_double_quote_env :: proc(s: string, allocator := context.allocator) -> string {
 	sb := strings.builder_make(allocator)
 	strings.write_byte(&sb, '"')
@@ -357,7 +377,9 @@ shell_double_quote_env :: proc(s: string, allocator := context.allocator) -> str
 }
 
 @(private = "file")
-write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
+write_env_dq_body :: proc(sb: ^strings.Builder, s: string, pattern := false) {
+	class_end := -1
+	no_end := false
 	i := 0
 	for i < len(s) {
 		c := s[i]
@@ -385,7 +407,7 @@ write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
 				   env_brace_op_is_safe(inner[lead + n:close], lead == 1) {
 					strings.write_string(sb, "${")
 					strings.write_string(sb, inner[:lead + n])
-					write_env_dq_body(sb, inner[lead + n:close])
+					write_env_operator(sb, inner[lead + n:close])
 					strings.write_byte(sb, '}')
 					i += 2 + close + 1
 					continue
@@ -395,8 +417,99 @@ write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
 			i += 1
 			continue
 		}
+		if pattern {
+			if c == '\'' {
+				strings.write_string(sb, `"'"`)
+				i += 1
+				continue
+			}
+
+			if i > class_end {
+				switch c {
+				case '(', ')', '|', '<', '>', '^', '~', '#':
+					strings.write_byte(sb, '\\')
+				case '[':
+					// ']' may be the first member (even after ! or ^).
+					start := i + 1
+					if start < len(s) && (s[start] == '!' || s[start] == '^') {
+						start += 1
+					}
+
+					if !no_end && start + 1 < len(s) {
+						end := strings.index_byte(s[start + 1:], ']')
+						no_end = end < 0
+						if !no_end {
+							class_end = start + 1 + end
+						}
+					}
+
+					if i > class_end {
+						strings.write_byte(sb, '\\')
+					}
+				}
+			}
+		}
+
 		strings.write_byte(sb, c)
 		i += 1
+	}
+}
+
+// Nested expansions own their operator text, including any / and ' in it.
+@(private = "file")
+env_operator_delimiter :: proc(s: string, delimiter: byte) -> int {
+	for i := 0; i < len(s); i += 1 {
+		if s[i] == delimiter {
+			return i
+		}
+
+		if s[i] == '$' && i + 1 < len(s) && s[i + 1] == '{' {
+			if close := matching_brace(s[i + 2:]); close >= 0 {
+				i += 2 + close
+			}
+		}
+	}
+
+	return len(s)
+}
+
+@(private = "file")
+env_pattern_start :: proc(body: string) -> int {
+	start := 2 if len(body) > 1 && body[1] == body[0] else 1
+	if body[0] == '/' && start < len(body) && (body[start] == '#' || body[start] == '%') {
+		start += 1
+	}
+
+	return start
+}
+
+@(private = "file")
+write_env_operator :: proc(sb: ^strings.Builder, body: string) {
+	if len(body) == 0 {
+		return
+	}
+
+	switch body[0] {
+	case '#', '%', '/':
+		start := env_pattern_start(body)
+		pattern := body[start:]
+		end := env_operator_delimiter(pattern, '/') if body[0] == '/' else len(pattern)
+		strings.write_string(sb, body[:start])
+		write_env_dq_body(sb, pattern[:end], pattern = true)
+		write_env_dq_body(sb, pattern[end:])
+	case:
+		start := 2 if body[0] == ':' else 1
+		text := body[start:]
+		quote := env_operator_delimiter(text, '\'') < len(text)
+		strings.write_string(sb, body[:start])
+		if quote {
+			strings.write_byte(sb, '"')
+		}
+
+		write_env_dq_body(sb, text)
+		if quote {
+			strings.write_byte(sb, '"')
+		}
 	}
 }
 
@@ -410,7 +523,8 @@ write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
 // value and runs a `$(...)` stored in it; `${X[Y]}` and `${X:Y}` evaluate Y
 // arithmetically, which runs `$(...)` hidden in Y's value (bash), and
 // `${X:Y}` / `${X^}` abort sourcing in zsh (unknown modifier / bad
-// substitution). `${#NAME}` takes no operator.
+// substitution). `${#NAME}` takes no operator. A replacement containing
+// an apostrophe has no portable quoting across bash 3.2 and zsh.
 env_brace_op_is_safe :: proc(body: string, is_length: bool) -> bool {
 	if len(body) == 0 {
 		return true
@@ -427,7 +541,11 @@ env_brace_op_is_safe :: proc(body: string, is_length: bool) -> bool {
 		return op == '-' || op == '+' || op == '?'
 	}
 	switch op {
-	case '-', '+', '?', '#', '%', '/':
+	case '/':
+		pattern := body[env_pattern_start(body):]
+		end := env_operator_delimiter(pattern, '/')
+		return !strings.contains(pattern[end:], "'")
+	case '-', '+', '?', '#', '%':
 		return true
 	}
 	return false
@@ -450,7 +568,6 @@ var_name_prefix_len :: proc(s: string) -> int {
 
 // Index in s (the text after a `${`) of the `}` closing it, counting nested
 // `${`; a backslash skips the next byte. -1 when unbalanced.
-@(private = "file")
 matching_brace :: proc(s: string) -> int {
 	depth := 0
 	for j := 0; j < len(s); j += 1 {
@@ -619,19 +736,29 @@ is_safe_alias_name :: proc(s: string) -> bool {
 	return true
 }
 
+// Parse startup code on stdin, without sourcing it, printing its contents
+// or creating temporary files. The subprocess deadline also covers writes.
+shell_syntax_valid :: proc(shell: ShellType, content: string) -> bool {
+	switch shell {
+	case .ZSH:
+		return run_command_with_stdin({"zsh", "-fn"}, content)
+	case .BASH:
+		return run_command_with_stdin({"bash", "--noprofile", "--norc", "-n"}, content)
+	case .FISH:
+		return run_command_with_stdin({"fish", "--no-config", "-n"}, content)
+	case .UNKNOWN:
+		return false
+	}
+
+	return false
+}
+
 // Check if a command exists in PATH
 command_exists :: proc(cmd: string) -> bool {
 	output := capture_command([]string{"which", cmd})
 	defer if len(output) > 0 do delete(output)
 	return len(output) > 0 && !strings.contains(output, "not found")
 }
-
-// ============================================================================
-// Fish Config File Operations
-// ============================================================================
-
-// Set by `--shell`: an explicit choice that auto-detection must not override.
-shell_flag_given := false
 
 // Switch the active shell.
 set_active_shell :: proc(s: ShellType) {

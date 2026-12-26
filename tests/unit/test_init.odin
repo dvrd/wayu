@@ -54,10 +54,15 @@ test_zshrc_detection_patterns :: proc(t: ^testing.T) {
 	}
 
 	for content in test_contents {
-		has_wayu :=
-			strings.contains(content, "wayu/init.zsh") ||
-			strings.contains(content, "wayu") && strings.contains(content, "source")
-		testing.expect(t, has_wayu, "Should detect wayu in .zshrc")
+		testing.expectf(t, wayu.rc_loads_wayu(content), "Should detect wayu in %q", content)
+	}
+
+	// wayu's own line, for each shell.
+	for ext in ([]string{"zsh", "bash", "fish"}) {
+		line := wayu.bootstrap_source_line(ext, context.allocator)
+		defer delete(line)
+
+		testing.expectf(t, wayu.rc_loads_wayu(line), "Should detect the %s line", ext)
 	}
 }
 

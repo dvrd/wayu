@@ -6,6 +6,7 @@
 # private TMPDIR for the cache: the real keychain, HOME and /tmp are never
 # touched. Every value below is fake.
 
+require_relative 'command'
 require 'open3'
 require 'json'
 require 'fileutils'
@@ -48,21 +49,28 @@ class SecretsStoreIntegrationTest
       test_fish_sources_cache
       test_stdin_value
       test_hidden_input_signals
+      test_hidden_input_size_and_paste
+      test_secret_size_limit
       test_convert_plain_constant
       test_convert_scrubs_unicode_cr_del
+      test_short_secret_restores
       test_plain_add_over_secret_refused
       test_add_rolls_back_store_when_entries_fail
       test_dry_run_writes_nothing
       test_secret_flag_rejected_elsewhere
       test_export_eval_has_no_plaintext
       test_rekey
+      test_rekey_symlink
       test_rekey_crash_recovery
+      test_restore_during_rekey
       test_rekey_recovery_waits_for_lock
       test_lock
       test_lock_every_cache_dir
       test_cache_symlinks_refused
       test_cache_private_fallback
       test_cache_group_dir_refused
+      test_cache_rewrite_and_sweep
+      test_cache_after_binary_move
       test_doctor_ok
       test_tamper_warns_and_continues
       test_missing_key_never_replaced
@@ -102,12 +110,12 @@ class SecretsStoreIntegrationTest
   # `args`: a string split on spaces, or an argv array (values with spaces/quotes).
   def w(args, stdin: nil)
     argv = args.is_a?(Array) ? args : args.split(' ')
-    out, err, st = Open3.capture3(env, @wayu_bin, *argv, stdin_data: stdin || '', unsetenv_others: true)
+    out, err, st = TestCommand.capture3(env, @wayu_bin, *argv, stdin_data: stdin || '', unsetenv_others: true)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
   end
 
   def sh(cmd)
-    out, err, st = Open3.capture3(env, *cmd, unsetenv_others: true)
+    out, err, st = TestCommand.capture3(env, *cmd, unsetenv_others: true)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
   end
 
@@ -232,12 +240,12 @@ class SecretsStoreIntegrationTest
     lbin = "#{@tmp_home}/lbin"
     FileUtils.mkdir_p(lbin)
     FileUtils.cp(@wayu_bin, "#{lbin}/wayu")
-    _, err, st = Open3.capture3(env.merge('PATH' => "#{lbin}:/usr/bin:/bin"), 'wayu', 'build', unsetenv_others: true)
+    _, err, st = TestCommand.capture3(env.merge('PATH' => "#{lbin}:/usr/bin:/bin"), 'wayu', 'build', unsetenv_others: true)
     core = File.read("#{@data_dir}/core.zsh")
     sec = core.index('# === Secrets')
     apply = core.index("\n\\_wayu_paths_apply ")
     caches.each { |f| File.delete(f) }
-    out, err2, = Open3.capture3(env.merge('PATH' => '/usr/bin:/bin'), 'zsh', '-fc',
+    out, err2, = TestCommand.capture3(env.merge('PATH' => '/usr/bin:/bin'), 'zsh', '-fc',
                                 "source #{@data_dir}/init.zsh; print -r -- \"$FAKE_TOKEN\"", unsetenv_others: true)
     ok = st.success? && sec && apply && apply < sec && core.include?("'#{lbin}/wayu' secrets cache") &&
          out.chomp == TOKEN
@@ -255,7 +263,7 @@ class SecretsStoreIntegrationTest
     print 'Test 11: fish startup loads secrets... '
     fish = `command -v fish 2>/dev/null`.strip
     if fish.empty?
-      puts 'skipped (fish not installed)'
+      skip_case('fish not installed')
       return
     end
     w('--shell fish init')
@@ -346,13 +354,77 @@ class SecretsStoreIntegrationTest
     nil
   end
 
+  def test_hidden_input_size_and_paste
+    print 'Hidden input keeps a long line, refuses a multiline paste and never echoes either... '
+    require 'pty'
+    require 'timeout'
+    read_value = lambda do |name, text|
+      r, wr, pid = PTY.spawn(env, @wayu_bin, 'const', 'add', name, '--secret')
+      prompt = read_until(r, /input hidden/)
+      raise 'no hidden prompt' unless prompt.include?('input hidden')
+      wr.write(text)
+      output = read_until(r, /Secret added|one line only/)
+      st = Timeout.timeout(10) { Process.wait2(pid).last }
+      [st.exitstatus, output]
+    ensure
+      r&.close
+      wr&.close
+    end
+    long = 'fixture-test-' * 350
+    code, output = read_value.call('FAKE_LONG', "discard\x15#{long}x\x7f\n")
+    got, = w('const get FAKE_LONG')
+    bad, rejected = read_value.call('FAKE_PASTE', "fixture-first\nfixture-next\n")
+    _, _, missing = w('const get FAKE_PASTE')
+    w('const rm FAKE_LONG')
+    ok = code == 0 && got.chomp == long && bad == 65 && !missing.success? &&
+         !output.include?('fixture-') && !rejected.include?('fixture-')
+    check('long input or multiline paste', ok, "exit codes #{code} #{bad}, length #{got.chomp.bytesize}")
+  end
+
+  def test_secret_size_limit
+    print 'Oversized stdin leaves the encrypted store unchanged... '
+    before = File.binread(store)
+    _, err, st = w('const add FAKE_LIMIT --secret', stdin: 'x' * (1024 * 1024 + 1))
+    check('oversized value', st.exitstatus == 65 && err.include?('1 MiB') && File.binread(store) == before)
+  end
+
+  def test_short_secret_restores
+    print 'Converting a short value keeps unrelated restore points... '
+    w(['alias', 'add', 'short_value', 'npm run dev'])
+    w('const add FIXTURE_ENV dev')
+    w('alias add after_edit true')
+    _, _, st = w('const add FIXTURE_ENV --secret', stdin: "dev\n")
+    copies = Dir.glob("#{@data_dir}/backup/entries.json.backup.*").map { |file| JSON.parse(File.read(file)) }
+    kept = copies.any? { |copy| copy['aliases'].any? { |a| a['name'] == 'short_value' } }
+    absent = copies.none? { |copy| copy['env'].any? { |e| e['name'] == 'FIXTURE_ENV' && e['value'] == 'dev' } }
+    check('unrelated restore point lost', st.success? && kept && absent)
+  end
+
+  def test_rekey_symlink
+    print 'Rekey and recovery update a symlink target... '
+    target = "#{store}.target"
+    File.rename(store, target)
+    File.symlink(File.basename(target), store)
+    before = File.binread(target)
+    _, _, st = w('secrets rekey')
+    after = File.binread(target)
+    File.binwrite("#{store}.rekey", after)
+    File.binwrite(target, before)
+    out, _, got = w('const get FAKE_TOKEN')
+    ok = st.success? && before != after && got.success? && out.chomp == TOKEN &&
+         File.symlink?(store) && File.binread(target) == after && !File.exist?("#{store}.rekey")
+    check('symlinked store changed path', ok)
+  ensure
+    File.rename(target, store) if File.symlink?(store)
+  end
+
   # Ctrl-Z / Ctrl-C at the hidden value prompt, on a real terminal. The
   # fixtures/jobctl.py parent puts wayu in its own foreground process group
   # (a group that can stop) and reports the echo state when it stops / exits.
   def test_hidden_input_signals
     print 'Test 12b: Ctrl-Z / Ctrl-C at the hidden prompt restore echo (OKAMI-324)... '
     if `command -v python3 2>/dev/null`.strip.empty?
-      puts 'skipped (python3 not installed)'
+      skip_case('python3 not installed')
       return
     end
     require 'pty'
@@ -452,6 +524,27 @@ class SecretsStoreIntegrationTest
     check('rekey not recovered', st.success? && a_ok && b_ok, "#{err} a=#{a_ok} #{err_a} b=#{b_ok} #{err_b}")
   end
 
+  def test_restore_during_rekey
+    print 'Restore refuses a companion invalidated by an interrupted rekey... '
+    w('alias add pending_rotation true')
+    entries = "#{@data_dir}/entries.json"
+    saved_entries = File.binread(entries)
+    backup = Dir.glob("#{@data_dir}/backup/entries.json.backup.*").max
+    companion = "#{@data_dir}/backup/secrets/#{File.basename(backup)}"
+    previous = File.binread(store)
+    _, err, st = w('secrets rekey')
+    current = File.binread(store)
+    FileUtils.mkdir_p(File.dirname(companion), mode: 0o700)
+    File.write(companion, previous, perm: 0o600)
+    File.write("#{store}.rekey", current, perm: 0o600)
+    File.binwrite(store, previous)
+    _, why, restore = w('backup restore entries 1 --yes')
+    ok = st.success? && !restore.success? && why.include?('interrupted rekey') &&
+         !File.exist?("#{store}.rekey") && File.binread(entries) == saved_entries &&
+         File.binread(store) == current && w('const get FAKE_TOKEN').first.chomp == TOKEN
+    check('stale companion restored', ok, "#{err} #{why}")
+  end
+
   # Recovery only runs under the config lock (a running rekey holds it), so a
   # pending file is never judged halfway through a rekey. Without a pending
   # file a read takes no lock.
@@ -460,7 +553,7 @@ class SecretsStoreIntegrationTest
     pending = "#{store}.rekey"
     res = run_wayu_with_config_lock_held('const get FAKE_TOKEN', hold: 2)
     if res.nil?
-      puts 'skipped (python3 not installed)'
+      skip_case('python3 not installed')
       return
     end
     out_a, st_a, waited_a = res
@@ -488,9 +581,9 @@ class SecretsStoreIntegrationTest
     bases = %w[t1 t2 t3].map { |n| "#{@tmp_home}/#{n}" }
     bases.each { |b| FileUtils.mkdir_p(b) }
     bases.each do |b|
-      Open3.capture3(env.merge('TMPDIR' => b), 'zsh', '-fc', "source #{@data_dir}/init.zsh", unsetenv_others: true)
+      TestCommand.capture3(env.merge('TMPDIR' => b), 'zsh', '-fc', "source #{@data_dir}/init.zsh", unsetenv_others: true)
     end
-    Open3.capture3(env.reject { |k, _| k == 'TMPDIR' }, 'zsh', '-fc', "source #{@data_dir}/init.zsh",
+    TestCommand.capture3(env.reject { |k, _| k == 'TMPDIR' }, 'zsh', '-fc', "source #{@data_dir}/init.zsh",
                    unsetenv_others: true)
     found = lambda do
       bases.flat_map { |b| Dir.glob("#{b}/wayu-#{Process.uid}/secrets-*") } +
@@ -499,7 +592,7 @@ class SecretsStoreIntegrationTest
     had = found.call.size
     other = "#{@tmp_home}/t4"
     FileUtils.mkdir_p(other)
-    _, err, st = Open3.capture3(env.merge('TMPDIR' => other), @wayu_bin, 'secrets', 'lock', unsetenv_others: true)
+    _, err, st = TestCommand.capture3(env.merge('TMPDIR' => other), @wayu_bin, 'secrets', 'lock', unsetenv_others: true)
     left = found.call
     rec = "#{@data_dir}/run/cache-dirs"
     check('caches left behind', had == 4 && st.success? && left.empty? && mode(rec) == 0o600,
@@ -511,7 +604,7 @@ class SecretsStoreIntegrationTest
   PLANTED = "export FAKE_TOKEN=planted; export FAKE_PLANTED=1\n".freeze
 
   def zsh_secret_probe(extra_env = {})
-    out, err, = Open3.capture3(env.merge(extra_env), 'zsh', '-fc',
+    out, err, = TestCommand.capture3(env.merge(extra_env), 'zsh', '-fc',
                                "source #{@data_dir}/init.zsh; print -r -- \"[${FAKE_PLANTED-unset}] $FAKE_TOKEN\"",
                                unsetenv_others: true)
     [out.force_encoding('UTF-8'), err]
@@ -549,7 +642,7 @@ class SecretsStoreIntegrationTest
     print 'Test 19c: no XDG_RUNTIME_DIR / TMPDIR: cache in <data>/run, never /tmp (OKAMI-300)... '
     FileUtils.rm_rf("#{@data_dir}/run")
     no_tmp = env.reject { |k, _| k == 'TMPDIR' }
-    out, err, = Open3.capture3(no_tmp, 'zsh', '-fc', "source #{@data_dir}/init.zsh; print -r -- \"$FAKE_TOKEN\"",
+    out, err, = TestCommand.capture3(no_tmp, 'zsh', '-fc', "source #{@data_dir}/init.zsh; print -r -- \"$FAKE_TOKEN\"",
                                unsetenv_others: true)
     files = Dir.glob("#{@data_dir}/run/wayu-#{Process.uid}/secrets-*.zsh")
     in_tmp = File.exist?("/tmp/wayu-#{Process.uid}") && Dir.glob("/tmp/wayu-#{Process.uid}/secrets-*").any? { |f| File.mtime(f) > Time.now - 30 }
@@ -578,7 +671,7 @@ class SecretsStoreIntegrationTest
       planted = "#{cache_dir}/secrets-#{id}.#{sh}"
       File.write(planted, sh == 'fish' ? "set -gx FAKE_TOKEN planted; set -gx FAKE_PLANTED 1\n" : PLANTED, perm: 0o600)
       File.utime(future, future, planted)
-      out, err, = Open3.capture3(env, *argv, "source #{@data_dir}/init.#{sh}; printf '%s\\n' \"[$FAKE_PLANTED] $FAKE_TOKEN\"",
+      out, err, = TestCommand.capture3(env, *argv, "source #{@data_dir}/init.#{sh}; printf '%s\\n' \"[$FAKE_PLANTED] $FAKE_TOKEN\"",
                                  unsetenv_others: true)
       bad << "#{sh}: #{out.inspect} #{err}" unless out.force_encoding('UTF-8') == "[] #{TOKEN}\n"
     end
@@ -586,6 +679,55 @@ class SecretsStoreIntegrationTest
     FileUtils.rm_rf(cache_dir)
     w('--shell zsh init')
     check('planted cache sourced from a group-accessible dir', id && bad.empty?, "id=#{id} #{bad.join(' | ')}")
+  end
+
+  def test_cache_rewrite_and_sweep
+    print 'Private cache rewrite, interrupted temporary files removed, other and live files kept... '
+    w('secrets cache --shell zsh')
+    cache = caches.find { |f| f.end_with?('.zsh') }
+    File.chmod(0o644, cache)
+    _, err, st = w('secrets cache --shell zsh')
+    private_mode = st.success? && mode(cache) == 0o600
+    prefix = "#{cache_dir}/.#{File.basename(cache)}.tmp."
+    stale = prefix + '2147483647.abcd'
+    live = prefix + "#{Process.pid}.abcd"
+    keep = [live, prefix + 'bad-name', "#{cache_dir}/.secrets-elsewhere.zsh.tmp.2147483647.abcd"]
+    [stale, *keep].each { |name| File.write(name, 'fake incomplete cache', perm: 0o600) }
+    rows = JSON.parse(w('doctor --json').first)['checks']
+    warned = rows.any? { |r| r['name'] == 'secrets cache' && r['message'].include?('wayu secrets lock') }
+    read_only = File.file?(stale)
+    _, _, locked = w('secrets lock')
+    ok = private_mode && warned && read_only && locked.success? && !File.exist?(stale) && keep.all? { |f| File.file?(f) }
+    check('cache sweep wrong', ok, "mode #{private_mode}, warning #{warned}, clean #{!File.exist?(stale)}, #{err}")
+  ensure
+    keep&.each { |f| FileUtils.rm_f(f) }
+  end
+
+  def test_cache_after_binary_move
+    print 'Moved cache helper and relative runtime variables in zsh, bash and fish... '
+    fish = `command -v fish 2>/dev/null`.strip
+    shells = { 'zsh' => ['zsh', '-fc'], 'bash' => ['bash', '--norc', '--noprofile', '-c'] }
+    shells['fish'] = [fish, '--no-config', '-c'] unless fish.empty?
+    original = "#{@tmp_home}/former bin"
+    replacement = "#{@tmp_home}/replacement"
+    FileUtils.mkdir_p([original, replacement, "#{@tmp_home}/relative"])
+    FileUtils.cp(@wayu_bin, "#{replacement}/wayu")
+    moved_env = env.merge('PATH' => "#{replacement}:/usr/bin:/bin", 'XDG_RUNTIME_DIR' => 'relative', 'TMPDIR' => 'relative')
+    bad = []
+    shells.each do |name, argv|
+      w('secrets lock')
+      FileUtils.cp(@wayu_bin, "#{original}/wayu")
+      _, _, built = TestCommand.capture3(env, "#{original}/wayu", '--shell', name, 'init', unsetenv_others: true)
+      File.delete("#{original}/wayu")
+      command = "source #{@data_dir}/init.#{name}; printf '%s' \"$FAKE_TOKEN\""
+      out, err, st = TestCommand.capture3(moved_env, *argv, command, chdir: @tmp_home, unsetenv_others: true)
+      files = Dir.glob("#{@data_dir}/run/wayu-#{Process.uid}/secrets-*.#{name}")
+      ok = built.success? && st.success? && out == TOKEN && files.size == 1 &&
+           Dir.glob("#{@tmp_home}/relative/wayu-*/secrets-*").empty?
+      bad << "#{name} exit #{st.exitstatus} #{err}" unless ok
+    end
+    w('--shell zsh init')
+    check('cache helper after move', bad.empty?, bad.join(' | '))
   end
 
   def test_doctor_ok
@@ -655,12 +797,13 @@ class SecretsStoreIntegrationTest
   # program from WAYU_TEST_SECURITY_BIN (release builds only run
   # /usr/bin/security and never read that variable). nil without odin.
   def keystore_test_bin
+    return prebuilt_keystore_test_bin if ENV['WAYU_TEST_PREBUILT_DIR']
     return @keystore_test_bin if defined?(@keystore_test_bin)
     @keystore_test_bin = nil
     return nil if `command -v odin 2>/dev/null`.strip.empty?
     out = "#{@tmp_home}/wayu-keystore-test"
     root = File.expand_path('../..', __dir__)
-    _, err, st = Open3.capture3('odin', 'build', 'src', '-define:WAYU_TEST_KEYSTORE=true', "-out:#{out}", chdir: root)
+    _, err, st = TestCommand.capture3('odin', 'build', 'src', '-define:WAYU_TEST_KEYSTORE=true', "-out:#{out}", chdir: root)
     raise "keystore test build failed: #{err}" unless st.success?
     @keystore_test_bin = out
   end
@@ -669,7 +812,7 @@ class SecretsStoreIntegrationTest
     print 'Test 22b: wayu 6.0 keychain key moved to the per-data-dir account... '
     bin = keystore_test_bin
     if bin.nil?
-      puts 'skipped (odin not installed)'
+      skip_case('odin not installed')
       return
     end
     kc = "#{@tmp_home}/fake-keychain"
@@ -679,7 +822,7 @@ class SecretsStoreIntegrationTest
     File.write(path, saved.sub('backend = "file"', 'backend = "keychain"'))
     kenv = env.merge('WAYU_TEST_SECURITY_BIN' => "#{kc}/bin/security")
     get = lambda do
-      out, err, st = Open3.capture3(kenv, bin, 'const', 'get', 'FAKE_TOKEN', unsetenv_others: true)
+      out, err, st = TestCommand.capture3(kenv, bin, 'const', 'get', 'FAKE_TOKEN', unsetenv_others: true)
       [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), st]
     end
     new_items = -> { Dir.children(kc).reject { |n| %w[bin wayu argv.log].include?(n) } }

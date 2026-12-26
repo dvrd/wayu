@@ -470,13 +470,13 @@ test_entries_text_holds_any_escaping :: proc(t: ^testing.T) {
 		defer delete(text)
 		testing.expectf(
 			t,
-			wayu.entries_text_holds(text, plain),
+			wayu.entries_text_holds(text, "FAKE_A", plain),
 			"not found in writer output: %q",
 			plain,
 		)
 		testing.expectf(
 			t,
-			!wayu.entries_text_holds(text, "fake-other-value"),
+			!wayu.entries_text_holds(text, "FAKE_A", "fake-other-value"),
 			"false hit for %q",
 			plain,
 		)
@@ -486,6 +486,7 @@ test_entries_text_holds_any_escaping :: proc(t: ^testing.T) {
 		t,
 		wayu.entries_text_holds(
 			`{"version": 1, "env": [{"name": "FAKE_A", "value": "pässwörd€xyz"}]}`,
+			"FAKE_A",
 			"pässwörd€xyz",
 		),
 	)
@@ -493,11 +494,15 @@ test_entries_text_holds_any_escaping :: proc(t: ^testing.T) {
 		t,
 		wayu.entries_text_holds(
 			`{"version": 1, "env": [{"name": "FAKE_A", "value": "fake\r\u007fx"}]}`,
+			"FAKE_A",
 			"fake\r\x7fx",
 		),
 	)
 	// Unparsable text: raw search.
-	testing.expect(t, wayu.entries_text_holds(`{"env": [ "pässwörd€xyz"`, "pässwörd€xyz"))
+	testing.expect(
+		t,
+		wayu.entries_text_holds(`{"env": [ "pässwörd€xyz"`, "FAKE_A", "pässwörd€xyz"),
+	)
 }
 
 // Allocator that counts allocations and every block released (freed, or left
@@ -771,4 +776,51 @@ test_secrets_store_parse_newer_version :: proc(t: ^testing.T) {
 		wayu.secrets_store_destroy(&s2)
 		testing.expectf(t, len(err2) > 0 && !strings.contains(err2, "newer"), "%q: %q", bad, err2)
 	}
+}
+
+@(test)
+test_secrets_writer_checks_total_size :: proc(t: ^testing.T) {
+	sb := store_sandbox_enter("secrets_size")
+	defer store_sandbox_leave(&sb)
+
+	s: wayu.Secrets_Store
+	defer wayu.secrets_store_destroy(&s)
+
+	append(
+		&s.entries,
+		wayu.Secret_Entry {
+			name = strings.clone("MOCK"),
+			blob = strings.repeat("x", wayu.CONFIG_FILE_BYTES_MAX),
+		},
+	)
+	path := wayu.secrets_store_path()
+	ok, problem := wayu.secrets_store_write_to(path, &s)
+	testing.expect(t, !ok && strings.contains(problem, "16 MiB"))
+	testing.expect(t, !os.exists(path))
+}
+
+@(test)
+test_secrets_cache_rechecks_selected_dir :: proc(t: ^testing.T) {
+	sb := store_sandbox_enter("secrets_cache_dir_race")
+	defer store_sandbox_leave(&sb)
+
+	defer wayu.secrets_cache_race_hook = nil
+
+	write_run_only_store(1)
+	dir := wayu.secrets_cache_dir()
+	made, err := wayu.secrets_cache_dir_ensure(dir)
+	testing.expect(t, made, err)
+	wayu.secrets_cache_race_hook = proc() {
+		os.chmod(wayu.secrets_cache_dir(), {.Read_User, .Write_User, .Execute_User, .Read_Group})
+	}
+
+	path, ok, why := wayu.secrets_cache_write(.ZSH)
+	testing.expect(t, !ok && strings.contains(why, "0700"), why)
+	testing.expect(t, !os.exists(path), "no writes to a directory that stopped being private")
+	testing.expect(t, !os.exists(wayu.secrets_cache_path(.ZSH)), "no unverified fallback")
+
+	os.set_env("XDG_RUNTIME_DIR", "relative")
+	testing.expect_value(t, wayu.secrets_runtime_base(), sb.runtime)
+	os.set_env("TMPDIR", "relative")
+	testing.expect_value(t, wayu.secrets_runtime_base(), wayu.secrets_private_run_dir())
 }

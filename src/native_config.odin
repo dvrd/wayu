@@ -7,6 +7,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sys/posix"
+import "core:unicode/utf8"
 
 NATIVE_LIMIT_KEYS :: []string{"capture_bytes", "undo_bytes", "history_bytes", "history_entries"}
 
@@ -44,12 +45,22 @@ native_resource_limits :: proc(s: ^Native_Session) {
 	}
 }
 
+// Each managed name retains the input it had before wayu first set it.
+// This keeps self-references and references to later entries stable across
+// reloads without retaining a copy of the entire environment.
+Native_Config_Export :: struct {
+	initial:  string,
+	was_set:  bool,
+	value:    string,
+	resolved: bool,
+}
+
 // What the last reload applied, so the next one can undo exactly that.
 Native_Config_State :: struct {
 	// Fingerprint of the watched files when they were last read.
 	stamp:       u64,
-	// Constants exported from entries.json: name -> value.
-	env:         map[string]string,
+	// Plain constants exported from entries.json.
+	env:         map[string]Native_Config_Export,
 	// PATH dirs added from config that were not in PATH already.
 	owned_paths: [dynamic]string,
 	// Directories listed in alias-sources.conf.
@@ -81,7 +92,7 @@ native_configure :: proc(s: ^Native_Session) {
 // /etc/zprofile and /etc/profile run. The native shell reads no host rc files,
 // so a login session does the same itself.
 native_login_path :: proc() {
-	when ODIN_OS == .Darwin {
+	if ODIN_OS == .Darwin {
 		path := native_system_path("/etc", os.get_env("PATH", context.temp_allocator))
 		_ = os.set_env("PATH", path)
 	}
@@ -303,15 +314,158 @@ native_reload :: proc(s: ^Native_Session) -> bool {
 	return true
 }
 
-native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
-	next := make(map[string]string)
-	for entry in store.env {
-		if entry.secret || !is_shell_var_name(entry.name) {
+// Do not feed a managed export back into its own definition. A reference
+// to a later entry still sees a session override, including an unset.
+@(private = "file")
+native_constant_input :: proc(
+	s: ^Native_Session,
+	name: string,
+	exports: map[string]Native_Config_Export,
+	current := "",
+) -> (
+	string,
+	bool,
+) {
+	entry, managed := exports[name]
+	pending := managed && !entry.resolved
+	if pending && name == current {
+		return entry.initial, entry.was_set
+	}
+
+	if value, local := s.locals[name]; local {
+		return value, true
+	}
+
+	value, exists := os.lookup_env(name, context.temp_allocator)
+	if pending && exists {
+		if prev, had := s.config.env[name]; had && prev.value == value {
+			return entry.initial, entry.was_set
+		}
+	}
+
+	return value, exists
+}
+
+// Constants are data. Do not pass their text through the command parser,
+// even in a default word. Substituted values are copied without rescanning.
+native_constant :: proc(
+	s: ^Native_Session,
+	text, current: string,
+	exports: map[string]Native_Config_Export,
+	depth := 0,
+) -> string {
+	if depth >= 64 {
+		return text
+	}
+
+	sb := strings.builder_make(context.temp_allocator)
+	for i := 0; i < len(text); {
+		if text[i] != '$' {
+			strings.write_byte(&sb, text[i])
+			i += 1
 			continue
 		}
 
-		if prev, had := s.config.env[entry.name]; !had || prev != entry.value {
-			if err := os.set_env(entry.name, entry.value); err != nil {
+		i += 1
+		if n := var_name_prefix_len(text[i:]); n != 0 {
+			value, _ := native_constant_input(s, text[i:i + n], exports, current)
+			strings.write_string(&sb, value)
+			i += n
+			continue
+		}
+
+		if i >= len(text) || text[i] != '{' {
+			strings.write_byte(&sb, '$')
+			continue
+		}
+
+		close := matching_brace(text[i + 1:])
+		if close < 0 {
+			strings.write_string(&sb, text[i - 1:])
+			break
+		}
+
+		body := text[i + 1:i + 1 + close]
+		start := i - 1
+		i += 2 + close
+		length := strings.has_prefix(body, "#")
+		if length {
+			body = body[1:]
+		}
+
+		n := var_name_prefix_len(body)
+		op := body[n:]
+		if n == 0 ||
+		   !env_brace_op_is_safe(op, length) ||
+		   (op != "" && !strings.contains("-+:", op[:1])) {
+			strings.write_string(&sb, text[start:i])
+			continue
+		}
+
+		name := body[:n]
+		value, exists := native_constant_input(s, name, exports, current)
+
+		if length {
+			value = fmt.tprintf("%d", utf8.rune_count_in_string(value))
+		} else if op != "" {
+			if op[0] == ':' {
+				exists = exists && value != ""
+				op = op[1:]
+			}
+
+			switch op[0] {
+			case '+', '-':
+				if exists == (op[0] == '+') {
+					value = native_constant(s, op[1:], current, exports, depth + 1)
+				}
+			case:
+				value = text[start:i]
+			}
+		}
+
+		strings.write_string(&sb, value)
+	}
+
+	return strings.to_string(sb)
+}
+
+native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
+	next := make(map[string]Native_Config_Export)
+	for entry in store.env {
+		if entry.secret ||
+		   !is_shell_var_name(entry.name) ||
+		   protected_env_name_error(entry.name) != "" {
+			continue
+		}
+
+		initial: string
+		was_set: bool
+		if prev, had := s.config.env[entry.name]; had {
+			initial, was_set = prev.initial, prev.was_set
+		} else {
+			initial, was_set = native_constant_input(s, entry.name, nil)
+		}
+
+		next[strings.clone(entry.name)] = Native_Config_Export {
+			initial = strings.clone(initial),
+			was_set = was_set,
+		}
+	}
+
+	// Remove old exports before resolving references in store order. A
+	// session override still belongs to the user and remains visible.
+	for name, prev in s.config.env {
+		if name not_in next && os.get_env(name, context.temp_allocator) == prev.value {
+			_ = os.unset_env(name)
+		}
+	}
+
+	for entry in store.env {
+		if entry.name not_in next do continue
+		text := expand_leading_tilde_to_home_var(entry.value, context.temp_allocator)
+		value := native_constant(s, text, entry.name, next)
+		if prev, had := s.config.env[entry.name]; !had || prev.value != value {
+			if err := os.set_env(entry.name, value); err != nil {
 				fmt.eprintfln("wayu: export %s: %v", entry.name, err)
 			}
 
@@ -319,22 +473,15 @@ native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
 			native_forget(&s.locals, entry.name)
 		}
 
-		if old, seen := next[entry.name]; seen {
-			delete(old)
-			next[entry.name] = strings.clone(entry.value)
-		} else {
-			next[strings.clone(entry.name)] = strings.clone(entry.value)
-		}
+		exported := &next[entry.name]
+		exported.value = strings.clone(value)
+		exported.resolved = true
 	}
 
-	// A removed constant is unset unless the session changed it since.
-	for name, value in s.config.env {
-		if name not_in next && os.get_env(name, context.temp_allocator) == value {
-			_ = os.unset_env(name)
-		}
-
+	for name, prev in s.config.env {
 		delete(name)
-		delete(value)
+		delete(prev.value)
+		delete(prev.initial)
 	}
 
 	delete(s.config.env)
@@ -386,7 +533,7 @@ native_reload_path :: proc(s: ^Native_Session, store: ^EntryStore) {
 		path := make([dynamic]string, context.temp_allocator)
 		append(&path, ..front[:])
 		for dir in strings.split(old, ":", context.temp_allocator) {
-			if !seen[dir] && !owned[dir] {
+			if old != "" && !seen[dir] && !owned[dir] {
 				append(&path, dir)
 				seen[dir] = true
 			}

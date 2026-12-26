@@ -1,5 +1,6 @@
 #!/usr/bin/env ruby
 # Offline reconstruction under a different HOME, using real Git and shells.
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -13,7 +14,7 @@ class PluginRestoreTest
     @failed = 0
     @passed = 0
     unless ENV['WAYU_BIN']
-      out, st = Open3.capture2e('./build_it', 'build', chdir: File.expand_path('../..', __dir__))
+      out, st = TestCommand.capture2e('./build_it', 'build', chdir: File.expand_path('../..', __dir__))
       raise out unless st.success?
     end
     root = Dir.mktmpdir('wayu-restore-')
@@ -73,13 +74,13 @@ class PluginRestoreTest
   end
 
   def git(*args)
-    out, st = Open3.capture2e(env(@root), 'git', *args)
+    out, st = TestCommand.capture2e(env(@root), 'git', *args)
     raise "git failed: #{out}" unless st.success?
     out.strip
   end
 
   def command(home, *args)
-    out, st = Open3.capture2e(env(home), BIN, *args, stdin_data: '')
+    out, st = TestCommand.capture2e(env(home), BIN, *args, stdin_data: '')
     raise "#{args.inspect}: #{out}" unless st.success?
     out
   end
@@ -136,7 +137,7 @@ class PluginRestoreTest
       args = ['--norc', '--noprofile', '-i', '-c', script] if shell == 'bash'
       # Bash only expands aliases after parsing the command containing them.
       args[-1] = "shopt -s expand_aliases; #{script}" if shell == 'bash'
-      out, st = Open3.capture2e(env(home), exe, *args)
+      out, st = TestCommand.capture2e(env(home), exe, *args)
       check("fresh #{shell} restores plugin, constants, functions, scripts and aliases", st.success? &&
             out.include?('old constant-ok') && %w[function-ok script-ok alias-ok path-ok].all? { |x| out.include?(x) }, out)
     end
@@ -171,7 +172,7 @@ class PluginRestoreTest
     snapshot['plugins'] << bad
     home = fixture('failure', snapshot)
     before = File.binread(data(home) + '/plugins.json')
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
     check('a failed clone rolls back new checkouts and preserves metadata', st.exitstatus == 74 &&
           !File.exist?(checkout(home)) && File.binread(data(home) + '/plugins.json') == before, out)
   end
@@ -191,14 +192,14 @@ class PluginRestoreTest
     core = data(home) + '/core.zsh'
     FileUtils.rm_f(core)
     Dir.mkdir(core)
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
     check('a blocked runtime file keeps the restored plugin and reports 74',
           st.exitstatus == 74 && out.include?(core) && out.include?('changes saved') && out.include?('wayu build') &&
           config(home)['plugins'][0]['installed_path'] == checkout(home) &&
           git('-C', checkout(home), 'rev-parse', 'HEAD') == @sha, out)
     Dir.rmdir(core)
     command(home, 'build')
-    loaded, st = Open3.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
+    loaded, st = TestCommand.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
     check('build repairs the runtime without another restore', st.success? && loaded.include?('old'), loaded)
     out = command(home, 'plugin', 'restore')
     check('a repeated restore keeps the checkout', out.include?('Keeping existing checkout') &&
@@ -212,7 +213,7 @@ class PluginRestoreTest
     loader = data(home) + '/plugins.zsh'
     FileUtils.rm_f(loader)
     Dir.mkdir(loader)
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
     others = %w[bash fish].all? do |shell|
       file = data(home) + "/plugins.#{shell}"
       File.file?(file) && File.read(file).include?('plugins/origin')
@@ -223,14 +224,14 @@ class PluginRestoreTest
           git('-C', checkout(home), 'rev-parse', 'HEAD') == @sha, out)
     Dir.rmdir(loader)
     command(home, 'build')
-    loaded, st = Open3.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
+    loaded, st = TestCommand.capture2e(env(home), 'zsh', '-f', '-i', '-c', "source '#{data(home)}/init.zsh'; echo $RESTORE_PLUGIN")
     check('build publishes the loader that was blocked', st.success? && loaded.include?('old'), loaded)
   end
 
   # Only set-up shells get a loader: a zsh-only machine gets no plugins.fish.
   def test_restore_skips_unset_shells
     home = fixture('unset-shells')
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
     check('restore writes the set-up shell loader and skips the others',
           st.success? && File.file?(data(home) + '/plugins.zsh') &&
           !File.exist?(data(home) + '/plugins.fish') && !File.exist?(data(home) + '/plugins.bash'), out)
@@ -241,8 +242,8 @@ class PluginRestoreTest
     FileUtils.rm_rf(data(home) + '/backup')
     File.write(data(home) + '/backup', 'blocked')
     before = File.binread(data(home) + '/plugins.json')
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
-    check('backup failure rolls back new checkouts before changing metadata', st.exitstatus == 73 &&
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
+    check('backup failure rolls back new checkouts before changing metadata', st.exitstatus == 74 &&
           !File.exist?(checkout(home)) && File.binread(data(home) + '/plugins.json') == before, out)
   end
 
@@ -257,7 +258,7 @@ class PluginRestoreTest
         File.symlink(kind == 'dangling' ? target + '/absent' : target, checkout(home))
       end
       before = File.binread(data(home) + '/plugins.json')
-      out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+      out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
       check("refuses #{kind} collision", st.exitstatus == 78 && File.binread(data(home) + '/plugins.json') == before && Dir.exist?(target), out)
     end
   end
@@ -266,7 +267,7 @@ class PluginRestoreTest
     snapshot = Marshal.load(Marshal.dump(@snapshot))
     snapshot['plugins'][0]['name'] = '../outside'
     home = fixture('invalid', snapshot)
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
     check('relocation still validates plugin names', st.exitstatus == 78 && !File.exist?(data(home) + '/outside'), out)
   end
 
@@ -297,7 +298,7 @@ class PluginRestoreTest
     p = config(home)
     p['plugins'][0]['installed_path'] = checkout(home)
     File.write(data(home) + '/plugins.json', JSON.pretty_generate(p))
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'add', "file://#{@repo}")
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'add', "file://#{@repo}")
     check('add reports missing checkout with recovery command', st.exitstatus == 66 && out.include?('plugin restore'), out)
   end
 
@@ -308,13 +309,13 @@ class PluginRestoreTest
     home = fixture('wrong-origin')
     command(home, 'plugin', 'restore')
     git('-C', checkout(home), 'remote', 'set-url', 'origin', "file://#{@root}/other")
-    out, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore')
+    out, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore')
     check('existing checkout from another origin is refused', st.exitstatus == 78 && out.include?('different origin'), out)
   end
 
   def test_arguments
     home = fixture('args')
-    _, st = Open3.capture2e(env(home), BIN, 'plugin', 'restore', 'unexpected')
+    _, st = TestCommand.capture2e(env(home), BIN, 'plugin', 'restore', 'unexpected')
     check('restore rejects extra arguments', st.exitstatus == 64)
   end
 end

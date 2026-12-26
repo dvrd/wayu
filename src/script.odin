@@ -91,10 +91,48 @@ script_path_value :: proc() -> string {
 	return ""
 }
 
+// Serialize source/bin changes independently. A compiler can take minutes,
+// so acquire the config lock only for publication and always second.
+@(private = "file")
+_script_lock_file: ^os.File
+
+@(private = "file")
+script_lock :: proc() -> bool {
+	if !os.is_dir(wayu.data) && make_wayu_dir(wayu.data) != nil && !os.is_dir(wayu.data) do return false
+	path := fmt.tprintf("%s/.wayu.scripts.lock", wayu.data)
+	f, err := os.open(path, {.Read, .Write, .Create}, os.perm_number(0o600))
+	if err != nil {
+		print_error("Cannot open %s: %v", path, err)
+		return false
+	}
+
+	if !wayu_lock_wait(posix.FD(os.fd(f)), path) {
+		os.close(f)
+		return false
+	}
+
+	_script_lock_file = f
+	return true
+}
+
+@(private = "file")
+script_lock_or_exit :: proc() {
+	if !script_lock() do wayu_exit(EXIT_IOERR)
+}
+
+@(private = "file")
+script_unlock :: proc() {
+	os.close(_script_lock_file)
+	_script_lock_file = nil
+}
+
 // Regenerate the init files when <data>/bin went on or off PATH since
 // `had_bin` (script_path_value before the change).
 script_sync_path :: proc(had_bin: bool) -> bool {
 	if had_bin != (len(script_path_value()) > 0) {
+		if !config_lock_acquire() do return false
+		defer config_lock_release()
+
 		return regenerate_init_core_silently()
 	}
 
@@ -140,10 +178,10 @@ script_lang_of :: proc(file_name: string, content: string) -> ^ScriptLang {
 	return nil
 }
 
-// Up to 4 KiB of the head of `path` (enough for a shebang and the binary
-// check). Temp-allocated; "" when unreadable.
+// The first SCRIPT_HEAD_BYTES bytes of `path` (enough for a shebang, the
+// binary check and the build header). Temp-allocated; "" when unreadable.
 @(private = "file")
-read_head :: proc(path: string, limit := 4096) -> string {
+read_head :: proc(path: string, limit := SCRIPT_HEAD_BYTES) -> string {
 	f, err := os.open(path)
 	if err != nil {
 		return ""
@@ -362,7 +400,12 @@ script_build :: proc(s: ScriptInfo, quiet := false) -> bool {
 			)
 			return false
 		}
-		compiler := script_find_on_path(args[0])
+		program := args[0]
+		if strings.contains(program, "/") && !strings.has_prefix(program, "/") {
+			program = fmt.tprintf("%s/%s", scripts_dir(), program)
+		}
+
+		compiler := script_find_on_path(program)
 		if len(compiler) == 0 {
 			print_error_simple("Cannot build '%s': %s not found on PATH", s.name, args[0])
 			return false
@@ -445,10 +488,16 @@ script_build :: proc(s: ScriptInfo, quiet := false) -> bool {
 
 // Rebuild every stale script (wayu build, the watcher, script build).
 // Returns how many were built and how many failed.
-scripts_build_stale :: proc(quiet := false) -> (built: int, failed: int) {
+scripts_build_stale :: proc(quiet := false, locked := false) -> (built: int, failed: int) {
 	if wayu.dry_run {
 		return
 	}
+	if !locked {
+		if !script_lock() do return 0, 1
+	}
+
+	defer if !locked do script_unlock()
+
 	scripts := script_list_all()
 	for s in scripts {
 		if !script_is_stale(s) {
@@ -612,6 +661,13 @@ script_parse_opts :: proc(args: []string) -> ScriptOpts {
 handle_script_command :: proc(action: Action, args: []string) {
 	opts := script_parse_opts(args)
 	words := opts.words[:]
+	if (action == .ADD && len(words) > 1) ||
+	   (action != .ADD && opts.lang != "") ||
+	   (action != .IMPORT && (opts.copy || opts.allow_build)) {
+		print_error_simple("Unexpected script argument or option")
+		wayu_exit(EXIT_USAGE)
+	}
+
 	need_name :: proc(words: []string, usage: string) -> string {
 		if len(words) < 1 {
 			print_error_simple("Script name required. Usage: wayu script %s", usage)
@@ -716,9 +772,9 @@ script_new :: proc(name: string, lang_flag: string) {
 	// The lock covers the skeleton write and the build, never the editor
 	// (OKAMI-307): an editor session that runs wayu (`wayu alias add` from
 	// :!) or simply stays open would otherwise block every other write.
-	config_lock_acquire_or_exit()
+	script_lock_or_exit()
 	if existing, ok := script_find(name); ok {
-		config_lock_release()
+		script_unlock()
 		print_error_simple(
 			"Script '%s' already exists: %s (open it with: wayu script edit %s)",
 			name,
@@ -728,24 +784,24 @@ script_new :: proc(name: string, lang_flag: string) {
 		wayu_exit(EXIT_DATAERR)
 	}
 	if !script_ensure_dirs() {
-		config_lock_release()
+		script_unlock()
 		wayu_exit(EXIT_CANTCREAT)
 	}
 	// script_find only sees regular files: anything else already at the
 	// path (a symlink, maybe dangling) is refused, never written through.
 	if _, lerr := os.lstat(source, context.temp_allocator); lerr == nil {
-		config_lock_release()
+		script_unlock()
 		print_error_simple("Cannot create %s: something already exists at that path", source)
 		wayu_exit(EXIT_DATAERR)
 	}
 	skeleton := script_skeleton(lang, name, context.temp_allocator)
 	content := fmt.tprintf("#!%s\n%s", interp, skeleton)
 	if errno := create_file_exclusive(source, content, 0o755); errno != .NONE {
-		config_lock_release()
+		script_unlock()
 		print_error_simple("Failed to create %s (%s)", source, create_file_error_text(errno))
 		wayu_exit(EXIT_CANTCREAT)
 	}
-	config_lock_release()
+	script_unlock()
 	print_success("Created script: %s", source)
 
 	_, edit_ok := editor_maybe_open(source)
@@ -753,8 +809,9 @@ script_new :: proc(name: string, lang_flag: string) {
 		wayu_exit(EXIT_FAILURE)
 	}
 
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	script_lock_or_exit()
+	defer script_unlock()
+
 	s, found := script_find(name)
 	if !found {
 		print_error_simple("Script '%s' was removed while it was being edited", name)
@@ -777,14 +834,21 @@ script_edit :: proc(name: string) {
 		)
 		return
 	}
-	_, edit_ok := editor_maybe_open(s.source)
+	_, edit_ok := editor_maybe_open(s.source, backup = true)
 	if !edit_ok {
 		wayu_exit(EXIT_FAILURE)
 	}
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	script_lock_or_exit()
+	defer script_unlock()
+
 	// The language may have changed with the shebang.
-	s, _ = script_find(name)
+	current, found := script_find(name)
+	if !found {
+		print_error_simple("Script '%s' was removed while it was being edited", name)
+		wayu_exit(EXIT_NOINPUT)
+	}
+
+	s = current
 	if !script_is_stale(s) {
 		print_info("%s is up to date", s.bin)
 		return
@@ -880,8 +944,9 @@ script_remove :: proc(name: string) {
 		fmt.printfln(" This will delete %s and %s. Pass --yes to confirm.", s.source, s.bin)
 		wayu_exit(EXIT_USAGE)
 	}
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	script_lock_or_exit()
+	defer script_unlock()
+
 	// The source is the only copy of the user's code: no backup, no delete.
 	if !create_backup_cli(s.source) {
 		wayu_exit(EXIT_IOERR)
@@ -917,8 +982,9 @@ script_remove_dangling_bin :: proc(name: string) {
 		fmt.printfln(" This will delete %s (it has no script source). Pass --yes to confirm.", bin)
 		wayu_exit(EXIT_USAGE)
 	}
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	script_lock_or_exit()
+	defer script_unlock()
+
 	had_bin := len(script_path_value()) > 0
 	script_remove_bin(name)
 	if script_bin_entry_exists(name) {
@@ -963,10 +1029,11 @@ doctor_fix_script_bins :: proc() -> (ok: bool, message: string) {
 			len(script_dangling_bins()),
 		)
 	}
-	if !config_lock_acquire() {
-		return false, "Could not lock the wayu config"
+	if !script_lock() {
+		return false, "Could not lock the script directory"
 	}
-	defer config_lock_release()
+	defer script_unlock()
+
 	had_bin := len(script_path_value()) > 0
 	removed, failed := 0, 0
 	for name in script_dangling_bins() {
@@ -999,11 +1066,11 @@ script_build_command :: proc(names: []string) {
 				fmt.printfln(" Would build %s", s.bin)
 				continue
 			}
-			config_lock_acquire_or_exit()
+			script_lock_or_exit()
 			had_bin := len(script_path_value()) > 0
 			ok := script_build(s)
 			script_sync_path_or_exit(had_bin)
-			config_lock_release()
+			script_unlock()
 			if !ok {
 				wayu_exit(EXIT_FAILURE)
 			}
@@ -1027,10 +1094,11 @@ script_build_command :: proc(names: []string) {
 
 		return
 	}
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	script_lock_or_exit()
+	defer script_unlock()
+
 	had_bin := len(script_path_value()) > 0
-	built, failed := scripts_build_stale()
+	built, failed := scripts_build_stale(locked = true)
 	script_sync_path_or_exit(had_bin)
 	if built == 0 && failed == 0 {
 		print_info("All scripts are up to date")
@@ -1062,6 +1130,10 @@ ScriptImportPlan :: struct {
 	// running an arbitrary command now and on every later build).
 	build_header: string,
 	needs_allow:  bool,
+	original:     string, // Exact bytes before conversion. Check again before unlinking.
+	// The exact bytes `import` writes (converted, shebang added); every
+	// field above is decided from them. "" when skipped.
+	content:      string,
 }
 
 // Shebang paths that point inside a package manager's environment: the
@@ -1240,6 +1312,10 @@ script_is_console_scripts_stub :: proc(content: string) -> bool {
 }
 
 // Plan the import of `path` (filesystem checks + script_classify_content).
+// The head is read first only to skip what is not a script (a large binary is
+// never read whole). Everything about a file that is imported comes from the
+// one full read, as it will be stored: a new conversion belongs here, before
+// the build header is read.
 // `taken` holds names already used (existing scripts, earlier files).
 script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 	plan := ScriptImportPlan {
@@ -1258,7 +1334,27 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 		plan.reason = "not a regular file"
 		return plan
 	}
-	plan.name, plan.ext, plan.lang, plan.reason = script_classify_content(base, read_head(path))
+
+	_, _, _, plan.reason = script_classify_content(base, read_head(path))
+	if len(plan.reason) > 0 {
+		return plan
+	}
+
+	data, read_err := read_entire_file_capped(path, context.temp_allocator, SCRIPT_FILE_BYTES_MAX)
+	if read_err != nil {
+		plan.reason = "unreadable"
+		return plan
+	}
+
+	stored := string(data)
+	plan.original = stored
+	plan.crlf = script_shebang_has_cr(stored)
+	if plan.crlf {
+		stored, _ = strings.replace_all(stored, "\r\n", "\n", context.temp_allocator)
+	}
+
+	head := stored[:min(len(stored), SCRIPT_HEAD_BYTES)]
+	plan.name, plan.ext, plan.lang, plan.reason = script_classify_content(base, head)
 	if len(plan.reason) > 0 {
 		return plan
 	}
@@ -1269,18 +1365,19 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 		delete(result.error_message)
 		return plan
 	}
-	if slice.contains(taken, plan.name) {
+
+	if slice.contains(taken, plan.name) || script_bin_entry_exists(plan.name) {
 		plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
 		return plan
 	}
+
+	plan.build_header = script_build_header(stored)
+	plan.needs_allow = len(plan.build_header) > 0 && !script_build_is_preset(plan.build_header)
+
 	// No shebang (known extension only): an interpreted script needs one to
 	// run from bin/; use the interpreter on PATH.
-	head := read_head(path)
-	plan.build_header = script_build_header(head)
-	plan.needs_allow = len(plan.build_header) > 0 && !script_build_is_preset(plan.build_header)
-	plan.crlf = script_shebang_has_cr(head)
-	if !strings.has_prefix(head, "#!") {
-		if len(script_build_cmd(plan.lang, head)) == 0 {
+	if !strings.has_prefix(stored, "#!") {
+		if len(script_build_cmd(plan.lang, stored)) == 0 {
 			for cand in plan.lang.interpreters {
 				if p := script_find_on_path(cand); len(p) > 0 {
 					plan.add_shebang = p; break
@@ -1291,9 +1388,14 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 					"no shebang and no %s interpreter on PATH",
 					plan.lang.name,
 				)
+				return plan
 			}
+
+			stored = fmt.tprintf("#!%s\n%s", plan.add_shebang, stored)
 		}
 	}
+
+	plan.content = stored
 	return plan
 }
 
@@ -1375,15 +1477,29 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 		wayu_exit(EXIT_USAGE)
 	}
 
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	script_lock_or_exit()
+	defer script_unlock()
+
 	if !script_ensure_dirs() {
 		wayu_exit(EXIT_CANTCREAT)
 	}
 	had_bin := len(script_path_value()) > 0
 
+	// A different source extension can claim the same bin name while
+	// import plans are being prepared. Check once more under the lock.
+	claimed := make(map[string]bool, context.temp_allocator)
+	for s in script_list_all() {
+		claimed[s.name] = true
+	}
+
 	imported, skipped := 0, 0
 	for &plan in plans {
+		// lstat also catches case variants on case-insensitive volumes,
+		// existing bin entries and earlier imports from this batch.
+		if len(plan.reason) == 0 && (claimed[plan.name] || script_bin_entry_exists(plan.name)) {
+			plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
+		}
+
 		if len(plan.reason) == 0 {
 			script_import_one(&plan, keep_original)
 		}
@@ -1445,22 +1561,18 @@ script_import_dest :: proc(plan: ScriptImportPlan) -> string {
 	return fmt.tprintf("%s/%s.%s", scripts_dir(), plan.name, plan.ext)
 }
 
-// Copy, build, then (unless keep_original) delete the original. Sets
-// plan.reason when anything fails; the original is then left untouched.
+// Write plan.content, build, then (unless keep_original) delete the
+// original. Sets plan.reason when anything fails; the original is then left
+// untouched.
 @(private = "file")
 script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
-	data, err := read_entire_file_capped(plan.path, context.temp_allocator, SCRIPT_FILE_BYTES_MAX)
-	if err != nil {
-		plan.reason = "unreadable"
+	// --allow-build was judged on plan.build_header: never store (and run)
+	// a file whose build command is another one.
+	if script_build_header(plan.content) != plan.build_header {
+		plan.reason = "internal error: build command changed after it was checked"
 		return
 	}
-	content := string(data)
-	if plan.crlf {
-		content, _ = strings.replace_all(content, "\r\n", "\n", context.temp_allocator)
-	}
-	if len(plan.add_shebang) > 0 {
-		content = fmt.tprintf("#!%s\n%s", plan.add_shebang, content)
-	}
+
 	dest := script_import_dest(plan^)
 	// lstat + O_EXCL|O_NOFOLLOW: a (dangling) symlink there is never
 	// written through.
@@ -1468,7 +1580,7 @@ script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
 		plan.reason = fmt.tprintf("%s already exists", dest)
 		return
 	}
-	if errno := create_file_exclusive(dest, content, 0o755); errno != .NONE {
+	if errno := create_file_exclusive(dest, plan.content, 0o755); errno != .NONE {
 		plan.reason = fmt.tprintf("cannot write %s (%s)", dest, create_file_error_text(errno))
 		return
 	}
@@ -1477,7 +1589,7 @@ script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
 		source = dest,
 		bin    = fmt.tprintf("%s/%s", scripts_bin_dir(), plan.name),
 		lang   = plan.lang,
-		build  = script_build_cmd(plan.lang, content),
+		build  = script_build_cmd(plan.lang, plan.content),
 	}
 	if !script_build(s, quiet = true) {
 		_ = os.remove(dest)
@@ -1486,6 +1598,23 @@ script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
 		return
 	}
 	if !keep_original {
+		current, err := read_entire_file_capped(
+			plan.path,
+			context.temp_allocator,
+			SCRIPT_FILE_BYTES_MAX,
+		)
+		info, stat_err := os.lstat(plan.path, context.temp_allocator)
+		if err != nil ||
+		   stat_err != nil ||
+		   info.type != .Regular ||
+		   string(current) != plan.original {
+			print_warning(
+				"Imported %s but the original changed during import. Kept both files.",
+				plan.path,
+			)
+			return
+		}
+
 		if rerr := os.remove(plan.path); rerr != nil {
 			print_warning("Imported %s but could not remove the original", plan.path)
 		}

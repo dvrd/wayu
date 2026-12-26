@@ -15,7 +15,7 @@ Report it privately through GitHub's private vulnerability reporting:
 
 Include:
 
-- the wayu version (`wayu --version`) and shell (zsh, bash or fish)
+- the wayu version (`wayu --version`) and shell (native wayu, zsh, bash or fish)
 - what an attacker controls (a `wayu.toml` value, a plugin repository, a
   `hooks.conf` entry, a file in `~/.config/wayu/` or `~/.local/share/wayu/`, …) and what they gain
 - steps or a minimal config that reproduces it
@@ -29,7 +29,10 @@ The experimental multi-machine protocol has an
 [independent review brief](docs/security-review.md). Independent sign-off is
 pending; its internal tests and evidence tooling are not an external audit.
 
-wayu writes shell code that every new shell sources, so these are in scope:
+Reports can cover the native shell and generated startup code. Examples include
+
+- unintended command execution or data exposure in native expansion,
+  execution, completion, history and terminal handling
 
 - values from `wayu.toml` or CLI arguments that escape their quoting in the
   generated `init`/`core` files and run as code

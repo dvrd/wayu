@@ -1,10 +1,281 @@
 # Upgrading wayu
 
-User-visible behavior changes per release. A release names the "Unreleased"
-section after its version and publishes it as the GitHub release's
-"⚠ Upgrade notes"; `CHANGELOG.md` also lists the breaking commits'
-`BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
-releases, so they are listed here too.
+Run `wayu --version` to check your installed version. If you skip releases,
+follow the steps for each version you cross, starting with the oldest.
+
+## Unreleased
+
+- **Run `wayu init --shell bash` again** to check both `.bashrc` and the
+  active login file. The login line skips a second load. When the login
+  shell is wayu or unknown, manager commands use the configured shell,
+  an existing init file or Zsh. Use `--shell` to select another.
+- **Completion names must be single UTF-8 filenames.** `completions add`
+  and `rm` reject paths, dot entries and control bytes with exit `65`.
+  `fpath add` makes relative paths absolute. Remove an old relative entry
+  using the exact string in `fpath list` and add it from the desired directory.
+- **Extra arguments exit `64`.** Pass only the documented operands.
+  Asking for action help no longer runs the action. `doctor --profile`
+  honors `--dry-run`. The optimizer's `--check` and `--dry-run` prevent
+  automatic changes even with `--notify`.
+  The first entry add works before `init`. Lists and lookups need either
+  configuration or an entry store. Read-only commands and `--dry-run`
+  leave missing files alone. `alias list --json` prints one document
+  even with `--full`. `path list` checks expanded paths. `--version` prints
+  a single line.
+- **A lock wait now has a deadline.** After one second wayu reports the
+  wait and, when available, the holder's PID. It exits `74` after 60
+  seconds by default. Set `WAYU_LOCK_WAIT` in seconds, or use `0` for
+  an unlimited wait. Script builds and plugin downloads use separate
+  locks so unrelated changes can proceed.
+- **Upgrade wayu when it reports a newer data version.** Older readers
+  refuse newer stores without rewriting them, including during
+  `backup restore entries`. A change that would put `entries.json` over
+  its 16 MiB read limit fails before writing. An omitted `plugins.json`
+  version still means `"1.0"`.
+- **Editor commands back up existing files before opening them.** A
+  backup failure stops the edit. After `config edit`, a config that fails
+  validation exits `65` and leaves the previous generated shell intact.
+  Watcher and prompt refreshes respect that validation. Manual
+  `reload regenerate` exits `78` on invalid settings. `watch stop` also
+  cancels an active build. `doctor` recommends a restore only when it
+  finds a corresponding backup. `config scan --fix` exits `74` when
+  either file changes during validation. Script imports keep the original
+  if another writer claims the command name or edits the source during
+  import. A relative compiler path starts in the scripts directory.
+- **Hooks reject placeholders inside command substitutions.** Use the
+  corresponding quoted `WAYU_HOOK_*` environment variable there. Template
+  application now reports failures and counts only successful changes.
+- **Terminal pickers reset text attributes** when styles change or the
+  picker exits. Tables keep their right border aligned around wide text.
+  `warp` and native `z` can find a destination even if the current
+  directory was removed.
+- **The zsh and fish prompts leave `SIGUSR1` alone.** They refresh
+  background results using the line editor or a child exit event.
+  Unusually large Git metadata files and named pipes no longer supply a
+  branch. Fish replaces control characters in directory names with `?`.
+  The zsh vi indicator tracks the current selection after leaving visual mode.
+- **`zsh-defer` preserves arguments.** Pass the command and its arguments
+  separately. For example, use `zsh-defer source "$file"`. A delay
+  (`-t`) now wakes the line editor on Linux and keeps shell changes.
+  Commands queued after a timer run without waiting for a keypress,
+  even when the timer expires during startup.
+  `wayu_compile` queues bytecode generation
+  in the background. Fish caches successful tool output even when it
+  has no final newline.
+- **`wayu watch` survives a malformed store** and retries on the next
+  change. It also watches newly created inputs and `config.<ext>`.
+  `status` leaves stale PID files alone. `stop` cleans them up. A dry run
+  leaves watcher state unchanged. `watch stop` exits 1 if the watcher
+  still holds the lock after the stop request.
+- **Generated startup files record their wayu version.** `wayu doctor`
+  warns about older files. Refresh them with `wayu build`. Wrappers and
+  prompt hooks prefer the generating binary while it is executable, then
+  look up `wayu` on PATH if it moves.
+- **`wayu doctor` checks startup syntax** for the selected shell and exits
+  `78` if parsing fails or required generated files are missing. Correct
+  errors in your own scripts and run `wayu build` to refresh managed files.
+- **`config scan --fix` copies complete blocks** and checks syntax before
+  writing. If an earlier scan copied only part of a block, compare
+  `extra.<ext>` with the original in your startup file.
+- **`wayu optimize` keeps run-only secrets run-only.** Check `wayu secrets
+  list` if you previously moved an export of one. Use `wayu const add
+  NAME --run-only` to restore that scope. Startup file previews and doctor
+  now show line numbers and entry names without the values or context.
+- **`wayu optimize` preserves startup order.** The first statement it
+  keeps after the loader also keeps later lines in place. Earlier versions
+  could move a generator ahead of the code that put it on PATH. Use
+  `wayu backup list` to compare previous startup files.
+- **Constant patterns use the same wildcards in zsh and bash.** Zsh treats
+  `( ) | < > ^ ~ #` in patterns as plain characters, so `${X%(a|b)}`
+  now matches a literal suffix. Single quotes in defaults and patterns no
+  longer interrupt bash startup. A `${NAME/pattern/text}` with a single
+  quote in `text` stays literal. Zsh now defines aliases like `+x`, and
+  `wayu export --eval` keeps the entries after one it skips.
+- **Decrypted session cache.** Relative `XDG_RUNTIME_DIR` and `TMPDIR`
+  values are ignored. The private fallback is `<data>/run`. Run
+  `wayu secrets lock` to clear the plaintext cache and any abandoned
+  temporary copies. If the recorded helper moved, generated loaders
+  now look for `wayu` in `PATH`.
+
+- **Recovery confirmation.** Before relying on recovery, save the fingerprint
+  from `wayu secrets recipient list` on a trusted machine. Update that record
+  after each rotation. To install a new or different key, run
+  `wayu secrets recovery unlock FINGERPRINT --yes`. To replace an existing
+  passphrase, run `wayu secrets recovery rm --yes` to rotate the key, then
+  `wayu secrets recovery add`. The prompt leaves other writes unblocked.
+
+- **Multi-machine secrets.** `secrets recipient list` now reports the
+  fingerprint pinned locally, or an empty JSON `key_id` before adoption.
+  Wayu accepts up to 64 recipients per store and checks all stanzas before
+  adopting a key. Use `secrets recipient rm --yes -- -desk` for a name
+  starting with a dash. List commands no longer finish interrupted rekeys.
+  If completing a rekey invalidates the selected secrets backup, restore
+  stops before changing entries. Check `wayu backup list` and select again.
+
+- **Encrypted constants.** Hidden terminal input now rejects multiline
+  pastes. Pipe multiline values instead. New secret values and recovery
+  passphrases are limited to 1 MiB, and writes that would make
+  `secrets.json` exceed 16 MiB fail. Rekey preserves a symlinked store.
+  Converting a constant now removes only backups containing that name
+  and its old value, keeping unrelated restore points.
+
+- **Plugin registration and updates.** Adding a different URL with the same
+  plugin name now exits 65. Use `plugin add URL --adopt` to register an
+  existing checkout after reviewing its files. Unpinned plugins keep
+  following the configured branch. Wayu records full commit IDs, applies
+  `WAYU_GIT_TIMEOUT` to local Git commands too and exits 74 if it cannot
+  back up, save or regenerate plugin files. A completed Git command
+  keeps its exit status even when a helper still has its output open.
+
+- **Plugin file order and permissions.** Glob matches now load in filename
+  order within each directory. Rename files if they need a specific order.
+  Plugin checkouts and their Git metadata must belong to you. Fish skips
+  symlinked `conf.d` and `functions` directories. New checkouts are private.
+
+- **`wayu toml validate` and `wayu doctor` report a value of the wrong type
+  in `wayu.toml`.** For a value such as `lazy_compinit = "true"` (a string
+  where a boolean is read), `toml validate` now exits 65 and `doctor` reports
+  an error (exit 78). Set each value to the type shown in the diagnostic.
+- **wayu no longer saves an `entries.json` it would refuse to read.** A
+  command whose result breaks a rule of the file (a directory containing `:`,
+  a refused alias name, a duplicate) now fails with the reason and writes
+  nothing. `wayu path add bin` from a directory whose path contains `:` exits
+  65 with `Cannot add …: a PATH entry cannot contain ':' or a line break`.
+  Earlier versions saved the file, and every command then exited 78 until
+  `wayu backup restore entries`.
+- **A script's `wayu: build =` header counts only within the file's first
+  4096 bytes** (and first 20 lines, as before). `wayu script import` looked
+  for it in the whole file but checked only the first 4096 bytes, so a header
+  further down ran its command without `--allow-build`, and `--dry-run` did
+  not show it. Such a header is now ignored: move it to the top of the file.
+- **`wayu script import` checks a file as it will be stored**, after CRLF line
+  endings are converted to LF. A header that comes within the first 4096
+  bytes only through that conversion now makes `import` exit 64 without
+  `--allow-build`; review the command, then pass the flag.
+- **Plugin commands run git only in the plugin's own checkout.** `GIT_DIR`,
+  `GIT_WORK_TREE` and the related variables in the environment no longer
+  redirect them, and a checkout without its own `.git` fails instead of using
+  a repository in a parent directory. `wayu plugin update NAME` of an entry
+  without a checkout exits 66 with `Plugin 'NAME' has no checkout; run: wayu
+  plugin restore`; `--all` lists it as failed, updates the others and exits
+  74, also with `--dry-run`. In these cases earlier versions could
+  fast-forward or reset another repository and report `✓ Updated`.
+- **`wayu init` no longer adds its line again when a startup file already
+  loads wayu.** It prints `wayu is already loaded by <file>` instead. Earlier
+  versions appended a copy on every run in a terminal; remove the extra copies
+  by hand (one line is enough). The prompt now accepts `yes` too.
+- **`wayu init` exits non-zero when it fails on the rc file.** It exits 66
+  when the file cannot be read and 74 when it cannot be backed up or written,
+  instead of 0. A `--template` given with that run is then not applied.
+- **fish's config is read from `$XDG_CONFIG_HOME/fish` when that variable is
+  set.** `wayu init` and `wayu doctor` then use that directory instead of
+  `~/.config/fish`, as fish does.
+- **`wayu optimize` moves only whole statements wayu can hold.** It now
+  leaves in place a line that continues the previous line's `&&`, `||` or
+  `|` (and the line it continues); lines of a function body or loop it used
+  to misread (a quoted brace in the body, a body on the line after `name()`,
+  zsh `foreach … end`); and a line whose entry wayu refuses, such as
+  `alias time=…`, which used to fail the whole run with exit 74. A line an
+  earlier version moved by mistake is now an unconditional entry in wayu:
+  look for it with `wayu const list` and `wayu alias list`, and compare with
+  the startup file's backup (`wayu backup list`).
+- **Native reload applies removals before expansion.** A constant that
+  references a removed name sees the change on the first reload.
+  Reloading a self-reference such as `ROOT=$ROOT/bin` no longer appends
+  the suffix repeatedly. References to later constants use their initial
+  values. Define a constant before entries that depend on it.
+- **`wayu optimize` preserves startup order.** With an `export --eval`
+  loader, generators and completion setup stay in the startup file.
+  Reassignments of plain constants and statements that would move across
+  a generator also stay. A conflicting edit while waiting for the lock
+  stops the command with exit `74`. Wayu also leaves lines in place when
+  a condition controls loading, when only some shells load wayu or when
+  moving a directory to the front of `PATH` or `fpath` would change its
+  priority. Bash function bodies containing a literal brace (`echo }`)
+  stay intact. A line an earlier
+  version moved in one of these situations is now in wayu and may apply in
+  other shells or with another priority than before: compare
+  `wayu path list`, `wayu const list`, `wayu alias list` and
+  `wayu completions fpath` with the startup file's backup
+  (`wayu backup list`).
+- **The 5 backups wayu keeps of a file are distinct restore points.** A
+  command that changes nothing (the same `wayu alias add` again,
+  `wayu plugin check` with nothing new) no longer adds a backup equal to the
+  newest one, which used to push the older ones out; `wayu backup list` can
+  show fewer backups than before. For `plugins.json` the check times and
+  remote commits are not compared; for `entries.json` the copy of
+  `secrets.json` counts too.
+- **A new backup is always the newest and is kept.** When existing backups
+  are stamped later than now (the clock was set back, or the data dir comes
+  from another machine), the new one is stamped one microsecond after the
+  newest of them. It used to be deleted by the command that made it.
+- **`wayu backup restore` does nothing when the file already equals the
+  backup.** It prints `… already matches backup …; nothing to restore` and
+  exits 0. It used to take a `pre-restore` snapshot each time. A restore also
+  takes no snapshot when the newest backup already holds the current file.
+- **The zsh prompt renders `italic` and `dim`, and ends every style with its
+  text.** `italic` and `dim` printed the host name. `bold` and `underline`
+  stayed on after their text, so text after a bold part, such as `on` in the
+  default prompt, is no longer bold. With `[prompt.contexts]`, every build now
+  writes the same `core.zsh`, so `wayu export --check` no longer reports a
+  current turbo file as outdated. Nothing to do; `wayu export` refreshes a
+  turbo file.
+- **`wayu path clean` and `wayu doctor --fix` remove a PATH entry only when
+  the system says its directory does not exist.** An entry they cannot check
+  (for example under a directory you may not read) stays and is reported
+  (`Could not check …`, `N could not be checked`). Earlier versions removed
+  it as missing; such an entry can be brought back with
+  `wayu backup restore path`.
+- **A config file that is not a regular file is reported instead of waited
+  for.** A `wayu.toml`, `hooks.conf` or other config file that is a FIFO, a
+  device or a directory is reported (`Failed to read file … not a regular
+  file`) and the command goes on as for an unreadable file. Earlier versions
+  waited forever on a FIFO.
+- **The native shell now negates a command with `!`.** Older versions tried
+  to run a program named `!`, so `if ! cmd` always took the else branch and
+  a standalone `! cmd` stopped scripts with status 127.
+- **Native scripts refuse unsupported shell syntax before running anything.**
+  `[[`, `function`, `select` and `coproc` now give status 2. Builtins specific
+  to other shells, listed in the CLI reference, give status 127 with a
+  diagnostic even in `if` or before `||`. On macOS the files `ulimit`,
+  `getopts`, `hash`, `unalias` and `fc` in `/usr/bin` could succeed without
+  changing the session. Use a path such as `/usr/bin/ulimit` to run the file.
+- **Native parameter expansion now preserves boundaries in `"$@"` and
+  `"${@}"`, including inside a word.** Quote argument and variable expansions
+  to keep their spaces. Unquoted expansions split on spaces, tabs and
+  newlines. `$$` expands to the shell PID, `$*` joins arguments, and `~`
+  now expands at the start of an assignment value and after `:` in it.
+- **Native foreground jobs keep terminal control across input redirection.**
+  A function or sourced file can launch a program while reading from a file.
+  Successful `stty` changes persist, and a child that leaves standard input
+  nonblocking no longer ends the session.
+- **Ctrl+C and Ctrl+Z cancel a running native command substitution.**
+  They stop the whole submission, even inside an `if` test or loop. A
+  substitution inside a pipeline stage no longer takes control of the
+  terminal from other stages.
+- **Native invocation accepts `-i`, `-ic`, `-ilc` and `-s`.** `-i` reads
+  `config.wayu` for command strings too. `-s` reads commands from standard
+  input and passes the following words as positional parameters.
+- **The native shell checks inherited `PWD`** and rebuilds stale values.
+  `cd -` prints the new directory. Adding a managed directory to an empty
+  `PATH` no longer implicitly adds the current directory. `test`, `exit` and
+  `return` now require decimal integers. Use `printf -- FORMAT` when a
+  format starts with a dash. Invalid formats fail and numeric overflow
+  produces a warning and a bounded value.
+- **Native sessions expand constants in store order.** A leading `~`,
+  `$NAME`, `${NAME}`, length, default and alternate references now expand
+  on load. Command text stays literal.
+- **An interrupted script runs `defer` cleanup** on `SIGINT`, `SIGTERM`
+  and `SIGHUP` before it exits with status 130, 143 or 129 respectively.
+- **Native Tab completion resolves session variables** and quotes filenames
+  with a tilde so a directory named `~` keeps its literal name.
+- **The native editor recognizes SS3 arrow keys, Home, End and Delete.**
+  Ctrl+R now uses the editor's paste size and inactivity limits.
+- **Native history skips inline secret commands with aliases or prefixes.**
+  Only interactive sessions record directory visits. Native Atuin lookup
+  now requires a `tools.atuin` table or an active `ATUIN_SESSION`.
+- **Native prompt redraws now emit a single carriage return per line.**
+  `wayu help codes` marks 77 as reserved. Existing I/O exit codes stay the same.
 
 ## 16.0.0
 

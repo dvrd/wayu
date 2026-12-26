@@ -4,8 +4,10 @@
 # stderr, and is repaired by `wayu build`. A failed store write saves nothing
 # and never says "saved". Groups: entry (store edits, build, init), config
 # (config tools, doctor, watcher) and repair (restore, secrets, scripts).
+require_relative 'command'
 require_relative 'test_helper'
 require 'optparse'
+require 'timeout'
 require 'digest'
 
 class PublicationTest
@@ -21,7 +23,7 @@ class PublicationTest
 
   def cli(*args, code: 0, env: {})
     base = { 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1', 'EDITOR' => 'true' }
-    out, err, status = Open3.capture3(base.merge(env), @wayu_bin, *args)
+    out, err, status = TestCommand.capture3(base.merge(env), @wayu_bin, *args)
     raise "#{args.inspect}: expected #{code}, got #{status.exitstatus}\n#{out}\n#{err}" unless status.exitstatus == code
     [out, err]
   end
@@ -78,7 +80,7 @@ class PublicationTest
   def shell_output(shell, script)
     args = shell == 'bash' ? ['--noprofile', '--norc'] : ['-f']
     # Only HOME and PATH: an inherited BASH_ENV or ENV would run the caller's startup code.
-    out, status = Open3.capture2e({ 'HOME' => @tmp_home, 'PATH' => ENV.fetch('PATH') }, shell, *args, '-c',
+    out, status = TestCommand.capture2e({ 'HOME' => @tmp_home, 'PATH' => ENV.fetch('PATH') }, shell, *args, '-c',
                                   "source \"$1\" && { #{script}\n}", shell, data("init.#{shell}"), unsetenv_others: true)
     raise "fresh #{shell}: #{out}" unless status.success?
     out
@@ -247,10 +249,61 @@ class PublicationTest
     raise "watcher did not print #{text.inspect}: #{File.read(file)}"
   end
 
+  def watch_config_edit(toml, core, err_file, pid)
+    config = File.binread(toml)
+    working = File.binread(core)
+    editor = File.join(@scratch, 'invalid-edit')
+    File.write(editor, <<~'SH')
+      #!/bin/sh
+      printf '[settings]\nlazy_compinit = 33\n[tools.rejected_tool]\nargs = "init bash"\n' > "$1"
+    SH
+    File.chmod(0o700, editor)
+    cli('config', 'edit', code: 65, env: { 'EDITOR' => editor })
+    raise 'watcher accepted a rejected edit' unless appears?(err_file, 'settings.lazy_compinit', pid, 12)
+    cli('reload', 'regenerate', code: 78)
+    cli('build', code: 78, env: { 'WAYU_PROMPT_HOOK' => '1' })
+    raise 'invalid TOML replaced the runtime' unless File.binread(core) == working
+    File.binwrite(toml, config + "\n[tools.repaired_tool]\nargs = \"init bash\"\n")
+    raise 'no recovery after invalid TOML' unless appears?(core, 'repaired_tool', pid, 12)
+  end
+
+  # A compiler and its worker keep a shared open file locked until both
+  # exit. Stopping the watcher must stop them too, before another build can
+  # reuse the same output path. The fixture exits on its own even on failure.
+  def stop_watched_build(pid)
+    lock = File.join(@scratch, 'build.lock')
+    File.write(lock, '')
+    compiler = File.join(@scratch, 'compile.rb')
+    File.write(compiler, <<~'RUBY')
+      File.open(ARGV[0], 'a') do |f|
+        f.flock(File::LOCK_EX)
+        worker = fork do
+          f.puts 'ready'
+          f.flush
+          300.times do
+            break unless File.exist?(ARGV[0])
+            sleep 0.05
+          end
+        end
+        Process.waitpid(worker)
+      end
+    RUBY
+    FileUtils.mkdir_p(data('scripts'))
+    File.write(data('scripts/probe.sh'), "#!/bin/sh\n# wayu: build = #{RbConfig.ruby} #{compiler} #{lock} {src} {out}\n")
+    raise 'watched compiler did not start' unless appears?(lock, 'ready', pid, 12)
+    cli('watch', 'stop')
+    File.open(lock, 'r+') do |file|
+      raise 'watch stop left a compiler or worker running' unless file.flock(File::LOCK_EX | File::LOCK_NB)
+    end
+  end
+
   def watch
     out_file = File.join(@scratch, 'watch.out')
     err_file = File.join(@scratch, 'watch.err')
     toml = File.join(@config_dir, 'wayu.toml')
+    %w[start stop regenerate].each do |action|
+      unchanged("watch #{action} --dry-run") { cli('watch', action, '--dry-run') }
+    end
     core = block('core.bash')
     pid = Process.spawn({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'watch',
                         in: File::NULL, out: out_file, err: err_file)
@@ -261,10 +314,31 @@ class PublicationTest
       unblock('core.bash')
       edit_until(toml, out_file, 'Shell init files regenerated', pid)
       raise 'the watcher stopped after a failed refresh' if Process.waitpid(pid, Process::WNOHANG)
+
+      entries = data('entries.json')
+      old = File.binread(entries)
+      published = File.binread(core)
+      File.write(entries, '{invalid')
+      raise 'missing invalid store diagnostic' unless appears?(err_file, 'entries.json: not valid JSON', pid, 12)
+      raise 'invalid store replaced working runtime' unless File.binread(core) == published
+      doc = JSON.parse(old)
+      doc['aliases'] << { 'name' => 'after_bad_save', 'value' => 'true' }
+      File.write(entries, JSON.generate(doc))
+      raise 'watcher did not recover' unless appears?(core, 'alias after_bad_save=', pid, 12)
+      File.write(File.join(@config_dir, 'config.bash'), "export WATCH_CONFIG_MARKER=yes\n")
+      raise 'new config ignored' unless appears?(core, 'WATCH_CONFIG_MARKER', pid, 12)
+      cli('watch', 'stop', '--dry-run')
+      raise 'dry-run stopped the watcher' if Process.waitpid(pid, Process::WNOHANG)
+      watch_config_edit(toml, core, err_file, pid)
+      stop_watched_build(pid)
     ensure
       begin
         Process.kill('TERM', pid)
-        Process.waitpid(pid)
+        Timeout.timeout(5) { Process.waitpid(pid) }
+      rescue Timeout::Error
+        Process.kill('KILL', pid)
+        Timeout.timeout(5) { Process.waitpid(pid) }
+        raise 'watcher did not stop after SIGTERM'
       rescue Errno::ESRCH, Errno::ECHILD
       end
       unblock('core.bash')
@@ -314,8 +388,8 @@ class PublicationTest
 
       # doctor --fix keeps its aggregation: the fix is saved and listed as
       # needing manual action, and the exit status still follows the re-check.
-      out, err, status = Open3.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor', '--fix', '--yes')
-      _, _, recheck = Open3.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor')
+      out, err, status = TestCommand.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor', '--fix', '--yes')
+      _, _, recheck = TestCommand.capture3({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'doctor')
       raise "doctor did not report the unfinished fix: #{out}\n#{err}" unless out.include?('Manual fixes needed') && out.include?('changes saved') && err.include?(core)
       raise 'doctor --fix did not save its fix' if store_map('paths').value?(missing)
       raise "doctor --fix exit #{status.exitstatus} differs from its re-check #{recheck.exitstatus}" unless status.exitstatus == recheck.exitstatus

@@ -110,6 +110,86 @@ test_entries_round_trip_keeps_order :: proc(t: ^testing.T) {
 	testing.expect_value(t, again, text)
 }
 
+// The reader is the definition of a valid store: a store entries_parse would
+// refuse is never written, and the file on disk stays as it was.
+@(test)
+test_entries_save_refuses_what_the_reader_refuses :: proc(t: ^testing.T) {
+	dir := entries_test_dir("entries-save-strict")
+	defer os.remove_all(dir)
+
+	saved_config, saved_data := wayu.wayu.config, wayu.wayu.data
+	wayu.wayu.config, wayu.wayu.data = dir, dir
+	defer {wayu.wayu.config, wayu.wayu.data = saved_config, saved_data}
+
+	// The stores below borrow string literals: only their lists are freed.
+	free_lists :: proc(s: ^wayu.EntryStore) {
+		delete(s.paths)
+		delete(s.aliases)
+		delete(s.env)
+	}
+
+	valid := wayu.EntryStore {
+		version = wayu.ENTRIES_FORMAT_VERSION,
+	}
+	defer free_lists(&valid)
+
+	append(&valid.paths, wayu.StorePath{"a", "/a"})
+	append(&valid.aliases, wayu.StoreAlias{name = "ll", value = "ls -l"})
+	append(&valid.env, wayu.StoreEnv{name = "EDITOR", value = "nvim"})
+	testing.expect(t, wayu.entries_save(&valid), "a valid store is saved")
+	got, err, ok := wayu.entries_read()
+	defer wayu.entries_store_destroy(&got)
+
+	testing.expectf(t, ok, "read back: %s", err)
+
+	path := wayu.entries_file_path()
+	before, _ := os.read_entire_file(path, context.temp_allocator)
+	testing.expect(t, len(before) > 0, "the valid store is on disk")
+
+	Case :: struct {
+		what:    string,
+		paths:   []wayu.StorePath,
+		aliases: []wayu.StoreAlias,
+		env:     []wayu.StoreEnv,
+	}
+
+	cases := []Case {
+		{what = "dir with ':'", paths = {{"a", "/a:/b"}}},
+		{what = "dir with a newline", paths = {{"a", "/a\n/b"}}},
+		{what = "duplicate path key", paths = {{"a", "/a"}, {"a", "/b"}}},
+		{what = "alias named time", aliases = {{name = "time", value = "ls"}}},
+		{what = "alias named 'a b'", aliases = {{name = "a b", value = "ls"}}},
+		{what = "blank alias value", aliases = {{name = "ll", value = " "}}},
+		{
+			what = "duplicate alias",
+			aliases = {{name = "ll", value = "ls"}, {name = "ll", value = "ls -l"}},
+		},
+		{what = "constant named 1A", env = {{name = "1A", value = "x"}}},
+	}
+
+	unmade := fmt.tprintf("%s/unmade", dir)
+	for c in cases {
+		store := wayu.EntryStore {
+			version = wayu.ENTRIES_FORMAT_VERSION,
+		}
+		defer free_lists(&store)
+
+		append(&store.paths, ..c.paths)
+		append(&store.aliases, ..c.aliases)
+		append(&store.env, ..c.env)
+
+		testing.expectf(t, !wayu.entries_save(&store), "%s: the store was saved", c.what)
+		after, _ := os.read_entire_file(path, context.temp_allocator)
+		testing.expectf(t, string(after) == string(before), "%s: the file changed", c.what)
+
+		// A refused save doesn't create the data directory either.
+		wayu.wayu.data = unmade
+		testing.expectf(t, !wayu.entries_save(&store), "%s: saved in a new directory", c.what)
+		testing.expectf(t, !os.exists(unmade), "%s: the data directory was created", c.what)
+		wayu.wayu.data = dir
+	}
+}
+
 @(test)
 test_entries_missing_file_is_empty_store :: proc(t: ^testing.T) {
 	dir := entries_test_dir("entries-missing")

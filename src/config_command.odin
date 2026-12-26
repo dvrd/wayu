@@ -19,6 +19,12 @@ import "core:strings"
 import "core:time"
 
 handle_config_extra_command :: proc(action: Action, args: []string) {
+	if wayu.dry_run && (action == .ADD || action == .UPDATE) {
+		target := fmt.tprintf("extra.%s", wayu.shell_ext) if action == .ADD else "wayu.toml"
+		print_dry_run_lines(fmt.tprintf("Would edit %s/%s", wayu.config, target))
+		return
+	}
+
 	#partial switch action {
 	case .ADD:
 		// extend (extra.zsh)
@@ -29,13 +35,16 @@ handle_config_extra_command :: proc(action: Action, args: []string) {
 		// edit (wayu.toml)
 		toml_file := fmt.aprintf("%s/wayu.toml", wayu.config)
 		defer delete(toml_file)
-		edit_toml_config(toml_file)
-		// Apply the edit: regenerate init files for every initialized shell
-		// (open shells pick up PATH changes at their next prompt via path_sync).
-		if !regenerate_init_core_silently() {
+		if !edit_toml_config(toml_file) do return
+		config_lock_acquire_or_exit()
+		defer config_lock_release()
+
+		code := regenerate_checked_config(toml_file, EXIT_DATAERR)
+		if code == EXIT_IOERR {
 			print_error_simple("%s", PUBLISH_SAVED_ERROR)
-			wayu_exit(EXIT_IOERR)
 		}
+
+		if code != EXIT_SUCCESS do wayu_exit(code)
 	case .CHECK:
 		// scan/detect
 		has_fix, has_dry_run, has_yes := extract_scan_flags(args)
@@ -78,41 +87,42 @@ extract_scan_flags :: proc(args: []string) -> (bool, bool, bool) {
 
 edit_extra_config :: proc(extra_file: string) {
 	// Create file if doesn't exist
-	if !os.exists(extra_file) {
+	existing := os.exists(extra_file)
+	if !existing {
 		content := "# Extra configuration - runs at end of shell initialization\n# Add custom scripts, conda initialization, etc. here\n"
 		// 0600 like the extra.<ext> `wayu init` creates: it may hold secrets.
-		if write_ok := os.write_entire_file_from_string(extra_file, content, SECRET_FILE_PERMS);
-		   write_ok != nil {
+		if write_ok := create_file_exclusive(extra_file, content, 0o600); write_ok != .NONE {
 			print_error_simple("Failed to create extra config: %s", extra_file)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 		print_success("Created extra config: %s", extra_file)
 	}
 
-	if !launch_editor(extra_file) {
+	_, ok := editor_maybe_open(extra_file, backup = existing)
+	if !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
 }
 
-edit_toml_config :: proc(toml_file: string) {
+edit_toml_config :: proc(toml_file: string) -> bool {
 	// Create file with default content if doesn't exist
-	if !os.exists(toml_file) {
+	existing := os.exists(toml_file)
+	if !existing {
 		default_content := wayu_toml_scaffold(wayu.shell)
 		defer delete(default_content)
-		if write_ok := os.write_entire_file_from_string(
-			toml_file,
-			default_content,
-			SECRET_FILE_PERMS,
-		); write_ok != nil {
+		if create_file_exclusive(toml_file, default_content, 0o600) != .NONE {
 			print_error_simple("Failed to create wayu.toml: %s", toml_file)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 		print_success("Created wayu.toml: %s", toml_file)
 	}
 
-	if !launch_editor(toml_file) {
+	opened, ok := editor_maybe_open(toml_file, backup = existing)
+	if !ok {
 		wayu_exit(EXIT_FAILURE)
 	}
+
+	return opened || !existing
 }
 
 // Patterns used by both scan procs. Lines that contain any of these substrings
@@ -141,74 +151,81 @@ config_scan_rc_file :: proc() -> string {
 	return strings.clone(p, context.temp_allocator)
 }
 
-// Partition rc `content` into "script blocks" heuristically. A block starts
-// at the first non-comment/non-blank line matching one of
-// ZSHRC_SCRIPT_PATTERNS and extends until the next blank line or comment
-// line. A marked installer block (`# >>> conda initialize >>>` ...
-// `# <<< conda initialize <<<`) is one block from marker to marker,
-// comments and blank lines included. Returned lines slice `content`.
-detect_rc_script_blocks_in :: proc(content: string) -> (blocks: [dynamic][dynamic]string) {
-	lines := strings.split(content, "\n")
-	defer delete(lines)
+// Work in shell statements, not lines. A match inside a conditional,
+// function, continuation or quoted string belongs to the entire construct.
+// Markers count only between those constructs. Nothing past an ambiguous
+// statement, open block or unterminated installer marker can be copied.
+detect_rc_script_blocks_in :: proc(
+	content: string,
+	shell := wayu.shell,
+) -> (
+	blocks: [dynamic][dynamic]string,
+) {
+	lines := strings.split(content, "\n", context.temp_allocator)
+	stmts := shell_parse_statements(content, .FISH if shell == .FISH else .POSIX)
+	defer shell_statements_destroy(&stmts)
 
 	blocks = make([dynamic][dynamic]string)
-	current_block: [dynamic]string
-	in_block := false
-	in_marked := false
-
-	flush_block :: proc(blocks: ^[dynamic][dynamic]string, current: ^[dynamic]string) {
-		if len(current^) == 0 do return
-		block_copy := make([dynamic]string)
-		append(&block_copy, ..current^[:])
-		append(blocks, block_copy)
-		clear(current)
-	}
-
-	for line in lines {
-		trimmed := strings.trim_space(line)
-		if in_marked {
-			append(&current_block, line)
-			if strings.has_prefix(trimmed, "# <<<") {
-				flush_block(&blocks, &current_block)
-				in_marked = false
+	depth: RcDepth
+	index := 0
+	for i := 0; i < len(lines); {
+		first := i
+		marked := strings.has_prefix(strings.trim_space(lines[i]), "# >>>")
+		found := marked
+		for {
+			if i >= len(lines) {
+				return
 			}
-			continue
-		}
-		// Checked before comments are skipped: the markers are comments.
-		if strings.has_prefix(trimmed, "# >>>") {
-			if in_block {
-				flush_block(&blocks, &current_block); in_block = false
-			}
-			in_marked = true
-			append(&current_block, line)
-			continue
-		}
-		if len(trimmed) == 0 || strings.has_prefix(trimmed, "#") {
-			if in_block {
-				flush_block(&blocks, &current_block)
-				in_block = false
-			}
-			continue
-		}
 
-		if !in_block {
-			for pattern in ZSHRC_SCRIPT_PATTERNS {
-				if strings.contains(trimmed, pattern) {
-					in_block = true
-					append(&current_block, line)
+			if index < len(stmts) && stmts[index].first_line == i + 1 {
+				st := stmts[index]
+				if len(st.error) > 0 {
+					return
+				}
+
+				rc_depth_delta(st.tokens[:], shell, &depth)
+				index += 1
+				i = st.last_line
+				if depth != {} || rc_leaves_open(st.tokens[:], shell) {
+					// Include intervening comments and blank lines untouched.
+					if index == len(stmts) {
+						return
+					}
+
+					i = stmts[index].first_line - 1
+					continue
+				}
+
+				if !marked {
+					for line in lines[first:i] {
+						trimmed := strings.trim_space(line)
+						if strings.has_prefix(trimmed, "#") {
+							continue
+						}
+
+						for pattern in ZSHRC_SCRIPT_PATTERNS {
+							found ||= strings.contains(trimmed, pattern)
+						}
+					}
+
+					break
+				}
+			} else {
+				line := strings.trim_space(lines[i])
+				i += 1
+				if !marked || strings.has_prefix(line, "# <<<") {
 					break
 				}
 			}
-		} else {
-			append(&current_block, line)
+		}
+
+		if found {
+			block := make([dynamic]string)
+			append(&block, ..lines[first:i])
+			append(&blocks, block)
 		}
 	}
 
-	// Flush a trailing block (an unterminated marker block included).
-	if in_block || in_marked {
-		flush_block(&blocks, &current_block)
-	}
-	delete(current_block)
 	return
 }
 
@@ -340,7 +357,8 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 	// Read existing content if file exists (a read failure must not turn
 	// into an overwrite with only the new blocks).
 	existing: []byte
-	if os.exists(extra_file) {
+	existed := os.exists(extra_file)
+	if existed {
 		read_ok: bool
 		existing, read_ok = safe_read_file(extra_file)
 		if !read_ok {
@@ -348,6 +366,7 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		}
 	}
 	defer delete(existing)
+
 	strings.write_string(&builder, string(existing))
 	if len(existing) > 0 && !strings.has_suffix(string(existing), "\n") {
 		strings.write_string(&builder, "\n")
@@ -389,14 +408,48 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		return
 	}
 
-	// Back up first (only when something is written); no backup, no write.
-	if !create_backup_cli(extra_file) {
+	migration_content := strings.to_string(builder)
+	if !shell_syntax_valid(wayu.shell, migration_content) {
+		print_error_simple(
+			"Cannot verify the new extra.%s with %s -n. File unchanged.",
+			wayu.shell_ext,
+			wayu.shell_ext,
+		)
+		wayu_exit(EXIT_DATAERR)
+	}
+
+	// The shell check runs without the lock. Never publish the proposed
+	// replacement over an edit that landed while the shell was running.
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
+
+	rc, err := read_entire_file_capped(rc_file, context.temp_allocator)
+	if err != nil || string(rc) != string(content) {
+		print_error_simple("%s changed during validation. Run config scan again.", rc_file)
 		wayu_exit(EXIT_IOERR)
 	}
 
-	// Write file
-	migration_content := strings.to_string(builder)
-	write_ok := safe_write_file(extra_file, transmute([]byte)(migration_content))
+	current, read_err := read_file_capped(
+		extra_file,
+		CONFIG_FILE_BYTES_MAX,
+		context.temp_allocator,
+	)
+	if (existed && (read_err != .None || string(current) != string(existing))) ||
+	   (!existed && read_err != .Not_Found) {
+		print_error_simple("%s changed during validation. Run config scan again.", extra_file)
+		wayu_exit(EXIT_IOERR)
+	}
+
+	write_ok := false
+	if existed {
+		if !create_backup_cli(extra_file) {
+			wayu_exit(EXIT_IOERR)
+		}
+
+		write_ok = safe_write_file(extra_file, transmute([]byte)migration_content)
+	} else {
+		write_ok = create_file_exclusive(extra_file, migration_content, 0o600) == .NONE
+	}
 
 	if write_ok {
 		print_success("Migrated %d blocks to %s", new_blocks, extra_file)

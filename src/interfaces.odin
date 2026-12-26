@@ -101,3 +101,12 @@ line_iter_next :: proc(it: ^LineIterator) -> (line: string, ok: bool) {
 	}
 	return line, true
 }
+
+// A future store is valid on its writer. Never advise restoring an older copy.
+newer_data_version :: proc(found, known: string) -> string {
+	return fmt.tprintf(
+		"version %s was written by a newer wayu (this one reads up to version %s): upgrade wayu on this machine (brew upgrade wayu, or see the README's Upgrade section)",
+		found,
+		known,
+	)
+}

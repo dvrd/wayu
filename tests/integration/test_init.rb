@@ -1,8 +1,10 @@
 #!/usr/bin/env ruby
 # Integration tests for init command and multi-shell support
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
+require 'pty'
 require_relative 'test_helper'
 
 class InitIntegrationTest
@@ -44,6 +46,12 @@ class InitIntegrationTest
       test_hand_edits_reach_open_shells
       test_rewrite_drops_stale_zwc
       test_prompt_opt_in_and_escaping
+      test_init_twice_without_terminal
+      test_init_twice_in_a_terminal
+      test_init_line_in_another_startup_file
+      test_init_prompt_answers
+      test_init_rc_failures_exit_nonzero
+      test_init_fish_follows_xdg_config_home
     ensure
       teardown_test_env
     end
@@ -57,7 +65,7 @@ class InitIntegrationTest
   def run_wayu_with_env(args, extra_env = {})
     env = { 'HOME' => @tmp_home }.merge(extra_env)
     project_root = File.expand_path('../..', __dir__)
-    stdout, stderr, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    stdout, stderr, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     stdout = stdout.force_encoding('UTF-8')
     stderr = stderr.force_encoding('UTF-8')
     [stdout + stderr, status]
@@ -340,12 +348,12 @@ class InitIntegrationTest
     %w[pz pa p\ m].each { |d| FileUtils.mkdir_p("#{home}/#{d}") }
     FileUtils.mkdir_p("#{home}/.config")
     env = { 'HOME' => home, 'SHELL' => "/bin/#{shell}" }
-    Open3.capture3(env, "#{@wayu_bin} init --shell #{shell}")
+    TestCommand.capture3(env, "#{@wayu_bin} init --shell #{shell}")
     cfg = "#{home}/.config/wayu"
     data = "#{home}/.local/share/wayu"
     File.write("#{cfg}/wayu.toml", TRICKY_TOML)
     write_entries(paths: TRICKY_PATHS, env: TRICKY_ENV, aliases: TRICKY_ALIASES, data: data)
-    Open3.capture3(env, "#{@wayu_bin} build")
+    TestCommand.capture3(env, "#{@wayu_bin} build")
     [home, data, env]
   end
 
@@ -357,7 +365,7 @@ class InitIntegrationTest
     files = Dir.glob("#{cfg}/*.#{shell}")
     bad = files.reject { |f| system(shell, '-n', f, out: File::NULL, err: File::NULL) }
     probe = %q{printf '%s\n' "$GOBIN" "$LEDGER_FILE" "$QUOTED" "$UNI" "[$EMPTY]" "$BREW"; alias gl}
-    out, _, _ = Open3.capture3(env.merge('HOMEBREW_PREFIX' => '/hb'), shell, '-c', "source '#{cfg}/core.#{shell}' >/dev/null 2>&1; #{probe}")
+    out, _, _ = TestCommand.capture3(env.merge('HOMEBREW_PREFIX' => '/hb'), shell, '-c', "source '#{cfg}/core.#{shell}' >/dev/null 2>&1; #{probe}")
     lines = out.force_encoding('UTF-8').lines.map(&:chomp)
     want = ["#{home}/go/bin", "#{home}/ledger.journal", 'he said "hi" `whoami` $(id) back\\slash',
             nil, '[]', '/hb/x']
@@ -388,7 +396,7 @@ class InitIntegrationTest
     # init.<ext> only sources core, which sources them (once each).
     fast_extra = File.read("#{cfg}/init.#{shell}").scan(/source "[^"]*(extra|tools)\.#{shell}"/).size
     # [paths] values are expanded by the shell: check the resulting PATH.
-    out, = Open3.capture3(env.merge('PATH' => '/usr/bin:/bin'), shell, '-c',
+    out, = TestCommand.capture3(env.merge('PATH' => '/usr/bin:/bin'), shell, '-c',
                           ". '#{cfg}/core.#{shell}' >/dev/null 2>&1; echo \"$PATH\"")
     entries = out.strip.split(":").select { |e| e.start_with?(home) || e.include?("nonexistent") }
     path_line = entries.join(':')
@@ -413,7 +421,7 @@ class InitIntegrationTest
     init = "#{cfg}/init.zsh"
     old = File.read(File.join(__dir__, 'fixtures', 'init-prev.zsh'))
     File.write(init, old)
-    _, err, = Open3.capture3(env, "#{@wayu_bin} alias add zz 'echo hi'")
+    _, err, = TestCommand.capture3(env, "#{@wayu_bin} alias add zz 'echo hi'")
     body = File.read(init)
     backups = Dir.glob("#{cfg}/backup/init.zsh.backup.*")
     if body != old && body.include?('source "$WAYU_DATA_DIR/core.zsh"') &&
@@ -432,8 +440,8 @@ class InitIntegrationTest
     init = "#{cfg}/init.zsh"
     edited = File.read(init) + "export MY_CUSTOM=1\n"
     File.write(init, edited)
-    _, err1, st1 = Open3.capture3(env, "#{@wayu_bin} alias add qq 'echo q'")
-    out2, err2, = Open3.capture3(env, "#{@wayu_bin} build")
+    _, err1, st1 = TestCommand.capture3(env, "#{@wayu_bin} alias add qq 'echo q'")
+    out2, err2, = TestCommand.capture3(env, "#{@wayu_bin} build")
     if st1.success? && File.read(init) == edited && err1.include?('local edits') &&
        err2.include?('local edits') && !out2.include?('local edits')
       puts "✓"; @passed += 1
@@ -453,8 +461,8 @@ class InitIntegrationTest
       d2 = "#{home}/my dir"
       FileUtils.mkdir_p([d1, d2, "#{home}/.config"])
       env = { 'HOME' => home }
-      Open3.capture3(env, @wayu_bin, 'init', '--shell', sh)
-      Open3.capture3(env, @wayu_bin, '--shell', sh, 'path', 'add', d1)
+      TestCommand.capture3(env, @wayu_bin, 'init', '--shell', sh)
+      TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'path', 'add', d1)
       script = <<~SH
         . "$HOME/.local/share/wayu/core.#{sh}"
         has() { case ":$PATH:" in *":$1:"*) echo y ;; *) echo n ;; esac; }
@@ -467,7 +475,7 @@ class InitIntegrationTest
         type wayu 2>/dev/null | grep -q function && r="${r}F"
         echo "$r"
       SH
-      out, err, st = Open3.capture3(env.merge('W' => @wayu_bin, 'D1' => d1, 'D2' => d2), sh, '-c', script)
+      out, err, st = TestCommand.capture3(env.merge('W' => @wayu_bin, 'D1' => d1, 'D2' => d2), sh, '-c', script)
       # expected: d1 on start (y), d2 after add (y), d1 gone + d2 kept (ny), idle no-op (s), no function
       if st.success? && out.strip == 'yynys' && err.strip.empty?
         puts "✓"; @passed += 1
@@ -490,8 +498,8 @@ class InitIntegrationTest
         printf '\n[paths]\nx = "/opt/x"\n[aliases]\ny = "ls"\n' >> "$HOME/.config/wayu/wayu.toml"
         _wayu_paths_sync
       SH
-      _, herr, hst = Open3.capture3(env, sh, '-c', script)
-      _, berr, bst = Open3.capture3(env, @wayu_bin, '--shell', sh, 'build')
+      _, herr, hst = TestCommand.capture3(env, sh, '-c', script)
+      _, berr, bst = TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'build')
       want = ["[paths] is not read from wayu.toml", "'wayu path add'", "[aliases] is not read", "'wayu alias add'"]
       ok = hst.success? && bst.success? && want.all? { |w| herr.include?(w) && berr.include?(w) } &&
            herr.scan('[paths] is not read').size == 1
@@ -509,7 +517,7 @@ class InitIntegrationTest
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config"] + dirs.map { |d| "#{home}/#{d}" })
     env = { 'HOME' => home, 'PATH' => '/usr/bin:/bin', 'W' => @wayu_bin }
-    shells.each { |sh| Open3.capture3(env, @wayu_bin, 'init', '--shell', sh) }
+    shells.each { |sh| TestCommand.capture3(env, @wayu_bin, 'init', '--shell', sh) }
     [home, env]
   end
 
@@ -520,7 +528,7 @@ class InitIntegrationTest
     { '/bin/bash' => 'bash', '/bin/zsh' => 'zsh' }.each do |bin, sh|
       print "Test: path sync keeps $? and works under nounset (#{bin})... "
       home, env = sync_home("nounset_#{sh}", [sh], %w[d1 d2])
-      Open3.capture3(env, @wayu_bin, '--shell', sh, 'path', 'add', "#{home}/d1")
+      TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'path', 'add', "#{home}/d1")
       strict = sh == 'zsh' ? 'setopt nounset' : 'set -u'
       script = <<~SH
         #{strict}
@@ -534,7 +542,7 @@ class InitIntegrationTest
         echo "added=$(has "$HOME/d2")"
       SH
       script += "false; eval \"$PROMPT_COMMAND\"\n(exit 7); eval \"$PROMPT_COMMAND\"\n" if sh == 'bash'
-      out, err, st = Open3.capture3(env, bin, sh == 'zsh' ? '-fc' : '-c', script)
+      out, err, st = TestCommand.capture3(env, bin, sh == 'zsh' ? '-fc' : '-c', script)
       want = %w[start=y sync_rc=1 added=y]
       want += %w[LAST=1 LAST=7] if sh == 'bash'
       if st.success? && err.strip.empty? && out.lines.map(&:strip) == want
@@ -555,7 +563,7 @@ class InitIntegrationTest
       home, env = sync_home("managed_#{sh}", [sh], %w[a b c s])
       write_entries(paths: { 'a' => "#{home}/a", 'b' => "#{home}/b", 's' => "#{home}/s" },
                     data: "#{home}/.local/share/wayu")
-      Open3.capture3(env, @wayu_bin, '--shell', sh, 'build')
+      TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'build')
       script = <<~SH
         . "$HOME/.local/share/wayu/core.#{sh}"
         show() { echo "$PATH" | sed "s|$HOME/||g"; }
@@ -564,7 +572,7 @@ class InitIntegrationTest
         "$W" --shell #{sh} path rm "$HOME/a" --yes >/dev/null 2>&1; _wayu_paths_sync; show
         "$W" --shell #{sh} path add "$HOME/c" >/dev/null 2>&1; _wayu_paths_sync; show
       SH
-      out, err, st = Open3.capture3(env.merge('PATH' => "/usr/bin:#{home}/s:/bin"), bin, '-c', script)
+      out, err, st = TestCommand.capture3(env.merge('PATH' => "/usr/bin:#{home}/s:/bin"), bin, '-c', script)
       want = ['a:b:s:/usr/bin:/bin', 'a:b:s:/usr/bin:/bin', 'b:s:/usr/bin:/bin', 'b:c:s:/usr/bin:/bin']
       if st.success? && out.lines.map(&:strip) == want
         puts "✓"; @passed += 1
@@ -580,7 +588,7 @@ class InitIntegrationTest
   def test_regen_covers_all_initialized_shells
     print "Test: regen refreshes every initialized shell (SHELL=zsh, bash+fish set up)... "
     home, env = sync_home('allshells', %w[bash fish], %w[d1 d2])
-    Open3.capture3(env, @wayu_bin, '--shell', 'bash', 'path', 'add', "#{home}/d1")
+    TestCommand.capture3(env, @wayu_bin, '--shell', 'bash', 'path', 'add', "#{home}/d1")
     script = <<~SH
       . "$HOME/.local/share/wayu/core.bash"
       SHELL=/bin/zsh "$W" path add "$HOME/d2" >/dev/null 2>&1
@@ -588,7 +596,7 @@ class InitIntegrationTest
       _wayu_paths_sync
       case ":$PATH:" in *":$HOME/d2:"*) echo open=y ;; *) echo open=n ;; esac
     SH
-    out, err, = Open3.capture3(env, '/bin/bash', '-c', script)
+    out, err, = TestCommand.capture3(env, '/bin/bash', '-c', script)
     cfg = "#{home}/.local/share/wayu"
     core_bash = File.read("#{cfg}/core.bash")
     core_fish = File.read("#{cfg}/core.fish")
@@ -613,11 +621,11 @@ class InitIntegrationTest
       write_entries(env: { 'GOPATH' => '$HOME/go' },
                     paths: { 'gobin' => '$GOPATH/bin', 'cargo' => '${NO_SUCH_WAYU_VAR}/bin', 'later' => '~/later' },
                     data: "#{home}/.local/share/wayu")
-      _, _, st = Open3.capture3(env, @wayu_bin, '--shell', sh, 'build')
+      _, _, st = TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'build')
       probe = %(. "$HOME/.local/share/wayu/core.#{sh}" >/dev/null 2>&1; echo "$PATH")
-      first, = Open3.capture3(env.merge('PATH' => '/usr/bin'), bin, '-c', probe)
+      first, = TestCommand.capture3(env.merge('PATH' => '/usr/bin'), bin, '-c', probe)
       FileUtils.mkdir_p("#{home}/later")
-      second, = Open3.capture3(env.merge('PATH' => '/usr/bin'), bin, '-c', probe)
+      second, = TestCommand.capture3(env.merge('PATH' => '/usr/bin'), bin, '-c', probe)
       a = first.strip.split(':')
       b = second.strip.split(':')
       if st.success? && a == ["#{home}/go/bin", '/usr/bin'] && b == ["#{home}/go/bin", "#{home}/later", '/usr/bin']
@@ -639,8 +647,8 @@ class InitIntegrationTest
     write_entries(env: { 'GOPATH' => '$HOME/go' },
                   paths: { 'gobin' => '$GOPATH/bin', 'cargo' => '${NO_SUCH_WAYU_VAR}/bin', 'quote' => "~/it's" },
                   data: "#{home}/.local/share/wayu")
-    Open3.capture3(env, @wayu_bin, '--shell', 'fish', 'build')
-    out, err, = Open3.capture3(env.merge('PATH' => '/usr/bin'), fish, '--no-config', '-c',
+    TestCommand.capture3(env, @wayu_bin, '--shell', 'fish', 'build')
+    out, err, = TestCommand.capture3(env.merge('PATH' => '/usr/bin'), fish, '--no-config', '-c',
                                "source $HOME/.local/share/wayu/core.fish; string join : $PATH")
     if out.strip.split(':') == ["#{home}/go/bin", "#{home}/it's", '/usr/bin']
       puts "✓"; @passed += 1
@@ -657,7 +665,7 @@ class InitIntegrationTest
     { '/bin/bash' => 'bash', '/bin/zsh' => 'zsh' }.each do |bin, sh|
       print "Test: external entries.json changes reach open shells (#{bin})... "
       home, env = sync_home("hand_#{sh}", [sh], %w[d1 d2 d3 d4])
-      Open3.capture3(env, @wayu_bin, '--shell', sh, 'path', 'add', "#{home}/d1")
+      TestCommand.capture3(env, @wayu_bin, '--shell', sh, 'path', 'add', "#{home}/d1")
       store = "#{home}/.local/share/wayu/entries.json"
       snap = lambda do |name, keys|
         file = "#{home}/#{name}.json"
@@ -681,7 +689,7 @@ class InitIntegrationTest
       File.write("#{decoy}/wayu", "#!/bin/sh\nexit 0\n")
       File.chmod(0o755, "#{decoy}/wayu")
       extra = { 'STORE' => store, 'S2' => s2, 'S4' => s4, 'DECOY' => decoy }
-      out, err, = Open3.capture3(env.merge(extra), bin, '-c', script)
+      out, err, = TestCommand.capture3(env.merge(extra), bin, '-c', script)
       if out.lines.map(&:strip) == %w[build=y hook=y]
         puts "✓"; @passed += 1
       else
@@ -697,10 +705,10 @@ class InitIntegrationTest
     print "Test: rewriting core.zsh drops a stale .zwc... "
     home, env = sync_home('stalezwc', ['zsh'])
     cfg = "#{home}/.local/share/wayu"
-    Open3.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'ZWC_PROBE_C', 'old')
-    Open3.capture3(env, '/bin/zsh', '-fc', "zcompile '#{cfg}/core.zsh' && touch -t 203001010000 '#{cfg}/core.zsh.zwc'")
-    Open3.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'ZWC_PROBE_C', 'new')
-    out, = Open3.capture3(env, '/bin/zsh', '-fc', ". '#{cfg}/core.zsh' >/dev/null 2>&1; echo \"$ZWC_PROBE_C\"")
+    TestCommand.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'ZWC_PROBE_C', 'old')
+    TestCommand.capture3(env, '/bin/zsh', '-fc', "zcompile '#{cfg}/core.zsh' && touch -t 203001010000 '#{cfg}/core.zsh.zwc'")
+    TestCommand.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'ZWC_PROBE_C', 'new')
+    out, = TestCommand.capture3(env, '/bin/zsh', '-fc', ". '#{cfg}/core.zsh' >/dev/null 2>&1; echo \"$ZWC_PROBE_C\"")
     if out.strip == 'new'
       puts "✓"; @passed += 1
     else
@@ -719,7 +727,7 @@ class InitIntegrationTest
     pwn = "#{home}/PWNED"
     base = File.exist?("#{cfg}/wayu.toml") ? File.read("#{cfg}/wayu.toml") : ''
     File.write("#{cfg}/wayu.toml", base + "\n[prompt]\nformat = \"{dir} {character}\"\n")
-    Open3.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'PROMPT_PROBE_C', '1')
+    TestCommand.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'PROMPT_PROBE_C', '1')
     off_ok = File.exist?("#{data}/core.zsh") && !File.read("#{data}/core.zsh").include?('_wayu_prompt_master')
 
     File.write("#{cfg}/wayu.toml", base + <<~TOML)
@@ -734,13 +742,13 @@ class InitIntegrationTest
       [settings]
       autosuggestions_accept_keys = ["^Y'; touch #{pwn}; '"]
     TOML
-    Open3.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'PROMPT_PROBE_C', '2')
+    TestCommand.capture3(env, @wayu_bin, '--shell', 'zsh', 'const', 'add', 'PROMPT_PROBE_C', '2')
     core = File.read("#{data}/core.zsh")
     on_ok = core.include?('_wayu_prompt_master') && !core.include?('.wayu_async_$$')
     files = ["#{data}/core.zsh", "#{data}/plugins/config.zsh"].select { |f| File.exist?(f) }
     syntax_ok = files.size == 2 && files.all? { |f| system('zsh', '-n', f, out: File::NULL, err: File::NULL) }
     keys_ok = files.size == 2 && File.read(files[1]).include?(%q{bindkey '^Y'\''; touch})
-    out, = Open3.capture3(env, '/bin/zsh', '-fic',
+    out, = TestCommand.capture3(env, '/bin/zsh', '-fic',
       "source '#{data}/core.zsh' >/dev/null 2>&1; source '#{data}/plugins/config.zsh' >/dev/null 2>&1; _wayu_prompt_full; print -r -- \"$REPLY\"")
     literal_ok = out.include?("it\"s $(touch #{pwn}) `touch #{pwn}`")
     if off_ok && on_ok && syntax_ok && keys_ok && literal_ok && !File.exist?(pwn)
@@ -763,7 +771,7 @@ class InitIntegrationTest
     File.write("#{home}/.config/wayu/wayu.toml",
                "[tools]\nnosuchtoolxyz = { kind = \"evalcache\", args = \"init zsh\" }\n")
     write_entries(aliases: aliases, data: "#{home}/.local/share/wayu")
-    _, _, st = Open3.capture3(env, "#{@wayu_bin} build")
+    _, _, st = TestCommand.capture3(env, "#{@wayu_bin} build")
     core = "#{home}/.local/share/wayu/core.zsh"
     lazy = core
     if st.success? && File.read(core).include?("alias a4000=") && File.read(lazy).include?('_wayu_evalcache nosuchtoolxyz init zsh')
@@ -781,12 +789,116 @@ class InitIntegrationTest
     env = { 'HOME' => home, 'SHELL' => '/bin/zsh' }
     File.write("#{home}/.config/wayu/wayu.toml", "[shell]\ntype = \"zsh\"\n")
     write_entries(aliases: { 'x' => 'y' }, data: "#{home}/.local/share/wayu")
-    out, _, st = Open3.capture3(env, "#{@wayu_bin} --dry-run build")
+    out, _, st = TestCommand.capture3(env, "#{@wayu_bin} --dry-run build")
     if st.success? && !File.exist?("#{home}/.local/share/wayu/core.zsh")
       puts "✓"; @passed += 1
     else
       puts "✗"; puts "  core.zsh written under dry-run: #{out}"; @failed += 1
     end
+  end
+
+  ZSH_LINE = 'source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"'
+  FISH_LINE = 'if test -n "$WAYU_DATA_DIR"; source $WAYU_DATA_DIR/init.fish; else if test -n "$XDG_DATA_HOME"; ' \
+              'source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end'
+
+  # A fresh HOME holding `files` (relative path => content).
+  def rc_home(name, files)
+    home = "#{@tmp_home}/#{name}"
+    FileUtils.rm_rf(home)
+    FileUtils.mkdir_p(home)
+    files.each do |rel, content|
+      FileUtils.mkdir_p(File.dirname("#{home}/#{rel}"))
+      File.write("#{home}/#{rel}", content)
+    end
+    home
+  end
+
+  # Run `wayu --shell zsh init` on a terminal, sending `answer` if it asks.
+  # Returns [output, asked].
+  def init_in_terminal(home, answer)
+    out = +''
+    asked = false
+    PTY.spawn({ 'HOME' => home }, @wayu_bin, '--no-color', '--shell', 'zsh', 'init') do |r, w, pid|
+      deadline = Time.now + 30
+      while Time.now < deadline
+        next unless IO.select([r], nil, nil, 0.05)
+        begin
+          out << r.readpartial(65_536)
+        rescue EOFError, Errno::EIO
+          break
+        end
+        if !asked && out.include?('[Y/n]')
+          asked = true
+          w.write("#{answer}\n")
+        end
+      end
+      Process.kill('KILL', pid) if Time.now >= deadline
+      Process.wait(pid)
+    end
+    [out.force_encoding('UTF-8'), asked]
+  end
+
+  def test_init_twice_without_terminal
+    print "Test: init recognizes its own zsh line (no terminal)... "
+    rc = "# rc\n#{ZSH_LINE}\n"
+    home = rc_home('twice_noterm', '.zshrc' => rc)
+    out, st = run_wayu_with_env('--no-color --shell zsh init', 'HOME' => home)
+    dry, = run_wayu_with_env('--no-color --dry-run --shell zsh init', 'HOME' => home)
+    ok = st.exitstatus == 0 && out.include?('already loaded') && !out.include?('Next steps') &&
+         File.read("#{home}/.zshrc") == rc && !dry.include?('Would offer to append')
+    check_result(ok, "exit=#{st.exitstatus}\n#{out}\n#{dry}")
+  end
+
+  def test_init_twice_in_a_terminal
+    print "Test: init does not append its line twice (terminal)... "
+    home = rc_home('twice_term', '.zshrc' => "# rc\n#{ZSH_LINE}\n")
+    out, asked = init_in_terminal(home, '')
+    count = File.read("#{home}/.zshrc").lines.count { |l| l.include?('init.zsh') }
+    check_result(!asked && count == 1, "asked=#{asked} lines=#{count}\n#{out}")
+  end
+
+  def test_init_line_in_another_startup_file
+    print "Test: init finds the line in another startup file... "
+    home = rc_home('other_file', '.zshrc' => "# rc\n", '.zshenv' => "#{ZSH_LINE}\n")
+    out, st = run_wayu_with_env('--no-color --shell zsh init', 'HOME' => home)
+    ok = st.exitstatus == 0 && out.include?('already loaded by ~/.zshenv') && !out.include?('Next steps')
+    check_result(ok, "exit=#{st.exitstatus}\n#{out}")
+  end
+
+  def test_init_prompt_answers
+    print "Test: init prompt accepts yes and declines n... "
+    home = rc_home('answer_yes', '.zshrc' => "# rc\n")
+    out, asked = init_in_terminal(home, 'yes')
+    added = File.read("#{home}/.zshrc").scan(ZSH_LINE).size
+    no_home = rc_home('answer_no', '.zshrc' => "# rc\n")
+    no_out, no_asked = init_in_terminal(no_home, 'n')
+    ok = asked && added == 1 && no_asked && File.read("#{no_home}/.zshrc") == "# rc\n" &&
+         no_out.include?(ZSH_LINE)
+    check_result(ok, "asked=#{asked} added=#{added} no_asked=#{no_asked}\n#{out}\n#{no_out}")
+  end
+
+  def test_init_rc_failures_exit_nonzero
+    print "Test: init exits 66 when the rc file cannot be read... "
+    if Process.uid == 0
+      puts "skipped (running as root)"; return
+    end
+    home = rc_home('unreadable', '.zshrc' => "# rc\n")
+    File.chmod(0o000, "#{home}/.zshrc")
+    out, st = run_wayu_with_env('--no-color --shell zsh init', 'HOME' => home)
+    File.chmod(0o600, "#{home}/.zshrc")
+    check_result(st.exitstatus == 66 && out.include?("#{home}/.zshrc"), "exit=#{st.exitstatus}\n#{out}")
+  end
+
+  def test_init_fish_follows_xdg_config_home
+    print "Test: init reads fish's config under XDG_CONFIG_HOME... "
+    home = rc_home('fish_xdg', 'xdg/fish/config.fish' => "#{FISH_LINE}\n")
+    env = { 'HOME' => home, 'XDG_CONFIG_HOME' => "#{home}/xdg" }
+    out, st = run_wayu_with_env('--no-color --shell fish init', env)
+    File.write("#{home}/xdg/fish/config.fish", "# rc\n")
+    dry, = run_wayu_with_env('--no-color --dry-run --shell fish init', env)
+    ok = st.exitstatus == 0 && out.include?('already loaded') &&
+         dry.include?('Would offer to append') && dry.include?('~/xdg/fish/config.fish')
+    check_result(ok, "exit=#{st.exitstatus}\n#{out}\n#{dry}")
   end
 
 end

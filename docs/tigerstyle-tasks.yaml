@@ -177,7 +177,7 @@ tasks:
       Page old records across rotation and simultaneous sessions. Preserve suggestion-only external
       sources and ranking. Test retrieval of a record larger than the resident window and distinguish
       the selected line's storage from retained history.
-    done_when: ./build_it integration integration.native_history_paging,integration.native_history_sessions,integration.native_foreign_history_is_suggestion_only,integration.native_autosuggestions
+    done_when: ./build_it integration integration.native_history_paging,integration.native_history_sessions,integration.native_foreign_history_is_read_only,integration.native_autosuggestions
 
   - id: entry-model
     round: 3

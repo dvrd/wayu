@@ -10,10 +10,10 @@ import "core:strings"
 // Main handler for ALIAS commands.
 //
 // Thin delegation to the generic entry dispatcher. The spec wires up
-// toml_alias_add/remove/list/get + per-action hooks + the external-sources
+// store_alias_add/remove/list/get + per-action hooks + the external-sources
 // epilogue on LIST (see ALIAS_SPEC in config_specs.odin).
 handle_alias_command :: proc(action: Action, args: []string) {
-	handle_toml_entry_command(&ALIAS_SPEC, action, args)
+	handle_entry_command(&ALIAS_SPEC, action, args)
 }
 
 // The store's aliases in order. Exits EXIT_CONFIG when entries.json is
@@ -24,7 +24,7 @@ read_alias_entries :: proc() -> []ConfigEntry {
 	return entries_as_config_entries(&store, .ALIAS)
 }
 
-toml_alias_add :: proc(entry: ConfigEntry) -> (bool, string) {
+store_alias_add :: proc(entry: ConfigEntry) -> (bool, string) {
 	return alias_add(entry)
 }
 
@@ -40,12 +40,12 @@ alias_add :: proc(entry: ConfigEntry, publish := true) -> (bool, string) {
 	return entries_entry_upsert(.ALIAS, entry.name, entry.value, "Alias", publish)
 }
 
-toml_alias_remove :: proc(name: string) -> (bool, string) {
+store_alias_remove :: proc(name: string) -> (bool, string) {
 	return entries_entry_remove(.ALIAS, name, "Alias")
 }
 
-list_toml_aliases :: proc() {
-	if !check_wayu_initialized() {
+list_stored_aliases :: proc() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -307,12 +307,12 @@ print_aliases_json :: proc(entries: []ConfigEntry, external_aliases: []string) {
 	fmt.println("}")
 }
 
-get_toml_alias_value :: proc(name: string) {
+get_store_alias_value :: proc(name: string) {
 	if len(strings.trim_space(name)) == 0 {
 		print_cli_usage_error(&ALIAS_SPEC, "get")
 		wayu_exit(EXIT_USAGE)
 	}
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 

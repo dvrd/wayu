@@ -1,13 +1,16 @@
 package test_wayu
 
 import wayu "../../src"
+import "core:os"
 import "core:testing"
 
 @(test)
 test_debug_function :: proc(t: ^testing.T) {
-	// Test that debug function doesn't crash
-	// When DEBUG is not defined, debug() should be a no-op
-	wayu.debug("test message")
-	wayu.debug("test with args: %s %d", "value", 42)
-	testing.expect(t, true, "debug should not crash")
+	output := captured_output(t, proc() {
+		os.unset_env("WAYU_DEBUG")
+		wayu.debug("unrequested")
+		os.set_env("WAYU_DEBUG", "1")
+		wayu.debug("requested %d", 42)
+	})
+	testing.expect_value(t, output, "[DEBUG] --- requested 42\n" if ODIN_DEBUG else "")
 }

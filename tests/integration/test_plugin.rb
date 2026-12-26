@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # Integration tests for plugin command
 
+require_relative 'command'
 require 'open3'
 require 'fileutils'
 require 'json'
@@ -66,7 +67,7 @@ class PluginIntegrationTest
       test_plugin_check_with_plugins
       test_plugin_update_with_name
       test_plugin_update_all_flag
-      test_invalid_github_url
+      test_unknown_plugin_name
       test_plugin_with_custom_file
       test_help_command
       test_plugin_enable_cli_success
@@ -117,6 +118,13 @@ class PluginIntegrationTest
       test_interrupted_add_kills_git_and_cleans_up
       test_plugin_check_takes_backup
       test_remove_keeps_dir_when_config_write_fails
+      test_update_ignores_git_dir_in_environment
+      test_update_refuses_checkout_without_git_dir
+      test_update_refuses_entry_without_checkout
+      test_private_plugin_directories
+      test_adopt_checkout_and_url_collision
+      test_unpin_follows_branch
+      test_local_git_failure
     ensure
       teardown_test_env
     end
@@ -132,15 +140,8 @@ class PluginIntegrationTest
 
     output, status = run_wayu("plugin list")
 
-    if status.success? && (output.include?("No plugins installed") || output.include?("Plugins") && !output.include?("github.com"))
-      puts "✓"
-      @passed += 1
-    else
-      puts "✗"
-      puts "  Expected empty plugin list message"
-      puts "  Output: #{output}"
-      @failed += 1
-    end
+    ok = status.success? && output.include?("No plugins installed")
+    check("Expected empty plugin list message", ok, output, status)
   end
 
   def test_add_plugin_from_github
@@ -408,21 +409,13 @@ class PluginIntegrationTest
     end
   end
 
-  def test_invalid_github_url
-    print "Test 13: Invalid GitHub URL handling... "
+  def test_unknown_plugin_name
+    print "Test 13: Unknown plugin name exits 65... "
 
     output, status = run_wayu("--dry-run plugin add invalid-url")
 
-    # Should show error or validation message
-    if !status.success? || output.include?("invalid") || output.include?("github.com")
-      puts "✓"
-      @passed += 1
-    else
-      puts "✗"
-      puts "  Should validate GitHub URL"
-      puts "  Output: #{output}"
-      @failed += 1
-    end
+    ok = status.exitstatus == 65 && output.include?("Unknown plugin 'invalid-url'")
+    check("Expected the unknown plugin diagnostic", ok, output, status)
   end
 
   def test_plugin_with_custom_file
@@ -1405,7 +1398,7 @@ class PluginIntegrationTest
     FileUtils.rm_f("#{@data_dir}/plugins.json")
 
     out1, st1 = run_wayu("--dry-run plugin add syntax-highlighting")
-    out2, st2 = run_wayu("--dry-run plugin add https://github.com/user/custom-plugin.git")
+    out2, st2 = run_wayu("--dry-run plugin add https://github.com/user/dry-run-plugin.git")
     ok = st1.exitstatus == 0 && st2.exitstatus == 0 &&
          !File.exist?("#{@data_dir}/plugins.json") &&
          !Dir.exist?("#{@plugins_dir}/zsh-syntax-highlighting")
@@ -1565,7 +1558,7 @@ class PluginIntegrationTest
   def run_wayu_split(args)
     env = ENV.to_h.merge('HOME' => @tmp_home)
     project_root = File.expand_path('../..', __dir__)
-    out, err, status = Open3.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
+    out, err, status = TestCommand.capture3(env, "#{@wayu_bin} #{args}", chdir: project_root)
     [out.force_encoding('UTF-8'), err.force_encoding('UTF-8'), status]
   end
 
@@ -1662,7 +1655,7 @@ class PluginIntegrationTest
   end
 
   def git!(*args)
-    out, status = Open3.capture2e("git", *args)
+    out, status = TestCommand.capture2e("git", *args)
     raise "git #{args.join(' ')} failed: #{out}" unless status.success?
     out.strip
   end
@@ -1682,6 +1675,95 @@ class PluginIntegrationTest
   def reset_plugins
     seed_plugins([])
     FileUtils.rm_rf(Dir.glob("#{@plugins_dir}/*"))
+  end
+
+  def test_adopt_checkout_and_url_collision
+    print "Adoption requires a matching origin and keeps existing files... "
+    reset_plugins
+    fixture_repo("adopted")
+    dir = "#{@plugins_dir}/adopted"
+    url = fixture_url("adopted")
+    other = "https://example.test/other/adopted.git"
+    git!("clone", "-q", url, dir)
+    File.write("#{dir}/notes", "local")
+    _, no_opt_in = run_wayu("plugin add #{url}")
+    _, wrong_origin = run_wayu("plugin add #{other} --adopt")
+    _, dry = run_wayu("plugin add #{url} --adopt --dry-run")
+    before = plugin_names_in_config
+    out, st = run_wayu("plugin add #{url} --adopt")
+    _, duplicate = run_wayu("plugin add #{url}")
+    _, collision = run_wayu("plugin add #{other}")
+    ok = no_opt_in.exitstatus == 65 && wrong_origin.exitstatus == 78 && dry.success? &&
+         before.empty? && st.success? && duplicate.success? && collision.exitstatus == 65 &&
+         config_plugin("adopted").dig("git", "commit") == head_of(dir) &&
+         File.read("#{dir}/notes") == "local" && plugins_loader.include?("adopted.plugin.zsh")
+    check("adopting an existing checkout", ok, out, st)
+  end
+
+  def test_unpin_follows_branch
+    print "Unpinning a detached checkout follows the selected branch on repeated updates... "
+    reset_plugins
+    repo = fixture_repo("follow")
+    _, added = run_wayu("plugin add #{fixture_url('follow')}@#{head_of(repo)}")
+    entry = config_plugin("follow")
+    entry["git"].merge!("ref_type" => "Branch", "branch" => "main", "pinned_ref" => "")
+    seed_plugins([entry])
+    ok = added.success? && [2, 3].all? do |n|
+      fixture_commit(repo, "follow.plugin.zsh", "# v#{n}")
+      _, st = run_wayu("plugin update follow")
+      git = config_plugin("follow")["git"]
+      st.success? && git["branch"] == "main" && git["commit"] == head_of(repo)
+    end
+    check("followed branch after unpinning", ok, config_plugin("follow").inspect, added)
+  end
+
+  def test_local_git_failure
+    print "Local Git failures keep metadata and never reset a checkout of unknown status... "
+    reset_plugins
+    repo = fixture_repo("readfail")
+    url = fixture_url("readfail")
+    dir = "#{@plugins_dir}/readfail"
+    _, added = run_wayu("plugin add #{url}")
+    before = head_of(dir)
+    fixture_commit(repo, "readfail.plugin.zsh", "# upstream", amend: true)
+    wrapper = "#{@tmp_home}/failed-git"
+    FileUtils.mkdir_p(wrapper)
+    real_git = `which git`.strip
+    File.write("#{wrapper}/git", <<~SH)
+      #!/bin/sh
+      case " $* " in
+        *" status "*) exit 2 ;;
+        *" rev-parse "*) sleep 15 ;;
+      esac
+      exec "#{real_git}" "$@"
+    SH
+    File.chmod(0o755, "#{wrapper}/git")
+    env = {"PATH" => "#{wrapper}:#{ENV['PATH']}", "WAYU_GIT_TIMEOUT" => "1"}
+    out, status = run_wayu_in(@tmp_home, "plugin", "update", "readfail", env: env)
+    ok = added.success? && status.exitstatus == 74 && head_of(dir) == before &&
+         config_plugin("readfail").dig("git", "commit") == before && out.include?("checkout status")
+    fixture_repo("timed")
+    Timeout.timeout(10) do
+      _, timeout = run_wayu_in(@tmp_home, "plugin", "add", fixture_url("timed"), env: env)
+      ok &&= timeout.exitstatus == 74 && !File.exist?("#{@plugins_dir}/timed") && !config_plugin("timed")
+    end
+    check("Git failure or timeout", ok, out, status)
+  end
+
+  def test_private_plugin_directories
+    print "Plugin directories stay private with a permissive umask... "
+    reset_plugins
+    fixture_repo("private")
+    File.chmod(0o775, @plugins_dir)
+    previous = File.umask(0o002)
+    begin
+      out, st = run_wayu("plugin add #{fixture_url('private')}")
+    ensure
+      File.umask(previous)
+    end
+    paths = [@plugins_dir, "#{@plugins_dir}/private"]
+    ok = st.success? && paths.all? { |p| File.stat(p).mode & 0o777 == 0o700 }
+    check("private plugin directories", ok, out, st)
   end
 
   def test_offline_add_clones_and_loads
@@ -1893,7 +1975,7 @@ class PluginIntegrationTest
     # PLG-08 / OKAMI-268: added from fish, the fish loader sources it.
     fixture_repo("fishy2", { "conf.d/fishy2.fish" => "# conf\n" })
     env = ENV.to_h.merge('HOME' => @tmp_home, 'SHELL' => '/usr/bin/fish')
-    _, _, st2 = Open3.capture3(env, @wayu_bin, '--shell', 'fish', 'plugin', 'add', fixture_url('fishy2'))
+    _, _, st2 = TestCommand.capture3(env, @wayu_bin, '--shell', 'fish', 'plugin', 'add', fixture_url('fishy2'))
     fish_loader = File.read("#{@data_dir}/plugins.fish") rescue ""
     ok = status.exitstatus == 0 && st2.success? && fish_loader.include?("conf.d/fishy2.fish") && config_plugin("fishy")&.dig("shell") == "FISH" &&
          !plugins_loader.include?("fishy.fish") && config_plugin("fishy2")&.dig("shell") == "FISH"
@@ -1908,7 +1990,7 @@ class PluginIntegrationTest
     env = ENV.to_h.merge('HOME' => @tmp_home)
     project_root = File.expand_path('../..', __dir__)
     threads = %w[conc-a conc-b].map do |n|
-      Thread.new { Open3.capture2e(env, @wayu_bin, "plugin", "add", fixture_url(n), chdir: project_root) }
+      Thread.new { TestCommand.capture2e(env, @wayu_bin, "plugin", "add", fixture_url(n), chdir: project_root) }
     end
     results = threads.map(&:value)
     names = plugin_names_in_config.sort
@@ -2062,6 +2144,11 @@ class PluginIntegrationTest
       deadline = Time.now + 20
       sleep 0.05 until File.exist?(pid_file) && File.size?(pid_file) || Time.now > deadline
       ssh_pid = File.read(pid_file).to_i rescue 0
+      # A blocked network checkout may serialize plugin writers, but cannot
+      # hold up an unrelated configuration update.
+      _, update = run_wayu_in(@tmp_home, "alias", "add", "git_wait_probe", "true",
+                               env: { "WAYU_LOCK_WAIT" => "1" })
+      failures << "config blocked by git" unless update.success?
       Process.kill(sig, wayu)
       st = begin
         Timeout.timeout(10) { Process.wait2(wayu)[1] }
@@ -2120,6 +2207,115 @@ class PluginIntegrationTest
 
     ok = status.exitstatus != 0 && Dir.exist?(dir) && plugin_names_in_config == ["origin"]
     check("checkout deleted or config changed", ok, output, status)
+  end
+
+  # Run wayu with the working directory `chdir` and extra environment.
+  def run_wayu_in(chdir, *args, env: {})
+    full = ENV.to_h.merge('HOME' => @tmp_home).merge(env)
+    out, status = TestCommand.capture2e(full, @wayu_bin, *args, chdir: chdir)
+    [out.force_encoding('UTF-8'), status]
+  end
+
+  def head_of(repo)
+    git!("-C", repo, "rev-parse", "HEAD")
+  end
+
+  # A clone of fixture `name` (at `dir`) that is one commit behind its origin.
+  def clone_one_behind(name, dir)
+    repo = fixture_repo(name)
+    FileUtils.rm_rf(dir)
+    git!("clone", "-q", "file://#{repo}", dir)
+    fixture_commit(repo, "#{name}.plugin.zsh", "# #{name} v2\n")
+    dir
+  end
+
+  # Inside a git hook or `git rebase --exec`, GIT_DIR names another
+  # repository: the update must not fast-forward that one.
+  def test_update_ignores_git_dir_in_environment
+    print "Test 67: update acts on the plugin, not on the repository in GIT_DIR... "
+    reset_plugins
+    repo = fixture_repo("gdir")
+    out, st = run_wayu("plugin add #{fixture_url('gdir')}")
+    failures = []
+    failures << "add: #{out}" unless st.exitstatus == 0
+    fixture_commit(repo, "gdir.plugin.zsh", "# gdir v2\n")
+    victim = clone_one_behind("victim", "#{@tmp_home}/victim")
+    before = head_of(victim)
+
+    out, st = run_wayu_in(@tmp_home, "plugin", "update", "gdir",
+                          env: { "GIT_DIR" => "#{victim}/.git", "GIT_WORK_TREE" => victim })
+    dir = "#{@plugins_dir}/gdir"
+    failures << "update exit #{st.exitstatus}: #{out}" unless st.exitstatus == 0
+    failures << "plugin not updated: #{out}" unless head_of(dir) == head_of(repo)
+    failures << "the other repository moved" unless head_of(victim) == before
+    failures << "file of the other repository in the plugin" if File.exist?("#{dir}/victim.plugin.zsh")
+    check("GIT_DIR redirected the update", failures.empty?, failures.join("\n  "), st)
+  end
+
+  # A checkout that lost its .git, below a directory kept in git: git must
+  # not find and fast-forward the parent repository.
+  def test_update_refuses_checkout_without_git_dir
+    print "Test 68: update of a checkout without .git leaves a parent repository alone... "
+    reset_plugins
+    fixture_repo("nogit")
+    out, st = run_wayu("plugin add #{fixture_url('nogit')}")
+    failures = []
+    failures << "add: #{out}" unless st.exitstatus == 0
+    FileUtils.rm_rf("#{@plugins_dir}/nogit/.git")
+
+    parent = fixture_repo("parent")
+    begin
+      git!("init", "-q", "-b", "main", @data_dir)
+      git!("-C", @data_dir, "remote", "add", "origin", "file://#{parent}")
+      git!("-C", @data_dir, "fetch", "-q", "origin")
+      git!("-C", @data_dir, "reset", "-q", "--hard", "origin/main")
+      fixture_commit(parent, "parent.plugin.zsh", "# parent v2\n")
+      before = head_of(@data_dir)
+
+      out, st = run_wayu_in(@data_dir, "plugin", "update", "nogit")
+      failures << "update exited 0: #{out}" if st.exitstatus == 0
+      failures << "the parent repository moved: #{out}" unless head_of(@data_dir) == before
+      failures << "reported as updated: #{out}" if out.include?("✓ Updated")
+    ensure
+      FileUtils.rm_rf(["#{@data_dir}/.git", "#{@data_dir}/parent.plugin.zsh"])
+    end
+    check("update used the parent repository", failures.empty?, failures.join("\n  "), st)
+  end
+
+  # installed_path "" is "not installed": no git runs (it would run in the
+  # current directory), the named update exits 66 and --all goes on.
+  def test_update_refuses_entry_without_checkout
+    print "Test 69: update of an entry without a checkout exits 66 and runs no git... "
+    reset_plugins
+    fixture_repo("nopath")
+    present = fixture_repo("present")
+    failures = []
+    %w[nopath present].each do |name|
+      out, st = run_wayu("plugin add #{fixture_url(name)}")
+      failures << "add #{name}: #{out}" unless st.exitstatus == 0
+    end
+    config = JSON.parse(File.read("#{@data_dir}/plugins.json"))
+    config["plugins"].find { |p| p["name"] == "nopath" }["installed_path"] = ""
+    File.write("#{@data_dir}/plugins.json", JSON.pretty_generate(config))
+    fixture_commit(present, "present.plugin.zsh", "# present v2\n")
+    cwd = clone_one_behind("bystander", "#{@tmp_home}/bystander")
+    before = head_of(cwd)
+
+    [%w[plugin update nopath], %w[--dry-run plugin update nopath]].each do |args|
+      out, st = run_wayu_in(cwd, *args)
+      failures << "#{args.join(' ')} exit #{st.exitstatus}: #{out}" unless st.exitstatus == 66 &&
+        out.include?("has no checkout; run: wayu plugin restore") && !out.include?("Updating Plugin")
+    end
+
+    [%w[--dry-run plugin update --all], %w[plugin update --all]].each do |args|
+      out, st = run_wayu_in(cwd, *args)
+      failures << "#{args.join(' ')} exit #{st.exitstatus}: #{out}" unless st.exitstatus == 74 &&
+        out.include?("✗ Failed") && out.include?("no checkout; run: wayu plugin restore")
+    end
+
+    failures << "--all did not update the other plugin" unless head_of("#{@plugins_dir}/present") == head_of(present)
+    failures << "the repository in the current directory moved" unless head_of(cwd) == before
+    check("entry without a checkout", failures.empty?, failures.join("\n  "), nil)
   end
 end
 

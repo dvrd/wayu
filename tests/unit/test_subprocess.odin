@@ -183,3 +183,19 @@ test_run_command_timeout_stdin :: proc(t: ^testing.T) {
 	defer wayu.command_result_destroy(&e)
 	testing.expect(t, !e.timed_out && e.exit_code == 0)
 }
+
+@(test)
+test_run_command_captured_pipes_inherited :: proc(t: ^testing.T) {
+	// A helper left by Git can keep both pipes open after Git exits.
+	// Drain all foreground bytes and preserve the actual exit code.
+	r := wayu.run_command_timeout(
+		{"sh", "-c", "printf foreground; printf detail >&2; sleep 2 & exit 7"},
+		1000,
+	)
+	defer wayu.command_result_destroy(&r)
+
+	testing.expect(t, !r.timed_out && !r.ok)
+	testing.expect_value(t, r.exit_code, 7)
+	testing.expect_value(t, r.stdout, "foreground")
+	testing.expect_value(t, r.stderr, "detail")
+}

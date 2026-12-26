@@ -1,15 +1,10 @@
 # wayu configuration reference
 
-Everything wayu reads: `wayu.toml` (every table and key), what wayu manages
-for you (`entries.json`: PATH entries, aliases, constants; `functions/`,
-`scripts/`, `completions/`), the other files you may edit (`hooks.conf`,
-`plugins.json`, `extra.<ext>`, `tools.<ext>`, `alias-sources.conf`), where
-they live, and which files are generated.
+Edit `wayu.toml` to change settings, tools and the prompt. Run `wayu toml validate`
+to check your changes, then `wayu build` to apply them. Manage PATH entries,
+aliases and environment variables with the [CLI](cli.md#commands).
 
-- Commands and flags: [cli.md](cli.md).
-- Behavior changes between versions: [UPGRADING.md](UPGRADING.md).
-
-`<ext>` below is the shell's extension: `zsh`, `bash` or `fish`.
+In filenames, `<ext>` stands for `zsh`, `bash` or `fish`.
 
 ## Contents
 
@@ -213,12 +208,14 @@ After parsing, `wayu toml validate` also checks:
 | `[shell] type` (case-insensitive) is zsh, bash or fish | `Invalid shell: unknown (must be zsh, bash, or fish)` |
 | No `[paths]`, `[aliases]` or `[env]` (in any form): those entries live in `entries.json` | `Validation failed: line 4: [env] is not read from wayu.toml: its entries are managed with 'wayu const add' (stored in <data>/entries.json); move them there and delete the table` |
 | `shell`, `settings`, `tools`, `prompt` are tables (`[tools]`, not `[[tools]]` or `tools = ...`) | `Validation failed: line 1: [[tools]]: tools must be a table ([tools]), not an array of tables` |
+| Every key wayu reads has the type its table in this document gives (boolean, string, array of strings, table) | `Validation failed: line 5: settings.lazy_compinit must be true or false` |
 
 Keys and tables wayu does not read are warnings, not errors (see [Keys wayu
 does not read](#keys-wayu-does-not-read)).
 
-It does not check `[tools]` args (`wayu build` does) or `[prompt]`. Exit
-status: `0` valid, `65` invalid, `78` before `wayu init`.
+The types of `[tools]` and `[prompt]` keys are checked too; `[tools]` args
+are checked by `wayu build`, and the content of prompt formats is not
+checked. Exit status: `0` valid, `65` invalid, `78` before `wayu init`.
 
 ### `[shell]`
 
@@ -320,6 +317,18 @@ if neither history has a match. Cycling reuses Atuin results for the same prefix
   a single word, the shortest command name on `PATH` starting with it is
   suggested (ties: alphabetical), e.g. `no` → `node` if no `no…` command is
   shorter. No completion strategy beyond that.
+
+#### Generated zsh helpers
+
+In interactive zsh, `zsh-defer [-t seconds] [--] command [argument…]`
+queues a command for the line editor's next idle moment. It preserves
+the arguments, including empty strings. The timer runs in a child and
+the command runs in the current shell. For several commands or a pipeline,
+put the code in a function and defer the function by name.
+
+`wayu_compile` queues background bytecode compilation of `core.zsh`,
+`plugins.zsh` and `turbo.zsh` in the current setup's data directory.
+It uses the same snapshot checks and lock as `wayu build`.
 
 #### Syntax highlighting
 
@@ -478,6 +487,10 @@ For example `args = 'init "$HOME/x y" ~/z {a,b}'` generates
 core.zsh, `zoxide init bash` in core.bash and `zoxide init fish` in fish
 (`[tools]` load in fish too).
 
+The native shell also reads `zoxide init` arguments in an `evalcache`
+entry unless it is login-only. See [native jumps](cli.md#native-shell)
+for `--cmd`, `--no-cmd`, `--hook` and `_ZO_ECHO`.
+
 **Where they load** (see [Load order](#load-order)): eager evalcache tools
 before the prompt and plugins; all other non-login tools ("deferred") after
 the plugins; `login_only` tools after `tools.<ext>` and `extra.<ext>`.
@@ -520,10 +533,12 @@ styled (`[text](style)` is literal there); use module formats for that.
 words `bold`, `italic`, `underline`, `dim`, a color name (`black`, `red`,
 `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `orange`, `pink`,
 `purple`, `gray`/`grey`, `lime`, `teal`) or a 256-color number (`242`).
-Unknown words are ignored.
+Unknown words are ignored. A style applies to its own bracketed text only: it
+ends where the `]` text ends.
 
 **Module formats** use the `[text](style)` syntax plus the module's
-variables. Config text is always literal: `$(...)` in it never runs.
+variables. Config text such as `$(...)` never runs. Zsh still interprets `%` prompt
+escapes in configured text. Use `%%` for a literal percent sign in zsh.
 
 #### `[prompt.username]`
 
@@ -542,7 +557,7 @@ variables. Config text is always literal: `$(...)` in it never runs.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `format` | string | `"$localip"` | `$localip` = IPv4 address (`ipconfig getifaddr en0`, else `ip -4 route get 1`), computed at every prompt. |
+| `format` | string | `"$localip"` | `$localip` = IPv4 address (`ipconfig getifaddr en0`, else `ip -4 route get 1`), cached for up to 60 seconds in zsh and 20 prompts in fish. Changing directory refreshes it. |
 
 #### `[prompt.dir]`
 
@@ -554,7 +569,7 @@ variables. Config text is always literal: `$(...)` in it never runs.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `format` | string | `"on [$branch](magenta bold) "` | `$branch` = branch name, or the first 7 characters of the commit when detached. Read from `.git/HEAD` without running git (worktrees, submodules and `$GIT_DIR` included). |
+| `format` | string | `"on [$branch](magenta bold) "` | `$branch` = branch name, or the first 7 characters of the commit when detached. Zsh and fish read regular `.git` pointer and `HEAD` files with a size limit (4096 bytes in zsh, 4096 characters per line in fish). Worktrees, submodules and `$GIT_DIR` are supported. Reftable repositories use `git symbolic-ref` at prompt time. |
 
 #### `[prompt.character]`
 
@@ -579,6 +594,9 @@ kotlin = { format = "kt ", detect = ["*.kt", "build.gradle.kts"] }
 ```
 
 One line per project type: `name = { format = "...", detect = [...] }`.
+
+A context may also be written as its own table,
+`[prompt.contexts.<name>]`, with `format` and `detect` keys.
 
 | Field | Meaning |
 |---|---|
@@ -633,9 +651,9 @@ builtins, except `{localip}`. Differences:
   keys are not bound (a comment in core.fish says so).
 - `[prompt.contexts]` detection runs on `$PWD` changes; a glob matches with
   `*` only.
-- `async_rprompt` starts `fish --no-config` in the background per prompt
-  (only in a git work tree or a versioned context) and repaints on
-  `SIGUSR1`.
+- `async_rprompt` starts `fish --no-config` in the background in a git
+  work tree or a versioned context. It repaints when the worker exits.
+  Both zsh and fish run at most one worker at a time and skip stale results.
 
 ### `[scripts]`
 
@@ -700,23 +718,25 @@ file is renamed over `secrets.json`; if wayu is interrupted in between, the
 next command that reads the store finishes or undoes the rekey, whichever
 matches the stored key.
 
-At shell start `core.<ext>` sources the session cache
-`${XDG_RUNTIME_DIR:-${TMPDIR:-<data>/run}}/wayu-<uid>/secrets-<id>.<ext>`
-(single-quoted `export` / `set -gx` lines, `0600` in a `0700` dir you own)
-when it is newer than `secrets.json`, without forking in zsh (bash and fish
-run one `ls -ldn` to read the dir's mode). The dir must be yours, not a
-symlink and without group/other permission bits (else
-`<data>/run/wayu-<uid>` is used), and the file must
-be yours and not a symlink; with neither `XDG_RUNTIME_DIR` nor `TMPDIR` set
-the cache lives under `<data>/run` (`0700`), never in a shared `/tmp`. Otherwise it runs
-`wayu secrets cache` once to (re)write it. If the key is unavailable or a
-value does not decrypt, one `wayu: secrets not loaded: …` line goes to stderr
-and startup continues without the secrets. The cache holds the values in
-plaintext on disk until it is deleted: every change to `secrets.json`
-deletes it, and `wayu secrets lock` deletes it by hand. Both remove the
-caches of this data dir from every cache dir wayu wrote one to (each is
-recorded in `<data>/run/cache-dirs`), whatever `TMPDIR` / `XDG_RUNTIME_DIR`
-the deleting command runs with. Secret values are literal: no `$VAR` or `~`
+At shell start `core.<ext>` loads the cache
+`wayu-<uid>/secrets-<id>.<ext>` when it is newer than `secrets.json`.
+Wayu uses the first absolute path from `XDG_RUNTIME_DIR` and `TMPDIR`,
+then `<data>/run` as a fallback. A symlink, a different owner or any
+group or other access on the cache directory also triggers the fallback.
+Zsh checks the permissions internally. Bash and fish use `ls -ldn`.
+
+On a miss the shell runs `wayu secrets cache` once. The helper writes
+single-quoted `export` or `set -gx` lines to a private temporary file
+(`0600`) and publishes it in the same verified directory (`0700`).
+The shell checks the directory again and only sources a fresh regular
+file you own. It skips symlinks. If the helper cannot load the key or
+decrypt a value, the shell starts without secrets and prints a warning.
+
+The cache holds plaintext on disk and can outlive a login session.
+Every store change and `wayu secrets lock` remove caches, including
+interrupted writes, from directories recorded in `<data>/run/cache-dirs`.
+This includes directories used with a different `TMPDIR` or
+`XDG_RUNTIME_DIR`. Secret values are literal: no `$VAR` or `~`
 expansion.
 
 Decrypted values are never written to `core.<ext>`, `path_sync.<ext>`,
@@ -756,7 +776,7 @@ reading a newer version exits `78` naming the upgrade.
   a migrated store's data key is its 7.0 master key).
 - `key_id`: the data key's fingerprint, the first 8 bytes of
   HKDF-SHA256(key, info `wayu/secrets/key-id`) in lower-case hex.
-- `recipients` (at least one, sorted by name): `name` is 1-64 of
+- `recipients` (1–64, sorted by name): `name` is 1-64 of
   `A-Z a-z 0-9 . _ -`, unique; `recipient` an age X25519 recipient
   (bech32 `age1…`, unique; `age1pq1…` is reserved and refused); `stanza` the
   data key wrapped as in age's X25519 recipient type (HKDF-SHA256 with salt
@@ -784,16 +804,19 @@ reading a newer version exits `78` naming the upgrade.
   others (`78`); a changed salt fails like a wrong passphrase. The recovery
   passphrase is not machine-bound: `recipient rm` does not change it, so
   replace it (`recovery rm --yes`, `recovery add`) when the removed machine
-  knew it.
+  knew it. Recovery verifies the passphrase against the sealed identity.
+  Installing a new key also requires its fingerprint from a trusted machine
+  or your offline record and `--yes`.
 - Strict like version 1: unknown fields (at any level), duplicate keys,
-  names or recipients, a bad `key_id`, an empty recipient list or more than
+  names or recipients, a bad `key_id`, a recipient count outside 1–64 or more than
   16 rotations make the file malformed (`78`).
 
 What each machine verified is kept after the cached key in its master-key
 item (the backend's item, or `secret.key`), never in `secrets.json`:
 `;v=2;r=NAME:age1…,…;x=NAME:age1…,…;s=KEYID,…` — it has read version 2,
 the recipients it last verified, the ones it saw removed and the data keys
-it replaced (32 kept). From then on a version 1 `secrets.json` (a
+it replaced (32 kept). Wayu limits the encoded key and local state to
+16 KiB including the trailing newline. From then on a version 1 `secrets.json` (a
 downgrade) and a store under a replaced key (a rollback) are errors (`78`)
 naming the fix, and wayu 7.0 cannot read that item (it reads only the key
 of a one-machine item, which has no state). Not detected: an older copy of
@@ -873,7 +896,7 @@ into `core.<ext>`. They are not read from `wayu.toml`; a `[paths]`,
 
 | Field | Meaning |
 |---|---|
-| `version` | The number `1` (required). Any other value, `"1"` or `1.0` is an error. |
+| `version` | The number `1` (required). A larger integer requires a newer wayu. Other values, including `"1"` and `1.0`, are invalid. |
 | `paths[]` | `{"key", "dir"}`: PATH entries, highest priority first. `key`: letters, digits, `_`; `dir`: non-empty, no `:` or newline. |
 | `aliases[]` | `{"name", "value"}`: aliases. `name` follows the [alias name rule](#aliases); `value` must not be blank. Optionally `"host_only": true` (written only when true): zsh, bash and fish define the alias, the native shell does not (`wayu alias add --host-only`). |
 | `env[]` | `{"name", "value"}`: constants (exported variables), in export order. `name`: letters, digits, `_`, not starting with a digit. An encrypted one is `{"name", "secret": true}` (no `value`), optionally `"run_only": true`. |
@@ -883,7 +906,8 @@ into `core.<ext>`. They are not read from `wayu.toml`; a `[paths]`,
 - **Writes** are atomic (temp file + rename, symlinks kept), under the lock
   shared by concurrent wayu commands, owner-only (`0600`), pretty-printed with
   one entry per line, in stable order: a write changes only the entries it
-  touches. Each write is backed up first (`wayu backup restore entries`).
+  touches. The state before a write is backed up first, unless the newest
+  backup already holds it (`wayu backup restore entries`).
 - **Reading is strict.** A missing file is an empty store. Anything else
   must be exactly one JSON document (nothing after it, no trailing commas, no
   key twice in an object, valid UTF-8, no NUL character) that fits the table
@@ -960,9 +984,9 @@ is `eval 'command' (string escape -- $argv)` (what fish's `alias` defines, but
 the command is never parsed as code when the function is defined; arguments
 pass through literally).
 The command is single-quoted and stored verbatim, so `$VAR` in it expands when
-the alias runs. Aliases are emitted sorted by name, last in `core.<ext>`
-(after plugins and tools), so an alias never breaks a function wayu or a
-plugin defines.
+the alias runs. Wayu emits aliases in name order at the end of `core.<ext>`.
+With `defer_plugins = true` in Zsh, plugin loading happens after the first
+prompt, so a plugin can still replace one of those aliases.
 
 ### Constants
 
@@ -989,6 +1013,18 @@ named variables expand; every other character, `$` included, is literal:
 | `$1`, `$$`, `$?`, `$%`, a trailing `$`, an unclosed `${` | literal | literal |
 | `$(cmd)`, `` `cmd` `` | literal (never run) | literal |
 | `"`, `\` | literal | literal |
+
+In `${NAME#pattern}`, `${NAME%pattern}` and `${NAME/pattern/text}`, use
+`*`, `?` and `[…]` for wildcards. Both shells treat `( ) | < > ^ ~ #` as
+plain pattern characters. A single quote works in a default or pattern.
+An expression with a single quote in replacement text stays literal.
+An `&` in replacement text can expand to the matched text on bash 5.2
+and later. Bash 3.2 and zsh keep the `&`.
+
+The native shell expands the leading tilde, `$NAME`, `${NAME}`, `${#NAME}`
+and the default and alternate operators (`-`, `:-`, `+` and `:+`) in store
+order. Other braced forms remain literal. Native sessions skip encrypted
+entries. Use `wayu secrets run` to supply those to one command.
 
 The text inside an expanding `${NAME:-...}` follows the same rules, so
 `${X:-$(cmd)}` never runs `cmd`.
@@ -1051,6 +1087,7 @@ Placeholder quoting:
 |---|---|
 | Unquoted: `echo Adding {path}` | Replaced by `"${WAYU_HOOK_PATH}"`: the value is one word, never parsed as code. |
 | Inside `'...'`: `sh -c 'echo {path}'` | Left as `"${WAYU_HOOK_PATH}"` for the inner shell, which expands it quoted. |
+| Inside a command substitution | Refused. Pass the value in the matching `WAYU_HOOK_*` environment variable. |
 | Inside `"..."`, also within `'...'`: `sh -c "echo {value}"`, `sh -c 'sh -c "echo {value}"'` | Refused. Any wayu operation that would run hooks exits `78` before writing anything and names the line; `wayu hooks` marks it `INVALID`. Use `"$WAYU_HOOK_VALUE"` when you need double quotes. |
 
 Hooks run with `sh -c`, stdin on `/dev/null`; their exit status is ignored.
@@ -1103,7 +1140,7 @@ use `plugin update` explicitly to advance them. See [cli.md](cli.md#wayu-plugin)
 
 | Field | Type | Meaning |
 |---|---|---|
-| `version` | string | `"1.0"`. |
+| `version` | string | `"1.0"`. An omitted version defaults to `"1.0"`. For a newer version, upgrade wayu before reading or changing this file. |
 | `last_updated` | string | Set by wayu on every write. |
 | `plugins[].name` | string | Required, unique: one path component, not starting with `-`. |
 | `plugins[].display_name` | string | Alternative name accepted by `plugin get/enable/...`. |
@@ -1127,7 +1164,11 @@ Auto-detected entry file (no `use`): the first that exists of
 `<name>.plugin.<ext>`, `<name>.<ext>`, `<name>-init.<ext>`, `init.<ext>`,
 `plugin.<ext>`, then `<name>.zsh-theme` (zsh) and `<name>.plugin.sh`,
 `<name>.sh` (zsh, bash); otherwise every top-level `*.<ext>` (zsh: then
-`*.zsh-theme`). fish also loads `conf.d/*.fish` and `functions/*.fish`.
+`*.zsh-theme`). fish also loads `conf.d/*.fish` and `functions/*.fish`
+from real directories. Matches within each directory load in filename order,
+including files selected with `--use`. The checkout and its `.git` must
+belong to the current user. Wayu creates the plugins directory and new
+checkouts with mode 0700.
 
 ### extra.\<ext\> and tools.\<ext\>
 
@@ -1212,7 +1253,7 @@ every shell initialized in the data dir.
 | `init.<ext>` | Entry point your rc file sources: loads `core.<ext>` (prints a hint to run `wayu build` when it is missing). Written by `wayu init`. An unmodified copy of the current or previous template is replaced when the template changes (backup first); an edited one is kept, with a warning. |
 | `core.<ext>` | Everything `init.<ext>` loads, precomputed from `wayu.toml` and `entries.json` (zsh also `core.zsh.zwc`, compiled in the background). |
 | `path_sync.<ext>` | The PATH entry list (after `bin/` when it holds a script); line 1 is its signature. The prompt hook re-sources it when the signature changes. |
-| `turbo.<ext>` | zsh/bash. Same content as `core.<ext>`, refreshed with it, only if it exists (created by `wayu export`). |
+| `turbo.<ext>` | zsh, bash and fish. Same content as `core.<ext>`, refreshed with it, only if it exists (created by `wayu export`). |
 | `plugins.<ext>` | Plugin loader, regenerated on any `plugin` change and by `wayu init`. |
 | `plugins/config.zsh` | `[autosuggest] accept_keybind` bindings. |
 | `secrets.json` | Encrypted constants (see [`[secrets]`](#secrets)); written by `wayu const add --secret`, `const rm`, `secrets rekey` and the multi-machine `secrets recipient` / `recovery` commands (experimental). Not generated from wayu.toml. |

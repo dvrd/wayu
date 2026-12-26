@@ -72,7 +72,7 @@ cli_colors :: proc(t: ^testing.T) {
 	}
 	set_cli_env(&cli, "NO_COLOR", "")
 	set_cli_env(&cli, "FORCE_COLOR", "1")
-	_, out, _, err := os.process_exec(
+	_, out, _, err := capture_command(
 		{command = {cli.binary, "path", "list"}, env = cli.env},
 		context.temp_allocator,
 	)
@@ -81,7 +81,7 @@ cli_colors :: proc(t: ^testing.T) {
 		err == nil && strings.contains(string(out), "\x1b"),
 		"forced stdout missing color",
 	)
-	_, _, errout, err2 := os.process_exec(
+	_, _, errout, err2 := capture_command(
 		{command = {cli.binary, "path", "get", "/nope"}, env = cli.env},
 		context.temp_allocator,
 	)

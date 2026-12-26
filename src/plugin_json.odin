@@ -22,6 +22,33 @@ get_plugins_dir :: proc() -> string {
 	return fmt.aprintf("%s/plugins", wayu.data)
 }
 
+PLUGINS_FORMAT_VERSION :: "1.0"
+
+plugin_json_version_problem :: proc(version: string) -> string {
+	if version == "" || version == PLUGINS_FORMAT_VERSION do return ""
+	major, dot, minor := strings.partition(version, ".")
+	if dot != "" && len(major) > 0 && len(minor) > 0 {
+		valid := true
+		for c in version {
+			if c != '.' && (c < '0' || c > '9') do valid = false
+		}
+
+		// Compare decimal components without overflowing on long inputs.
+		if valid && !strings.contains(minor, ".") {
+			m := strings.trim_left(major, "0")
+			if len(m) > 1 || m > "1" || (m == "1" && strings.trim_left(minor, "0") != "") {
+				return newer_data_version(version, PLUGINS_FORMAT_VERSION)
+			}
+		}
+	}
+
+	return fmt.tprintf(
+		"unsupported version %q: \"version\" must be %q",
+		version,
+		PLUGINS_FORMAT_VERSION,
+	)
+}
+
 // Read JSON5 configuration file
 read_plugin_config_json :: proc(relocate := false) -> (config: PluginConfigJSON, ok: bool) {
 	sync.lock(&_plugins_json_mutex)
@@ -32,7 +59,7 @@ read_plugin_config_json :: proc(relocate := false) -> (config: PluginConfigJSON,
 
 	if !os.exists(config_file) {
 		// Return empty config on first run
-		config.version = strings.clone("1.0")
+		config.version = strings.clone(PLUGINS_FORMAT_VERSION)
 		config.last_updated = get_iso8601_timestamp()
 		config.plugins = make([dynamic]PluginMetadata)
 		return config, true
@@ -70,6 +97,15 @@ read_plugin_config_json :: proc(relocate := false) -> (config: PluginConfigJSON,
 		}
 
 		return config, false
+	}
+
+	if problem := plugin_json_version_problem(config.version); problem != "" {
+		fmt.eprintfln("Error: Invalid plugins.json (%s): %s", config_file, problem)
+		return config, false
+	}
+
+	if config.version == "" {
+		config.version = strings.clone(PLUGINS_FORMAT_VERSION)
 	}
 
 	// plugins.json may be hand-edited or synced from a dotfiles repo, and
@@ -149,6 +185,16 @@ json5_max_depth :: proc(data: []byte) -> int {
 	return deepest
 }
 
+// Marshal to JSON5 with pretty printing
+PLUGIN_MARSHAL_OPTIONS :: json.Marshal_Options {
+	pretty         = true,
+	use_spaces     = true,
+	spaces         = 2,
+	spec           = .JSON5,
+	// "shell": "ZSH" instead of "shell": 0 — readable when hand-edited.
+	use_enum_names = true,
+}
+
 // Write JSON5 configuration file
 write_plugin_config_json :: proc(config: ^PluginConfigJSON) -> bool {
 	sync.lock(&_plugins_json_mutex)
@@ -160,17 +206,7 @@ write_plugin_config_json :: proc(config: ^PluginConfigJSON) -> bool {
 	}
 	config.last_updated = get_iso8601_timestamp()
 
-	// Marshal to JSON5 with pretty printing
-	marshal_options := json.Marshal_Options {
-		pretty         = true,
-		use_spaces     = true,
-		spaces         = 2,
-		spec           = .JSON5,
-		// "shell": "ZSH" instead of "shell": 0 — readable when hand-edited.
-		use_enum_names = true,
-	}
-
-	data, marshal_err := json.marshal(config^, marshal_options)
+	data, marshal_err := json.marshal(config^, PLUGIN_MARSHAL_OPTIONS)
 	if marshal_err != nil {
 		fmt.eprintfln("Error: Failed to marshal config: %v", marshal_err)
 		return false
@@ -451,7 +487,7 @@ plugin_installed_path_problem :: proc(path: string, plugins_dir: string) -> stri
 	   clean_path[:strings.last_index_byte(clean_path, '/')] != clean_root {
 		return fmt.tprintf("'%s' is outside the plugins directory %s", path, clean_root)
 	}
-	return ""
+	return plugin_owner_problem(clean_path)
 }
 
 // Git operations

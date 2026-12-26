@@ -58,7 +58,7 @@ cli_streams :: proc(t: ^testing.T, cli: CLI, args: ..string) -> (out, errout: st
 	cmd := make([dynamic]string, context.temp_allocator)
 	append(&cmd, cli.binary)
 	append(&cmd, ..args)
-	state, stdout, stderr, err := os.process_exec(
+	state, stdout, stderr, err := capture_command(
 		{command = cmd[:], env = cli.env},
 		context.temp_allocator,
 	)

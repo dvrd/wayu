@@ -143,6 +143,190 @@ Y = "2"
 	testing.expectf(t, len(clean) == 0, "known keys must not be reported: %v", clean)
 }
 
+// A value of another type than its reader takes is ignored by the reader, so
+// the schema check reports it as an error.
+@(test)
+test_toml_schema_types :: proc(t: ^testing.T) {
+	rows := [][2]string {
+		{"version = 2\n", "version must be a string"},
+		{"[shell]\ntype = 5\n", "shell.type must be a string"},
+		{"[settings]\nlazy_compinit = \"true\"\n", "settings.lazy_compinit must be true or false"},
+		{"[settings]\ndefer_plugins = \"yes\"\n", "settings.defer_plugins must be true or false"},
+		{"[settings]\ncompinit_guard = 0\n", "settings.compinit_guard must be true or false"},
+		{"[settings]\nauto_optimize = 1\n", "settings.auto_optimize must be true or false"},
+		{
+			"[settings]\nautosuggestions_accept_keys = \"^Y\"\n",
+			"settings.autosuggestions_accept_keys must be an array of strings",
+		},
+		{
+			"[settings]\nautosuggestions_accept_keys = [\"^Y\", 5]\n",
+			"settings.autosuggestions_accept_keys must be an array of strings",
+		},
+		{"[prompt]\nenabled = \"true\"\n", "prompt.enabled must be true or false"},
+		{"[prompt]\nvi_mode = 1\n", "prompt.vi_mode must be true or false"},
+		{"[prompt]\nformat = true\n", "prompt.format must be a string"},
+		{
+			"[prompt.username]\nshow_always = \"no\"\n",
+			"prompt.username.show_always must be true or false",
+		},
+		{"[prompt.dir]\nformat = 3\n", "prompt.dir.format must be a string"},
+		{
+			"[prompt.character]\nsuccess_symbol = 1\n",
+			"prompt.character.success_symbol must be a string",
+		},
+		{
+			"[prompt.interactive]\ntransient_enabled = \"on\"\n",
+			"prompt.interactive.transient_enabled must be true or false",
+		},
+		{
+			"[prompt.interactive]\ntoggle_key = 7\n",
+			"prompt.interactive.toggle_key must be a string",
+		},
+		{"[prompt.contexts]\nnode = \"x\"\n", "prompt.contexts.node must be a table"},
+		{
+			"[prompt.contexts]\nnode = { format = 1 }\n",
+			"prompt.contexts.node.format must be a string",
+		},
+		{
+			"[prompt.contexts.node]\ndetect = \"package.json\"\n",
+			"prompt.contexts.node.detect must be an array of strings",
+		},
+		{"[tools]\nzoxide = \"init zsh\"\n", "tools.zoxide must be a table"},
+		{"[tools]\nzoxide = { args = 5 }\n", "tools.zoxide.args must be a string"},
+		{"[tools.zoxide]\neager = \"yes\"\n", "tools.zoxide.eager must be true or false"},
+		{
+			"[tools.zoxide]\nhook_commands = [\"a\", 1]\n",
+			"tools.zoxide.hook_commands must be an array of strings",
+		},
+		{"tools.zoxide.kind = 1\n", "tools.zoxide.kind must be a string"},
+	}
+
+	for row in rows {
+		issues := wayu.toml_content_schema_issues(row[0])
+		line := strings.count(row[0], "\n")
+		testing.expectf(
+			t,
+			len(issues) == 1 &&
+			issues[0].is_error &&
+			issues[0].line == line &&
+			issues[0].msg == row[1],
+			"%q: want error %q on line %d, got %v",
+			row[0],
+			row[1],
+			line,
+			issues,
+		)
+	}
+
+	two := wayu.toml_content_schema_issues("[tools]\nzoxide = { eager = 1, args = 5 }\n")
+	testing.expect_value(t, len(two), 2)
+	if len(two) == 2 {
+		testing.expect_value(t, two[0].msg, "tools.zoxide.args must be a string")
+		testing.expect_value(t, two[1].msg, "tools.zoxide.eager must be true or false")
+		for is in two {
+			testing.expect_value(t, is.line, 2)
+			testing.expect(t, is.is_error)
+		}
+	}
+
+	// Every key wayu reads, with the type its reader takes: no issue.
+	full := wayu.toml_content_schema_issues(
+		`version = "1.0"
+
+[shell]
+type = "zsh"
+
+[autosuggest]
+enabled = true
+accept_keybind = "ctrl+y"
+style = "fg=8"
+
+[settings]
+autosuggest = true
+autosuggest_style = "fg=8"
+autosuggestions_accept_keys = ["^Y"]
+auto_optimize = false
+compinit_guard = true
+defer_plugins = false
+highlight = true
+highlight_styles = { command = "fg=green" }
+lazy_compinit = false
+capture_bytes = 1
+undo_bytes = 0
+history_bytes = 1
+history_entries = 1
+
+[scripts]
+default_lang = "bash"
+
+[secrets]
+backend = "file"
+
+[tools]
+zoxide = { kind = "evalcache", args = "init zsh" }
+atuin  = { args = "init zsh --disable-up-arrow", eager = true }
+nvm    = { kind = "nvm" }
+sdk    = { kind = "lazy", init_script = "~/.sdkman/bin/sdkman-init.sh", hook_commands = ["sdk"] }
+keychain = { args = "--eval --quiet id_ed25519", login_only = true }
+
+[prompt]
+enabled = true
+vi_mode = false
+format  = "{username}{dir}{git_branch}[{language_context}](yellow){character} "
+
+[prompt.username]
+show_always = true
+format = "[$user](white bold) in "
+
+[prompt.hostname]
+format = "$hostname"
+
+[prompt.localip]
+format = "$localip"
+
+[prompt.dir]
+format = "[$dir](cyan bold) "
+
+[prompt.git_branch]
+format = "on [$branch](magenta bold) "
+
+[prompt.character]
+success_symbol = "[>](green)"
+error_symbol   = "[x](red)"
+vimcmd_symbol = "[<](green)"
+vimcmd_visual_symbol = "[<](yellow)"
+vimcmd_replace_symbol = "[<](red)"
+
+[prompt.contexts]
+rust   = { format = "rs $version ", detect = ["Cargo.toml"] }
+kotlin = { format = "kt ", detect = ["*.kt", "build.gradle.kts"] }
+
+[prompt.interactive]
+toggle_enabled = true
+toggle_key = "^G"
+transient_enabled = true
+vi_mode_indicator = true
+context_aware = true
+async_rprompt = true
+rprompt_format = "[ {git_pending}](242)"
+`,
+	)
+	testing.expectf(t, len(full) == 0, "a correct file has no issue: %v", full)
+
+	table := wayu.toml_content_schema_issues(
+		"[prompt.contexts.node]\nformat = \"n \"\ndetect = [\"package.json\"]\n",
+	)
+	testing.expectf(t, len(table) == 0, "a context table is read: %v", table)
+
+	bogus := wayu.toml_content_schema_issues("[prompt.contexts.node]\nbogus = 1\n")
+	testing.expect_value(t, len(bogus), 1)
+	if len(bogus) == 1 {
+		testing.expect_value(t, bogus[0].msg, "unknown key prompt.contexts.node.bogus (ignored)")
+		testing.expect_value(t, bogus[0].line, 2)
+		testing.expect(t, !bogus[0].is_error)
+	}
+}
+
 // [paths]/[aliases]/[env] live in entries.json: in wayu.toml they are schema
 // errors that name the command which manages them.
 @(test)

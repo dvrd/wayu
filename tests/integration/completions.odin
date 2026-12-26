@@ -122,3 +122,91 @@ t wayu alias ""
 		out,
 	)
 }
+
+@(test)
+completion_names_stay_inside :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	expect_exit(t, cli, 0, "init", "--shell", "zsh")
+	src := fmt.tprintf("%s/src", cli.home)
+	write_fixture(t, src, "sample")
+	expect_exit(t, cli, 0, "alias", "add", "saved", "echo saved")
+	data := fmt.tprintf("%s/.local/share/wayu", cli.home)
+	file := fmt.tprintf("%s/entries.json", data)
+	before := read_fixture(t, file)
+	for name in ([]string{"../escape.fish", "a/b", "..", "", "x\ny"}) {
+		expect_exit(t, cli, 65, "completions", "add", name, src)
+	}
+
+	expect_exit(
+		t,
+		cli,
+		65,
+		"completions",
+		"add",
+		"../escape.fish",
+		fmt.tprintf("%s/missing", cli.home),
+	)
+	testing.expect(t, !os.exists(fmt.tprintf("%s/escape.fish", data)))
+	for name in ([]string{"../entries.json", "../escape.fish", "x\ny"}) {
+		expect_exit(t, cli, 65, "completions", "rm", name)
+	}
+
+	testing.expect_value(t, read_fixture(t, file), before)
+	expect_exit(t, cli, 0, "completions", "add", "ok.name", src)
+	expect_exit(t, cli, 0, "completions", "rm", "ok.name")
+	testing.expect(t, !os.exists(fmt.tprintf("%s/completions/_ok.name", data)))
+}
+
+@(test)
+completions_fpath_add_is_absolute :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	expect_exit(t, cli, 0, "init", "--shell", "zsh")
+	probe := cli
+	probe.binary = "/bin/sh"
+	dir := strings.trim_space(
+		checked_cli(t, probe, "-c", `cd "$HOME" && mkdir -p proj/comp && cd proj && pwd -P`),
+	)
+	for i in 0 ..< 2 {
+		out := checked_cli(
+			t,
+			probe,
+			"-c",
+			`cd "$HOME/proj" && exec "$1" completions fpath add comp`,
+			"sh",
+			cli.binary,
+		)
+		if i == 1 {
+			testing.expect(t, strings.contains(out, "Already on the managed fpath"))
+		}
+
+		testing.expect_value(
+			t,
+			strings.trim_space(checked_cli(t, cli, "completions", "fpath", "list")),
+			fmt.tprintf("%s/comp", dir),
+		)
+	}
+
+	_ = checked_cli(
+		t,
+		probe,
+		"-c",
+		`cd "$HOME/proj" && exec "$1" completions fpath rm comp`,
+		"sh",
+		cli.binary,
+	)
+	testing.expect(
+		t,
+		strings.contains(checked_cli(t, cli, "completions", "fpath", "list"), "No managed"),
+	)
+	expect_exit(t, cli, 65, "completions", "fpath", "add", "x\x1b")
+	write_fixture(
+		t,
+		fmt.tprintf("%s/.local/share/wayu/entries.json", cli.home),
+		`{"version":1,"paths":[],"aliases":[],"env":[],"fpath":["rel/dir"]}`,
+	)
+	expect_exit(t, cli, 0, "completions", "fpath", "rm", "rel/dir")
+}

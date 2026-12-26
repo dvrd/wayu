@@ -95,7 +95,7 @@ native_deferred_stdin :: proc(t: ^testing.T) {
 			{"defer echo cleaned\necho body\nsh -c 'exit 17'\necho unreachable\n", 17},
 		}) {
 		write_fixture(t, path, example.body)
-		state, out, _, err := os.process_exec(
+		state, out, _, err := capture_command(
 			{
 				command = []string{"/bin/sh", "-c", `exec "$1" <"$2"`, "sh", cli.binary, path},
 				env = cli.env,

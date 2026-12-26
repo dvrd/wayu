@@ -166,24 +166,35 @@ native_job_wait :: proc(
 	failed_stage: ^int = nil,
 ) -> int {
 	if s.terminal {
-		if resume && posix.tcsetpgrp(0, job.group) != .OK {
+		if resume && posix.tcsetpgrp(s.tty, job.group) != .OK {
 			fmt.eprintln("wayu: cannot give job the terminal")
 			return 1
 		}
 		if resume && job.has_modes {
-			posix.tcsetattr(0, .TCSANOW, &job.modes)
+			posix.tcsetattr(s.tty, .TCSANOW, &job.modes)
 		}
 	}
+
 	defer if s.terminal {
-		posix.tcsetpgrp(0, posix.getpgrp())
-		posix.tcsetattr(0, .TCSANOW, &s.modes)
+		posix.tcsetpgrp(s.tty, posix.getpgrp())
+		// A successful foreground program (notably stty) may have deliberately
+		// changed the modes. A stopped or killed job must not leave us raw.
+		if native_job_done(job) && native_job_status(job) == 0 {
+			modes: posix.termios
+			if posix.tcgetattr(s.tty, &modes) == .OK {
+				s.modes = modes
+			}
+		} else {
+			posix.tcsetattr(s.tty, .TCSANOW, &s.modes)
+		}
 	}
+
 	if resume && !native_job_resume(job) {
 		return 1
 	}
 	native_job_update(job, true)
 	if s.terminal && !native_job_done(job) {
-		job.has_modes = posix.tcgetattr(0, &job.modes) == .OK
+		job.has_modes = posix.tcgetattr(s.tty, &job.modes) == .OK
 	}
 	if s.terminal {
 		for member in job.members {
@@ -255,9 +266,9 @@ native_wait_target :: proc(s: ^Native_Session, target: string) -> int {
 			continue
 		}
 
-		native_job_update(&job, true, s.terminal)
-		if s.terminal && intrinsics.volatile_load(&native_interrupted) {
-			return 130
+		native_job_update(&job, true, true)
+		if intrinsics.volatile_load(&native_interrupted) {
+			return 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
 		}
 
 		if !native_job_done(&job) {
@@ -289,7 +300,7 @@ native_jobs_command :: proc(s: ^Native_Session, args: []string) -> int {
 			result := 0
 			for target in args[1:] {
 				result = native_wait_target(s, target)
-				if s.terminal && intrinsics.volatile_load(&native_interrupted) {
+				if intrinsics.volatile_load(&native_interrupted) {
 					break
 				}
 			}
@@ -299,9 +310,9 @@ native_jobs_command :: proc(s: ^Native_Session, args: []string) -> int {
 
 		result := 0
 		for &job in s.jobs {
-			native_job_update(&job, true, s.terminal)
-			if s.terminal && intrinsics.volatile_load(&native_interrupted) {
-				return 130
+			native_job_update(&job, true, true)
+			if intrinsics.volatile_load(&native_interrupted) {
+				return 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
 			}
 
 			if !native_job_done(&job) {

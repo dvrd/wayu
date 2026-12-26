@@ -20,14 +20,13 @@ handle_plugin_restore :: proc(args: []string) {
 // saved, remove only directories this invocation created; existing working
 // trees and the imported plugins.json remain untouched.
 plugin_restore :: proc() -> (int, string) {
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	lock := plugin_lock()
+	defer if lock != nil do os.close(lock)
+
 	config, ok := read_plugin_config_json(relocate = true)
 	defer cleanup_plugin_config_json(&config)
 	if !ok do return EXIT_CONFIG, "Cannot restore invalid plugins.json"
-	if config.version != "1.0" {
-		return EXIT_CONFIG, "Unsupported plugins.json version; upgrade wayu before restoring"
-	}
+
 	if len(config.plugins) == 0 {
 		print_info("No plugins to restore")
 		return EXIT_SUCCESS, ""
@@ -51,10 +50,14 @@ plugin_restore :: proc() -> (int, string) {
 					p.name,
 				)
 			}
-			origin := capture_command(
-				git_argv("-C", p.installed_path, "config", "--get", "remote.origin.url"),
+			origin, read_ok := git_value(
+				p.installed_path,
+				"config",
+				"--local",
+				"--get",
+				"remote.origin.url",
 			)
-			matches := origin == p.url
+			matches := read_ok && origin == p.url
 			delete(origin)
 			if !matches {
 				return EXIT_CONFIG, fmt.tprintf(
@@ -102,8 +105,8 @@ plugin_restore :: proc() -> (int, string) {
 
 	plugins_dir := get_plugins_dir()
 	defer delete(plugins_dir)
-	if err := make_wayu_dir(plugins_dir); err != nil {
-		return EXIT_CANTCREAT, fmt.tprintf("Cannot create plugins directory: %v", err)
+	if private, problem := private_dir_ensure(plugins_dir); !private {
+		return EXIT_CANTCREAT, problem
 	}
 	created := make([dynamic]string)
 	saved := false
@@ -128,6 +131,10 @@ plugin_restore :: proc() -> (int, string) {
 			return EXIT_IOERR, message
 		}
 		delete(err)
+		if private, problem := private_dir_ensure(p.installed_path); !private {
+			return EXIT_IOERR, problem
+		}
+
 		loadable := plugin_loadable_shells(p.name, p.installed_path, p.use[:])
 		if !plugin_compat_loads_any(p.shell, loadable) {
 			return EXIT_DATAERR, fmt.tprintf(
@@ -137,11 +144,23 @@ plugin_restore :: proc() -> (int, string) {
 		}
 		// Preserve branch/tag/pin and every user setting. Store the full SHA
 		// so the next reconstruction can select the same revision exactly.
+		commit, verified := git_value(p.installed_path, "rev-parse", "HEAD")
+		if !verified || !is_valid_commit_sha(commit) {
+			delete(commit)
+			return EXIT_IOERR, fmt.tprintf("Cannot verify restored commit of '%s'", p.name)
+		}
+
 		delete(p.git.commit)
-		p.git.commit = capture_command(git_argv("-C", p.installed_path, "rev-parse", "HEAD"))
+		p.git.commit = commit
 		print_success("Restored plugin '%s'", p.name)
 	}
-	if err := plugin_config_save(&config); err != "" do return EXIT_CANTCREAT, err
+	if !config_lock_acquire() {
+		return EXIT_IOERR, "Cannot lock the configuration to restore plugins"
+	}
+
+	defer config_lock_release()
+
+	if err := plugin_config_save(&config); err != "" do return EXIT_IOERR, err
 	saved = true
 	verified, valid := read_plugin_config_json()
 	cleanup_plugin_config_json(&verified)

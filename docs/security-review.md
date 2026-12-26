@@ -1,8 +1,7 @@
-# Multi-machine secrets: independent review brief
+# Independent review of multi-machine secrets
 
-Status: **independent review pending**. The version 2 protocol remains
-experimental. Repository tests, sanitizer runs and this brief are preparation
-for review; they are not an independent assessment or cryptographic sign-off.
+Sharing an encrypted store between machines is **experimental**. Independent
+review is pending. This brief describes what the review needs to cover.
 
 ## Scope and trust boundaries
 

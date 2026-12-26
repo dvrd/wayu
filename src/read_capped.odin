@@ -1,5 +1,6 @@
 package wayu
 
+import "core:io"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
@@ -14,6 +15,7 @@ Read_Capped_Error :: enum {
 	Not_Found,
 	Not_Regular, // a directory, FIFO, socket or device
 	Too_Large,
+	Denied, // the open failed with EACCES or EPERM
 	Io,
 }
 
@@ -32,7 +34,14 @@ read_file_capped :: proc(
 	assert(max_bytes >= 0)
 	fd := posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.NONBLOCK, .CLOEXEC})
 	if fd < 0 {
-		return nil, .Not_Found if posix.errno() == .ENOENT else .Io
+		#partial switch posix.errno() {
+		case .ENOENT:
+			return nil, .Not_Found
+		case .EACCES, .EPERM:
+			return nil, .Denied
+		}
+
+		return nil, .Io
 	}
 	defer posix.close(fd)
 
@@ -135,6 +144,8 @@ read_entire_file_capped :: proc(
 		return nil, os.General_Error.Invalid_File
 	case .Too_Large:
 		return nil, os.Platform_Error(posix.Errno.EFBIG)
+	case .Denied:
+		return nil, io.Error.Permission_Denied
 	case .Io:
 		return nil, os.Platform_Error(posix.Errno.EIO)
 	}

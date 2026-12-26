@@ -6,11 +6,14 @@ W=${1:-$PWD/bin/wayu}
 fails=0
 for B in /bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash; do
   [ -x "$B" ] || continue
+  # The Bash under test expands these expressions.
+  # shellcheck disable=SC2016
   V=$("$B" -c 'echo $BASH_VERSION')
-  H=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/wayu-bash-trial.XXXXXX")" && pwd)
-  mkdir -p "$H/bin-a" "$H/.config/wayu"
-  printf '[secrets]\nbackend = "file"\n' > "$H/.config/wayu/wayu.toml"
-  run() { env -i HOME="$H" PATH="$(dirname "$W"):/usr/bin:/bin" SHELL="$B" TERM=xterm-256color NO_COLOR=1 "$@"; }
+  H=$(mktemp -d "${TMPDIR:-/tmp}/wayu-bash-trial.XXXXXX") || exit 1
+  H=$(cd "$H" && pwd -P) || exit 1
+  mkdir -p "$H/bin-a" "$H/.config/wayu" "$H/tmp" || exit 1
+  printf '[secrets]\nbackend = "file"\n' > "$H/.config/wayu/wayu.toml" || exit 1
+  run() { env -i HOME="$H" TMPDIR="$H/tmp" PATH="$(dirname "$W"):/usr/bin:/bin" SHELL="$B" TERM=xterm-256color NO_COLOR=1 "$@"; }
   ok() { if [ "$1" = 0 ]; then echo "  ok    $2"; else echo "  FAIL  $2"; fails=$((fails + 1)); fi; }
   echo "bash $V ($B)"
   run "$W" init --shell bash >/dev/null 2>&1;                   ok $? "init"
@@ -20,6 +23,7 @@ for B in /bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash; do
   run "$W" --shell bash const add TRIAL_CONST hello >/dev/null 2>&1; ok $? "const add"
   printf 'fake-trial-secret\n' | run "$W" --shell bash const add TRIAL_SECRET --secret >/dev/null 2>&1
   ok $? "const add --secret"
+  # shellcheck disable=SC2016
   out=$(run "$B" -i -c '
     source ~/.local/share/wayu/init.bash
     case ":$PATH:" in *":$HOME/bin-a:"*) echo PATH_OK ;; esac

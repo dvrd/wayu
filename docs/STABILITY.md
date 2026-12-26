@@ -1,9 +1,8 @@
 # Stability guarantees
 
-What a wayu release promises from 7.0 on, and what it does not. Version numbers follow [Semantic Versioning](https://semver.org):
-anything listed under "Stable" changes only in a major release, and every
-such change is listed under "⚠ Upgrade notes" in the release and in
-[UPGRADING.md](UPGRADING.md).
+Since Wayu 7.0, changes to the features below require a major release.
+Check the [upgrade notes](UPGRADING.md) before updating. Wayu follows
+[Semantic Versioning](https://semver.org).
 
 ## Stable (changes only in a major release)
 
@@ -16,6 +15,13 @@ such change is listed under "⚠ Upgrade notes" in the release and in
 | Data files (`entries.json`, `plugins.json`, `secrets.json`) | Each has a `version` field. A release that changes a format reads the previous one and rewrites it once (backup first). Hand edits are supported to the extent [config-reference.md](config-reference.md) documents them |
 | Startup line | The one line in your shell rc (`source …/init.<ext>`) keeps working across every release of the same major |
 | Data, keys and file locations | When a release moves a file, a directory or a keychain item, it moves it automatically the first time it runs, verifies the result and prints a one-time notice. A manual step is never required |
+
+For managed data files, raise the format version whenever a field, enum
+value or meaning changes in a way that an older reader could reject,
+misread or discard. Older versions of wayu must refuse a newer format
+before writing and tell you to upgrade. The release introducing the format
+backs up, migrates and verifies the previous file automatically, then
+reports the migration once.
 
 ## Not stable (may change in any release)
 
@@ -43,12 +49,16 @@ and `wayu help`; the first use prints a one-time notice on stderr.
 
 ## Deprecation
 
-A command, action, flag or config key that is going away:
+This is the policy for future removals. For historical exceptions, see the
+[12.0.0 upgrade notes](UPGRADING.md#1200). That release removed `-c=<component>`,
+`--snapshot` and `--test` without a preceding minor release warning.
 
-1. keeps working for at least one minor release, printing a warning on
+A command, action, flag or config key scheduled for removal follows these steps.
+
+1. It keeps working for at least one minor release, printing a warning on
    stderr that names its replacement, and is marked deprecated in
-   [cli.md](cli.md) / [config-reference.md](config-reference.md);
-2. is removed only in the next major release, listed in its upgrade notes.
+   [cli.md](cli.md) / [config-reference.md](config-reference.md).
+2. It is removed only in the next major release, listed in its upgrade notes.
 
 ## Supported platforms
 

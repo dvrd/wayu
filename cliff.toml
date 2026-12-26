@@ -77,7 +77,8 @@ sort_commits = "oldest"
 
 [bump]
 # Semver from Conventional Commits: `type!:` or a `BREAKING CHANGE:` footer
-# → major, `feat:` → minor, anything else → patch. A user-visible behavior
+# → major, `feat:` → minor, other included commits → patch.
+# Nonbreaking docs, test, ci and chore commits are skipped. A user-visible behavior
 # change must be marked breaking (see AGENTS.md "Commit convention").
 features_always_bump_minor = true
 breaking_always_bump_major = true

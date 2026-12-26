@@ -31,13 +31,22 @@ import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
+import "core:time"
 
 SRC_DIR :: "src"
 BIN_DIR :: "bin"
 BINARY_NAME :: "wayu"
 TEST_DIR :: "tests/unit"
+INTEGRATION_TEST_DIR :: "tests/integration"
+
+// How long each test command may run before it is stopped, so that a hung
+// test ends the run. WAYU_TEST_TIME_LIMIT (seconds) replaces all three.
+UNIT_TESTS_TIME_LIMIT :: 20 * time.Minute
+INTEGRATION_TESTS_TIME_LIMIT :: 30 * time.Minute
+RUBY_SUITE_TIME_LIMIT :: 15 * time.Minute
 
 // Computed paths — avoids repeating fmt.tprintf("%s/%s", ...) everywhere.
 bin_path :: proc() -> string {
@@ -374,6 +383,10 @@ do_test :: proc() {
 	// `./build_it test NAME[,NAME...]` runs only those tests
 	// (package-qualified names, e.g. test_wayu.test_path_add).
 	names := os.args[2] if len(os.args) > 2 else ""
+	if names != "" && !test_names_exist(TEST_DIR, names) {
+		os.exit(1)
+	}
+
 	if !run_unit_tests(names) {
 		bld.log_error("Tests failed")
 		os.exit(1)
@@ -381,7 +394,92 @@ do_test :: proc() {
 	bld.log_info("All tests passed")
 }
 
+// The selectors in `names` (comma-separated `package.name` or bare `name`, as
+// core:testing reads ODIN_TEST_NAMES) that match no test declared in `dir`.
+// The test runner only warns about those and exits 0 having skipped them.
+unknown_test_names :: proc(dir, names: string) -> []string {
+	declared := make(map[string]bool, allocator = context.temp_allocator)
+	files, glob_err := os.glob(fmt.tprintf("%s/*.odin", dir), context.temp_allocator)
+	if glob_err != nil {
+		bld.log_error("Cannot enumerate tests in %s: %v", dir, glob_err)
+	}
+
+	for file in files {
+		data, read_err := os.read_entire_file_from_path(file, context.temp_allocator)
+		if read_err != nil {
+			bld.log_error("Cannot read %s: %v", file, read_err)
+			continue
+		}
+
+		pkg := ""
+		is_test := false
+		text := string(data)
+		for line in strings.split_lines_iterator(&text) {
+			trimmed := strings.trim_space(line)
+			if pkg == "" && strings.has_prefix(trimmed, "package ") {
+				pkg = strings.trim_space(trimmed[len("package "):])
+			} else if trimmed == "@(test)" {
+				is_test = true
+			} else if is_test && trimmed != "" {
+				is_test = false
+				end := strings.index(trimmed, "::")
+				if end < 0 {
+					continue
+				}
+
+				name := strings.trim_space(trimmed[:end])
+				declared[name] = true
+				declared[fmt.tprintf("%s.%s", pkg, name)] = true
+			}
+		}
+	}
+
+	unknown := make([dynamic]string, context.temp_allocator)
+	for selector in strings.split(names, ",", context.temp_allocator) {
+		if selector not_in declared {
+			append(&unknown, selector)
+		}
+	}
+
+	return unknown[:]
+}
+
+// Log every selector that matches no test; true when all of them match.
+test_names_exist :: proc(dir, names: string) -> bool {
+	unknown := unknown_test_names(dir, names)
+	for selector in unknown {
+		bld.log_error("No test named \"%s\" in %s", selector, dir)
+	}
+
+	return len(unknown) == 0
+}
+
+// The time limit for a test command: `default_limit`, unless
+// WAYU_TEST_TIME_LIMIT gives a number of seconds. Exits on a bad value.
+test_time_limit :: proc(default_limit: time.Duration) -> time.Duration {
+	value, supplied := os.lookup_env("WAYU_TEST_TIME_LIMIT", context.temp_allocator)
+	if !supplied {
+		return default_limit
+	}
+
+	seconds, ok := strconv.parse_int(value, 10)
+	if !ok || seconds <= 0 || seconds > int(max(time.Duration) / time.Second) {
+		bld.log_error("WAYU_TEST_TIME_LIMIT must be a whole number of seconds above zero")
+		os.exit(1)
+	}
+
+	return time.Duration(seconds) * time.Second
+}
+
 run_integration_tests :: proc() -> bool {
+	// Read first: a bad WAYU_TEST_TIME_LIMIT must stop the run before it builds.
+	odin_limit := test_time_limit(INTEGRATION_TESTS_TIME_LIMIT)
+	ruby_limit := test_time_limit(RUBY_SUITE_TIME_LIMIT)
+
+	if len(os.args) > 2 && !test_names_exist(INTEGRATION_TEST_DIR, os.args[2]) {
+		return false
+	}
+
 	if _, supplied := os.lookup_env("WAYU_BIN", context.temp_allocator); !supplied {
 		do_build()
 	}
@@ -401,11 +499,12 @@ run_integration_tests :: proc() -> bool {
 	}
 	passed := bld.test(
 		{
-			package_path = "tests/integration",
+			package_path = INTEGRATION_TEST_DIR,
 			out = fmt.tprintf("%s/integration", dir),
 			defines = defines[:],
 			ignore_unused_defineables = true,
 		},
+		{timeout = odin_limit},
 	)
 	if len(os.args) > 2 {
 		return passed
@@ -422,7 +521,7 @@ run_integration_tests :: proc() -> bool {
 		}
 		cmd := bld.cmd_create(context.temp_allocator)
 		bld.cmd_append(&cmd, "ruby", suite)
-		if !bld.cmd_run(&cmd) {
+		if !bld.cmd_run(&cmd, {timeout = ruby_limit}) {
 			passed = false
 		}
 	}
@@ -434,6 +533,8 @@ run_integration_tests :: proc() -> bool {
 // cleanup always run; do_release runs git afterwards and needs the real HOME
 // for ~/.gitconfig (identity, commit signing, credential helper).
 run_unit_tests :: proc(names := "") -> bool {
+	// Read first: a bad value must not leave a sandbox behind.
+	time_limit := test_time_limit(UNIT_TESTS_TIME_LIMIT)
 	bld.log_info("Running unit tests...")
 	bld.mkdir_if_not_exists(BIN_DIR)
 	// Sandbox HOME so no test can ever write into the real ~/.config/wayu
@@ -505,7 +606,7 @@ run_unit_tests :: proc(names := "") -> bool {
 		defines                   = defines[:],
 		ignore_unused_defineables = true,
 	},
-	{stdout_path = stdout_log},
+	{stdout_path = stdout_log, timeout = time_limit},
 	)
 	if !ok {
 		show_test_stdout(stdout_log)
@@ -651,8 +752,8 @@ remove_previous_default_install :: proc(install_path: string) {
 		return
 	}
 
-	fi, err := os.lstat(old, context.temp_allocator)
-	if err != nil || fi.type != .Regular {
+	fi, stat_err := os.lstat(old, context.temp_allocator)
+	if stat_err != nil || fi.type != .Regular {
 		return
 	}
 
@@ -1326,6 +1427,8 @@ do_help :: proc() {
 		"  docs      Sync site version + regenerate docs pages, sitemap, test count [--check]",
 	)
 	fmt.println("  help      Show this help")
+	fmt.println("")
+	fmt.println("WAYU_TEST_TIME_LIMIT=<seconds> overrides the time limit of each test command.")
 	fmt.println("")
 	fmt.println("Bootstrap:")
 	fmt.println("  odin build build -out:build_it && ./build_it")

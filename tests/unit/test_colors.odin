@@ -3,6 +3,7 @@ package test_wayu
 import wayu "../../src"
 import "core:fmt"
 import "core:strings"
+import "core:sys/posix"
 import "core:testing"
 import "core:unicode/utf8"
 
@@ -17,47 +18,43 @@ test_color_constants_exist :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_print_success :: proc(t: ^testing.T) {
-	// Test that print_success doesn't crash (it prints to stdout)
-	wayu.print_success("test message")
-	wayu.print_success("test with args: %s", "value")
-	testing.expect(t, true, "print_success should not crash")
+test_plain_status_streams :: proc(t: ^testing.T) {
+	out := captured_output(t, proc() {
+		posix.close(2)
+		wayu.set_plain_output()
+		wayu.print_success("saved %d", 2)
+		wayu.print_info("using %s", "file")
+	})
+	testing.expect_value(t, out, "✓ saved 2\nℹ using file\n")
+	err := captured_output(t, proc() {
+		posix.close(1)
+		wayu.set_plain_output()
+		wayu.print_error("failed %d", 42)
+		wayu.print_warning("check %s", "dir")
+	})
+	testing.expect_value(t, err, "ERROR: failed 42\n⚠ check dir\n")
 }
 
 @(test)
-test_print_error :: proc(t: ^testing.T) {
-	// Test that print_error doesn't crash
-	wayu.print_error("error message")
-	wayu.print_error("error with args: %d", 42)
-	testing.expect(t, true, "print_error should not crash")
-}
+test_status_title_width :: proc(t: ^testing.T) {
+	out := captured_output(t, proc() {
+		wayu.set_plain_output()
+		wayu.print_header("界")
+		wayu.print_section("AB")
+	})
+	lines := strings.split_lines(strings.trim_right(out, "\n"), context.temp_allocator)
+	testing.expect_value(t, len(lines), 2)
+	for line, i in lines {
+		testing.expect(
+			t,
+			strings.has_prefix(line, " ── 界 ─" if i == 0 else " ── AB ─"),
+		)
+		testing.expect(t, !strings.contains(line, "\x1b"))
+	}
 
-@(test)
-test_print_warning :: proc(t: ^testing.T) {
-	// Test that print_warning doesn't crash
-	wayu.print_warning("warning message")
-	testing.expect(t, true, "print_warning should not crash")
-}
-
-@(test)
-test_print_info :: proc(t: ^testing.T) {
-	// Test that print_info doesn't crash
-	wayu.print_info("info message")
-	testing.expect(t, true, "print_info should not crash")
-}
-
-@(test)
-test_print_header :: proc(t: ^testing.T) {
-	// Test that print_header doesn't crash
-	wayu.print_header("Header")
-	testing.expect(t, true, "print_header should not crash")
-}
-
-@(test)
-test_print_section :: proc(t: ^testing.T) {
-	// Test that print_section doesn't crash
-	wayu.print_section("Section")
-	testing.expect(t, true, "print_section should not crash")
+	if len(lines) == 2 {
+		testing.expect_value(t, wayu.visual_width(lines[0]), wayu.visual_width(lines[1]))
+	}
 }
 
 @(test)

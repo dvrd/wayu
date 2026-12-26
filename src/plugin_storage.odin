@@ -3,11 +3,43 @@ import "core:fmt"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:sys/posix"
+
+// All plugin writers take this lock first. It protects checkouts and the
+// registry during network operations without excluding unrelated changes
+// to entries.json. Acquire the config lock only for backup and publication.
+// Never acquire the plugin lock while holding the config lock.
+plugin_lock :: proc() -> ^os.File {
+	if wayu.dry_run {
+		return nil
+	}
+
+	if !os.is_dir(wayu.data) && make_wayu_dir(wayu.data) != nil {
+		print_error_simple("Cannot create the data directory for the plugin lock")
+		wayu_exit(EXIT_CANTCREAT)
+	}
+
+	path := fmt.tprintf("%s/.wayu.plugins.lock", wayu.data)
+	f, err := os.open(path, {.Read, .Write, .Create}, os.perm_number(0o600))
+	if err != nil {
+		print_error_simple("Cannot open plugin lock %s", path)
+		wayu_exit(EXIT_IOERR)
+	}
+
+	if !wayu_lock_wait(posix.FD(os.fd(f)), path) {
+		os.close(f)
+		wayu_exit(EXIT_IOERR)
+	}
+
+	return f
+}
+
 handle_plugin_check :: proc(args: []string) {
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 
 	// Read plugin configuration
 	config, ok := read_plugin_config_json()
@@ -128,17 +160,12 @@ handle_plugin_check :: proc(args: []string) {
 
 	// Save updated metadata (last_checked timestamps)
 	if !wayu.dry_run {
-		config_file := get_plugins_json_config_file()
-		defer delete(config_file)
+		config_lock_acquire_or_exit()
+		defer config_lock_release()
 
-		if !create_backup_cli(config_file) {
-			print_error_simple("Could not back up plugins.json; metadata not saved")
+		if err := plugin_config_save(&config); err != "" {
+			print_error_simple("%s", err)
 			wayu_exit(EXIT_IOERR)
-		}
-
-		if !write_plugin_config_json(&config) {
-			print_error_simple("Failed to save plugin metadata")
-			wayu_exit(EXIT_CONFIG)
 		}
 	} else {
 		print_info("[DRY RUN] Would save updated metadata")
@@ -178,9 +205,9 @@ plugin_pinned_commit_problem :: proc(plugin: ^PluginMetadata) -> string {
 	if len(want) == 0 || len(plugin.installed_path) == 0 {
 		return ""
 	}
-	head := capture_command(git_argv("-C", plugin.installed_path, "rev-parse", "HEAD"))
+	head, ok := git_value(plugin.installed_path, "rev-parse", "HEAD")
 	defer delete(head)
-	if len(head) == 0 {
+	if !ok {
 		return fmt.tprintf(
 			"Cannot read the checkout of pinned plugin at %s",
 			plugin.installed_path,
@@ -222,7 +249,11 @@ plugin_update_core :: proc(
 		return .Failed, false, old_commit, err_text
 	}
 	delete(err_text)
-	plugin_refresh_git_metadata(plugin)
+	if !plugin_refresh_git_metadata(plugin) {
+		return .Failed, false, old_commit, strings.clone("cannot read updated Git metadata")
+	}
+
+
 	if git_commits_match(old_commit, plugin.git.commit) {
 		return .Up_To_Date, false, old_commit, ""
 	}
@@ -248,6 +279,12 @@ plugin_config_save :: proc(config: ^PluginConfigJSON) -> string {
 PluginUpdateFailure :: struct {
 	name: string,
 	err:  string,
+}
+
+// Whether the plugin's recorded path is an existing directory (a symlink to
+// one counts). An empty installed_path means "not installed".
+plugin_has_checkout :: proc(plugin: ^PluginMetadata) -> bool {
+	return plugin.installed_path != "" && os.is_dir(plugin.installed_path)
 }
 
 // Update one plugin checkout and refresh its metadata, adding its row
@@ -343,10 +380,11 @@ handle_plugin_update :: proc(args: []string) {
 
 	update_all := args[0] == "--all" || args[0] == "-a"
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
-	config_lock_acquire_or_exit()
-	defer config_lock_release()
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 
 	// Read plugin configuration
 	config, ok := read_plugin_config_json()
@@ -367,6 +405,15 @@ handle_plugin_update :: proc(args: []string) {
 	plugin_ptr: ^PluginMetadata
 	if !update_all {
 		plugin_ptr = find_plugin_or_exit(&config, args[0])
+		// A pinned plugin is never updated, so it is reported as pinned below.
+		pinned, _ := plugin_pinned_ref(plugin_ptr)
+		if !pinned && !plugin_has_checkout(plugin_ptr) {
+			print_error_simple(
+				"Plugin '%s' has no checkout; run: wayu plugin restore",
+				plugin_ptr.name,
+			)
+			wayu_exit(EXIT_NOINPUT)
+		}
 	}
 
 	// Display header
@@ -434,6 +481,15 @@ handle_plugin_update :: proc(args: []string) {
 				continue
 			}
 
+			if !plugin_has_checkout(&plugin) {
+				table_add_row(
+					&table,
+					[]string{plugin.name, "✗ Failed", "no checkout; run: wayu plugin restore"},
+				)
+				failed_count += 1
+				continue
+			}
+
 			if wayu.dry_run {
 				table_add_row(&table, []string{plugin.name, "Would update", "dry run"})
 				would_update += 1
@@ -454,21 +510,24 @@ handle_plugin_update :: proc(args: []string) {
 		if wayu.dry_run {
 			fmt.println()
 			print_info("[DRY RUN] Would update %d plugin(s); nothing was changed", would_update)
+			if failed_count > 0 {
+				print_error_simple("%d plugin(s) cannot be updated", failed_count)
+				wayu_exit(EXIT_IOERR)
+			}
+
 			return
 		}
 	}
 
 	fmt.println()
 
-	// Save updated metadata
-	if !wayu.dry_run {
-		// Back up (pruned), then write updated config
-		if err := plugin_config_save(&config); err != "" {
-			print_error_simple("%s", err)
-			wayu_exit(EXIT_CONFIG)
-		}
-	} else {
-		print_info("[DRY RUN] Would save updated metadata")
+	// Serialize registry publication and the loader refresh together.
+	config_lock_acquire_or_exit()
+	defer config_lock_release()
+
+	if err := plugin_config_save(&config); err != "" {
+		print_error_simple("%s", err)
+		wayu_exit(EXIT_IOERR)
 	}
 
 	// Summary
@@ -486,7 +545,8 @@ handle_plugin_update :: proc(args: []string) {
 	// Regenerate plugins loader file for current shell
 	if !wayu.dry_run {
 		if !generate_plugins_files_all() {
-			print_warning("Warning: Failed to regenerate plugins loader")
+			print_error_simple("Failed to regenerate plugins loader")
+			wayu_exit(EXIT_IOERR)
 		}
 	}
 
@@ -518,21 +578,22 @@ plugin_pinned_ref :: proc(plugin: ^PluginMetadata) -> (pinned: bool, ref: string
 	return false, ""
 }
 
-// Refresh the fields a pull changes (branch, commit, timestamps) while
-// preserving user-set pinning fields (ref_type, tag, pinned_ref).
-plugin_refresh_git_metadata :: proc(plugin: ^PluginMetadata) {
-	fresh := get_git_info(plugin.installed_path)
+// Keep following the configured branch even when the checkout is still
+// detached after unpinning a commit in plugins.json.
+plugin_refresh_git_metadata :: proc(plugin: ^PluginMetadata) -> bool {
+	commit, ok := git_value(plugin.installed_path, "rev-parse", "HEAD")
+	if !ok || !is_valid_commit_sha(commit) {
+		delete(commit)
+		return false
+	}
 
-	delete(plugin.git.branch)
 	delete(plugin.git.commit)
 	delete(plugin.git.last_checked)
 	delete(plugin.git.remote_commit)
-
-	plugin.git.branch = fresh.branch
-	plugin.git.commit = fresh.commit
-	plugin.git.last_checked = fresh.last_checked
-	plugin.git.remote_commit = fresh.remote_commit
-	// fresh.tag / fresh.pinned_ref are never set by get_git_info.
+	plugin.git.commit = commit
+	plugin.git.last_checked = get_iso8601_timestamp()
+	plugin.git.remote_commit = strings.clone(commit)
+	return true
 }
 
 // Shared implementation for enable/disable plugin commands
@@ -574,9 +635,8 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 
 	plugin_name := args[0]
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes. Every path out
-	// of this proc is os.exit, which drops the lock with the process.
+	// Every branch exits the process, releasing both locks.
+	_ = plugin_lock()
 	config_lock_acquire_or_exit()
 
 	// 2. Read plugin configuration
@@ -611,7 +671,7 @@ handle_plugin_set_enabled :: proc(args: []string, enable: bool) {
 		if err := plugin_config_save(&config); err != "" {
 			cleanup_plugin_config_json(&config)
 			print_error_simple("%s", err)
-			wayu_exit(EXIT_CONFIG)
+			wayu_exit(EXIT_IOERR)
 		}
 	} else {
 		print_info("[DRY RUN] Would save updated configuration")
@@ -693,10 +753,14 @@ handle_plugin_priority :: proc(args: []string) {
 		wayu_exit(EXIT_USAGE)
 	}
 
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
+
 
 	// 3. Read config
 	config, read_ok := read_plugin_config_json()
@@ -730,13 +794,13 @@ handle_plugin_priority :: proc(args: []string) {
 	// 5. Back up (pruned), then save config
 	if err := plugin_config_save(&config); err != "" {
 		print_error_simple("%s", err)
-		wayu_exit(EXIT_CANTCREAT)
+		wayu_exit(EXIT_IOERR)
 	}
 
 	// 7. Regenerate loader (load order changed)
 	if !generate_plugins_files_all() {
-		print_warning("Warning: Failed to regenerate plugin loader")
-		// Don't exit - config was saved successfully
+		print_error_simple("Failed to regenerate plugin loader")
+		wayu_exit(EXIT_IOERR)
 	}
 
 	// 8. Success
@@ -764,10 +828,16 @@ handle_plugin_add :: proc(args: []string) {
 
 	// --use GLOB / --use=GLOB (repeatable): the files to load, matched at
 	// the repository root, instead of auto-detection.
+	adopt := false
 	use_globs := make([dynamic]string, context.temp_allocator)
 	for i := 1; i < len(args); i += 1 {
 		arg := args[i]
 		glob: string
+		if arg == "--adopt" {
+			adopt = true
+			continue
+		}
+
 		if strings.has_prefix(arg, "--use=") {
 			glob = arg[len("--use="):]
 		} else if arg == "--use" {
@@ -817,8 +887,13 @@ handle_plugin_add :: proc(args: []string) {
 
 	// Already installed (exact match — fuzzy would treat e.g. "git" as
 	// installed whenever "forgit" is): nothing to do, no hook.
-	plugin_add_exit_if_installed :: proc(config: ^PluginConfigJSON, name: string) {
+	plugin_add_exit_if_installed :: proc(config: ^PluginConfigJSON, name, url: string) {
 		if plugin, found := find_plugin_json(config, name); found {
+			if plugin.url != url {
+				print_error_simple("Plugin name '%s' is already registered for another URL", name)
+				wayu_exit(EXIT_DATAERR)
+			}
+
 			if !os.exists(plugin.installed_path) {
 				print_error_simple("Plugin '%s' has no checkout; run: wayu plugin restore", name)
 				wayu_exit(EXIT_NOINPUT)
@@ -832,20 +907,22 @@ handle_plugin_add :: proc(args: []string) {
 	// after it is released, so a hook can run wayu (OKAMI-299).
 	{
 		preview, preview_ok := read_plugin_config_json()
-		if preview_ok {
-			plugin_add_exit_if_installed(&preview, info.name)
+		if !preview_ok {
+			wayu_exit(EXIT_CONFIG)
 		}
+
+		plugin_add_exit_if_installed(&preview, info.name, info.url)
 		cleanup_plugin_config_json(&preview)
 	}
-	hook_pre_plugin_install(info.name)
-
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
-	config_lock_acquire_or_exit()
-	locked := true
-	defer if locked {
-		config_lock_release()
+	if !wayu.dry_run {
+		hook_pre_plugin_install(info.name)
 	}
+
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 
 	// Read current config
 	config, ok := read_plugin_config_json()
@@ -854,7 +931,7 @@ handle_plugin_add :: proc(args: []string) {
 		wayu_exit(EXIT_CONFIG)
 	}
 	defer cleanup_plugin_config_json(&config)
-	plugin_add_exit_if_installed(&config, info.name)
+	plugin_add_exit_if_installed(&config, info.name, info.url)
 
 	print_header("Installing Plugin")
 	rows := make([dynamic]Help_Row, context.temp_allocator)
@@ -881,10 +958,9 @@ handle_plugin_add :: proc(args: []string) {
 	plugins_dir := get_plugins_dir()
 	defer delete(plugins_dir)
 
-	if !os.exists(plugins_dir) && !wayu.dry_run {
-		err := os.make_directory(plugins_dir)
-		if err != nil {
-			print_error_simple("Failed to create plugins directory: %v", err)
+	if !wayu.dry_run {
+		if created, problem := private_dir_ensure(plugins_dir); !created {
+			print_error_simple("%s", problem)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 	}
@@ -893,32 +969,99 @@ handle_plugin_add :: proc(args: []string) {
 	plugin_path := fmt.aprintf("%s/%s", plugins_dir, info.name)
 	defer delete(plugin_path)
 
-	// Never clean up a directory we did not create.
-	existed_before := os.exists(plugin_path)
-
-	success: bool
-	clone_err: string
-	if pin_commit != "" {
-		success, clone_err = git_clone_at_commit(info.url, plugin_path, pin_commit)
-	} else {
-		success, clone_err = git_clone(info.url, plugin_path)
-	}
-	defer delete(clone_err)
-
-	if !success {
-		if !existed_before {
-			remove_cloned_plugin_dir(plugin_path, plugins_dir)
-		}
-		print_error_simple("Failed to clone plugin repository")
-		if len(clone_err) > 0 {
-			fmt.eprintln(clone_err)
-		}
+	// Only explicit adoption can load an existing checkout. Never replace,
+	// remove or switch branches in a checkout supplied by the user.
+	_, stat_err := os.lstat(plugin_path, context.temp_allocator)
+	existed_before := stat_err == nil
+	if stat_err != nil && stat_err != os.General_Error.Not_Exist {
+		print_error_simple("Cannot inspect %s", plugin_path)
 		wayu_exit(EXIT_IOERR)
 	}
 
-	if !wayu.dry_run {
-		print_success("Cloned plugin repository")
+	if adopt {
+		if !existed_before {
+			print_error_simple("No checkout to adopt at %s", plugin_path)
+			wayu_exit(EXIT_NOINPUT)
+		}
 
+		if problem := plugin_owner_problem(plugin_path); problem != "" {
+			print_error_simple("%s", problem)
+			wayu_exit(EXIT_CONFIG)
+		}
+
+		if is_symlink(plugin_path) || !os.is_dir(fmt.tprintf("%s/.git", plugin_path)) {
+			print_error_simple("Adoption needs a real Git checkout at %s", plugin_path)
+			wayu_exit(EXIT_CONFIG)
+		}
+
+		origin, read_origin := git_value(
+			plugin_path,
+			"config",
+			"--local",
+			"--get",
+			"remote.origin.url",
+		)
+		defer delete(origin)
+
+		if !read_origin || origin != info.url {
+			print_error_simple("Cannot adopt '%s': origin must match the requested URL", info.name)
+			wayu_exit(EXIT_CONFIG)
+		}
+
+		print_info("Using existing checkout %s", plugin_path)
+	} else {
+		if existed_before {
+			print_error_simple(
+				"Checkout already exists at %s. Review its files and use --adopt to register it.",
+				plugin_path,
+			)
+			wayu_exit(EXIT_DATAERR)
+		}
+
+		success: bool
+		clone_err: string
+		if pin_commit != "" {
+			success, clone_err = git_clone_at_commit(info.url, plugin_path, pin_commit)
+		} else {
+			success, clone_err = git_clone(info.url, plugin_path)
+		}
+		defer delete(clone_err)
+
+		if !success {
+			remove_cloned_plugin_dir(plugin_path, plugins_dir)
+			print_error_simple("Failed to clone plugin repository")
+			if len(clone_err) > 0 {
+				fmt.eprintln(clone_err)
+			}
+
+			wayu_exit(EXIT_IOERR)
+		}
+
+		if !wayu.dry_run {
+			print_success("Cloned plugin repository")
+		}
+	}
+
+	if wayu.dry_run && !adopt {
+		print_info(
+			"[DRY RUN] Would add '%s' to plugins.json and regenerate the plugin loader",
+			info.name,
+		)
+		return
+	}
+
+	if !wayu.dry_run {
+		if private, problem := private_dir_ensure(plugin_path); !private {
+			if !existed_before {
+				remove_cloned_plugin_dir(plugin_path, plugins_dir)
+			}
+
+			print_error_simple("%s", problem)
+			wayu_exit(EXIT_IOERR)
+		}
+	}
+
+	{
 		// Refuse a plugin that would load nothing: the loader would only
 		// emit a comment while the install claimed success.
 		loadable := plugin_loadable_shells(info.name, plugin_path, use_globs[:])
@@ -942,23 +1085,29 @@ handle_plugin_add :: proc(args: []string) {
 			print_plugin_nothing_to_load(info, use_globs[:])
 			wayu_exit(EXIT_DATAERR)
 		}
-	} else if from_url {
-		print_info("Shell: detected after cloning")
 	}
 
-	// Add to config
-	git_info := get_git_info(plugin_path)
-	if pin_commit != "" {
-		// Record the pin: check/update skip the plugin and `plugin check`
-		// verifies the checkout is still on this exact commit.
-		git_info.ref_type = .Commit
-		full_sha := capture_command(git_argv("-C", plugin_path, "rev-parse", "HEAD"))
-		if len(full_sha) > 0 {
-			git_info.pinned_ref = full_sha
-		} else {
-			delete(full_sha)
-			git_info.pinned_ref = strings.clone(pin_commit)
+	git_info, read_git := get_git_info(plugin_path)
+	if !read_git {
+		if !existed_before {
+			remove_cloned_plugin_dir(plugin_path, plugins_dir)
 		}
+
+		print_error_simple("Cannot read plugin branch and commit")
+		wayu_exit(EXIT_IOERR)
+	}
+
+	if pin_commit != "" {
+		if !strings.has_prefix(
+			git_info.commit,
+			strings.to_lower(pin_commit, context.temp_allocator),
+		) {
+			print_error_simple("The checkout is not at the requested commit")
+			wayu_exit(EXIT_DATAERR)
+		}
+
+		git_info.ref_type = .Commit
+		git_info.pinned_ref = strings.clone(git_info.commit)
 	}
 
 	new_plugin := PluginMetadata {
@@ -997,6 +1146,14 @@ handle_plugin_add :: proc(args: []string) {
 			info.name,
 		)
 		return
+	}
+
+	if !config_lock_acquire() {
+		if !existed_before {
+			remove_cloned_plugin_dir(plugin_path, plugins_dir)
+		}
+
+		wayu_exit(EXIT_IOERR)
 	}
 
 	// Back up (pruned), then write config
@@ -1039,7 +1196,8 @@ handle_plugin_add :: proc(args: []string) {
 	warn_plugin_conflicts(info.name)
 
 	config_lock_release()
-	locked = false
+	os.close(lock)
+	lock = nil
 	hook_post_plugin_install(info.name)
 }
 
@@ -1228,10 +1386,14 @@ handle_plugin_list :: proc(args: []string) {
 
 // Handle plugin remove command
 handle_plugin_remove :: proc(args: []string) {
-	// Hold the config lock across read-modify-write of plugins.json so
-	// concurrent wayu runs cannot drop each other's changes.
+	lock := plugin_lock()
+	defer {
+		if lock != nil do os.close(lock)
+	}
+
 	config_lock_acquire_or_exit()
 	defer config_lock_release()
+
 
 	// Read plugin configuration
 	config, ok := read_plugin_config_json()

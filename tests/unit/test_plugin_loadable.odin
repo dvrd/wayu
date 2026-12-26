@@ -263,3 +263,18 @@ test_run_command_timeout_captures_output_and_env :: proc(t: ^testing.T) {
 	defer wayu.command_result_destroy(&missing)
 	testing.expect(t, !missing.ok && !missing.timed_out, "missing binary fails fast")
 }
+
+@(test)
+test_plugin_files_are_sorted_per_directory :: proc(t: ^testing.T) {
+	dir := loadable_dir("ordered")
+	defer os.remove_all(dir)
+
+	touch(dir, "20-b.zsh", "30-c.zsh", "10-a.zsh")
+	expected := "10-a.zsh,20-b.zsh,30-c.zsh"
+	for use in ([][]string{nil, {"*.zsh", "10-a.zsh"}}) {
+		files := sourced("ordered", dir, .ZSH, use)
+		testing.expect_value(t, strings.join(files, ",", context.temp_allocator), expected)
+	}
+
+	testing.expect_value(t, len(sourced("ordered", "", .ZSH)), 0)
+}

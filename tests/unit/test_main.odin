@@ -2,6 +2,7 @@ package test_wayu
 
 import wayu "../../src"
 import "core:fmt"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -130,16 +131,27 @@ test_parse_args_version :: proc(t: ^testing.T) {
 
 @(test)
 test_print_version :: proc(t: ^testing.T) {
-	// Test that version printing doesn't crash
-	wayu.print_version()
-	testing.expect(t, true, "print_version should not crash")
+	testing.expect_value(
+		t,
+		captured_output(t, wayu.print_version),
+		fmt.tprintf("wayu v%s\n", wayu.VERSION),
+	)
 }
 
 @(test)
 test_print_help :: proc(t: ^testing.T) {
-	// Test that help printing doesn't crash
-	wayu.print_help()
-	testing.expect(t, true, "print_help should not crash")
+	out := captured_output(t, wayu.print_help)
+	for item in ([]string {
+			"wayu [OPTIONS]",
+			"wayu -c COMMAND",
+			"wayu -i",
+			"wayu -s",
+			"Commands",
+			"--help",
+			wayu.VERSION,
+		}) {
+		testing.expectf(t, strings.contains(out, item), "help lacks %q", item)
+	}
 }
 
 // Global-flag position rules (see cli_parser.odin): flags inside the value

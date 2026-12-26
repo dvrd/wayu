@@ -166,3 +166,36 @@ native_capture_default :: proc(t: ^testing.T) {
 	send(t, fd, "echo $? \"[$v]\"\r")
 	expect_text(t, fd, "\x1b[?2004l130 []\r\n")
 }
+
+@(test)
+native_capture_interrupt_list :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	dir := fmt.tprintf("%s/.config/wayu", cli.home)
+	os.make_directory_all(dir)
+	write_fixture(t, fmt.tprintf("%s/wayu.toml", dir), "[settings]\ncapture_bytes = 0\n")
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	for sig in ([]posix.Signal{.SIGINT, .SIGTSTP}) {
+		send(
+			t,
+			fd,
+			"for h in 1 2; do if v=$(sh -c 'echo waiting >&2; sleep 30'); then echo done; fi; echo after; done\r",
+		)
+		expect_text(t, fd, "\x1b[?2004lwaiting\r\n")
+		send(t, fd, "\x03" if sig == .SIGINT else "\x1a")
+		output := expect_text(t, fd, "wayu> ")
+		testing.expect(t, !strings.contains(output, "after"), output)
+		send(t, fd, "echo $?\r")
+		expect_text(t, fd, fmt.tprintf("\x1b[?2004l%d\r\n", 128 + int(sig)))
+		expect_text(t, fd, "wayu> ")
+	}
+}

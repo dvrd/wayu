@@ -11,6 +11,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:sys/posix"
 
 // Outcome of a PATH entry mutation. Lets the CLI handler tell a real change
 // apart from a no-op (duplicate add) and pick the right exit code.
@@ -41,14 +42,8 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 		config_lock_release()
 	}
 
-	if !ensure_wayu_toml_exists() {
-		print_error_simple("Failed to create wayu.toml")
-		wayu_exit(EXIT_IOERR)
-	}
-	// Before `wayu init`: one "not initialized" error (exit 78) like alias/
-	// const, not a file-not-found plus a read error (OKAMI-237). `add`
-	// checks after validating its argument (bad input is reported first).
-	if action != .HELP && action != .UNKNOWN && action != .ADD && !check_wayu_initialized() {
+	// Native-only installs use the store without a host startup config.
+	if action != .HELP && action != .UNKNOWN && action != .ADD && !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -79,9 +74,6 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 		if portable && path_portable_value(expanded) == "" {
 			print_error_simple("--portable requires a directory inside HOME")
 			wayu_exit(EXIT_DATAERR)
-		}
-		if !check_wayu_initialized() {
-			wayu_exit(EXIT_CONFIG)
 		}
 		// pre-hook only for an add that will really change the entries
 		// (duplicates / bad names are reported by the write below).
@@ -141,14 +133,27 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 	case .LIST:
 		path_list()
 	case:
-		handle_config_command(&PATH_SPEC, action, args)
+		handle_config_command(&PATH_SPEC, action)
 	}
+}
+
+// Why the store cannot hold `dir` as a PATH entry, "" when it can (caller
+// deletes). The argument as typed can be fine and its expansion not: a
+// relative path in a directory whose path contains ':', or a $VAR.
+@(private = "file")
+path_store_refusal :: proc(dir: string) -> string {
+	if is_path_entry_safe(dir) {
+		return ""
+	}
+
+	return fmt.aprintf("Cannot add %s: a PATH entry cannot contain ':' or a line break", dir)
 }
 
 // The checks `wayu path add` applies to its path argument before writing,
 // shared with templates: valid format, resolvable to an
-// absolute path ($VAR set, relative paths against the working directory), and
-// an existing directory (missing: EXIT_NOINPUT; another file: EXIT_DATAERR).
+// absolute path ($VAR set, relative paths against the working directory)
+// without ':' or a line break, and an existing directory (missing:
+// EXIT_NOINPUT; another file: EXIT_DATAERR).
 // On success `expanded` is the resolved path (caller deletes) and code is
 // EXIT_SUCCESS; otherwise `err` (caller deletes) says why and `code` is the
 // CLI exit code (EXIT_DATAERR / EXIT_NOINPUT).
@@ -165,6 +170,12 @@ path_add_check :: proc(raw_path: string) -> (expanded: string, err: string, code
 			fmt.aprintf("Could not resolve path to an absolute path: %s", raw_path),
 			EXIT_DATAERR
 	}
+
+	if refusal := path_store_refusal(expanded); len(refusal) > 0 {
+		delete(expanded)
+		return "", refusal, EXIT_DATAERR
+	}
+
 	if !os.exists(expanded) {
 		delete(expanded)
 		return "", fmt.aprintf("Path does not exist: %s", raw_path), EXIT_NOINPUT
@@ -304,19 +315,71 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 	print_success(spec.success_fmt, count)
 }
 
-// Which PATH entries `path clean` drops: those whose directory is missing
-// after expanding the env constants, the environment and `~` the way the
-// generated init does (doctor_expand_path). An entry using a variable set in
-// neither is unresolved — its directory is unknown, so it is kept.
-// Caller deletes the result.
+// What wayu can tell about a directory a PATH entry names.
+Dir_Presence :: enum {
+	Present, // stat succeeded
+	Missing, // the system says so: no such name (ENOENT), or a parent is not a directory (ENOTDIR)
+	Unknown, // any other failure: a parent that cannot be searched, a symlink loop, an I/O error
+}
+
+// Look `dir` up, following symlinks as the shell does. `why` is the system's
+// text for the failure (temp-allocated), empty unless the result is Unknown.
+dir_presence :: proc(dir: string) -> (presence: Dir_Presence, why: string) {
+	st: posix.stat_t
+	if posix.stat(strings.clone_to_cstring(dir, context.temp_allocator), &st) == .OK {
+		return .Present, ""
+	}
+
+	err := posix.errno()
+	if err == .ENOENT || err == .ENOTDIR {
+		return .Missing, ""
+	}
+
+	return .Unknown, strings.clone_from_cstring(posix.strerror(err), context.temp_allocator)
+}
+
+// Which PATH entries `path clean` drops: those whose directory is confirmed
+// missing (dir_presence) after expanding the env constants, the environment
+// and `~` the way the generated init does (doctor_expand_path). An entry that
+// cannot be checked stays, and so does one using a variable set in neither:
+// its directory is unknown. Caller deletes the result.
 path_clean_drop_mask :: proc(entries: []StorePath, consts: []ConfigEntry) -> []bool {
 	drop := make([]bool, len(entries))
 	for e, i in entries {
 		expanded := doctor_expand_path(e.dir, consts)
 		defer delete(expanded)
-		drop[i] = len(expanded) > 0 && !os.exists(expanded)
+		if len(expanded) == 0 {
+			continue
+		}
+
+		presence, _ := dir_presence(expanded)
+		drop[i] = presence == .Missing
 	}
+
 	return drop
+}
+
+// One warning per entry whose directory could not be checked.
+@(private = "file")
+path_warn_unchecked :: proc(entries: []StorePath, consts: []ConfigEntry) {
+	for e in entries {
+		expanded := doctor_expand_path(e.dir, consts)
+		defer delete(expanded)
+
+		if len(expanded) == 0 {
+			continue
+		}
+
+		presence, why := dir_presence(expanded)
+		if presence == .Unknown {
+			print_warning(
+				"Could not check %s = %s: %s (the entry stays)",
+				term_safe(e.key),
+				term_safe(e.dir),
+				why,
+			)
+		}
+	}
 }
 
 // Which PATH entries `path dedup` drops: later entries resolving (same
@@ -351,8 +414,9 @@ path_dedup_drop_mask :: proc(entries: []StorePath, consts: []ConfigEntry) -> []b
 path_prune :: proc(
 	spec: PathMutationSpec,
 	mask: proc(entries: []StorePath, consts: []ConfigEntry) -> []bool,
+	report: proc(entries: []StorePath, consts: []ConfigEntry) = nil,
 ) {
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 	config_lock_acquire_or_exit()
@@ -365,11 +429,16 @@ path_prune :: proc(
 	drop := mask(store.paths[:], consts)
 	defer delete(drop)
 
+	if report != nil {
+		report(store.paths[:], consts)
+	}
+
 	mutate_path_entries(spec, store.paths[:], drop)
 }
 
 // Clean missing paths - remove PATH entries whose directory no longer
-// exists (see path_clean_drop_mask; unset variables are never "missing").
+// exists (see path_clean_drop_mask; unset variables are never "missing"),
+// naming first the ones that could not be checked.
 clean_missing_paths :: proc() {
 	path_prune(
 		PathMutationSpec {
@@ -381,6 +450,7 @@ clean_missing_paths :: proc() {
 			success_fmt = "Removed %d missing directories from PATH",
 		},
 		path_clean_drop_mask,
+		path_warn_unchecked,
 	)
 }
 
@@ -580,7 +650,7 @@ path_get_value :: proc(search_path: string) {
 		print_cli_usage_error(&PATH_SPEC, "get")
 		wayu_exit(EXIT_USAGE)
 	}
-	if !check_wayu_initialized() {
+	if !check_entries_initialized() {
 		wayu_exit(EXIT_CONFIG)
 	}
 
@@ -618,6 +688,18 @@ path_list :: proc() {
 		delete(paths)
 	}
 
+	// Match expanded directories against the running shell, while keeping
+	// the stored spelling in output so it can be passed back to path rm.
+	consts := read_env_entries()
+	defer cleanup_entries(&consts)
+
+	expanded := make(map[string]string, context.temp_allocator)
+	for p in paths {
+		dir := doctor_expand_path(p, consts)
+		expanded[p] = strings.clone(dir, context.temp_allocator) if dir != "" else p
+		delete(dir)
+	}
+
 	// Snapshot current PATH for cross-reference
 	path_entries := snapshot_path_entries()
 
@@ -625,11 +707,11 @@ path_list :: proc() {
 	wayu_set := make(map[string]bool)
 	defer delete(wayu_set)
 	for p in paths {
-		wayu_set[p] = true
+		wayu_set[expanded[p]] = true
 	}
 
 	if wayu.json_output {
-		print_paths_json(paths[:], path_entries[:], wayu_set)
+		print_paths_json(paths[:], path_entries[:], wayu_set, expanded)
 		return
 	}
 
@@ -658,7 +740,7 @@ path_list :: proc() {
 	active_count := 0
 	inactive_count := 0
 	for p in paths {
-		if _, found := env_path_set[p]; found {
+		if _, found := env_path_set[expanded[p]]; found {
 			active_count += 1
 		} else {
 			inactive_count += 1
@@ -708,7 +790,7 @@ path_list :: proc() {
 
 	if show_wayu || show_inactive {
 		for p in paths {
-			found := p in env_path_set
+			found := expanded[p] in env_path_set
 			if found && !show_wayu {
 				continue
 			}
@@ -717,7 +799,7 @@ path_list :: proc() {
 			}
 
 			status := " "
-			if !path_exists_expanded(p) {
+			if !path_exists_expanded(expanded[p]) {
 				status = "✗"
 			}
 
@@ -766,7 +848,12 @@ path_list :: proc() {
 	print_list_footer(summary, hint)
 }
 
-print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[string]bool) {
+print_paths_json :: proc(
+	paths: []string,
+	path_entries: []string,
+	wayu_set: map[string]bool,
+	expanded: map[string]string,
+) {
 	fmt.println("{")
 	fmt.println("  \"paths\": [")
 
@@ -783,7 +870,7 @@ print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[
 		for p in paths {
 			found := false
 			for env_path in path_entries {
-				if env_path == p {
+				if env_path == expanded[p] {
 					found = true
 					break
 				}
@@ -796,7 +883,7 @@ print_paths_json :: proc(paths: []string, path_entries: []string, wayu_set: map[
 			}
 
 			source := found ? "wayu" : "wayu (inactive)"
-			exists := path_exists_expanded(p)
+			exists := path_exists_expanded(expanded[p])
 
 			if !first_entry {
 				fmt.println(",")
@@ -962,6 +1049,12 @@ path_add_result :: proc(
 		}
 	}
 
+	if refusal := path_store_refusal(stored_path); len(refusal) > 0 {
+		print_error("%s", refusal)
+		delete(refusal)
+		return .INVALID
+	}
+
 	if !config_lock_acquire() {
 		return .IO_ERROR
 	}
@@ -1021,7 +1114,9 @@ path_add_result :: proc(
 	}
 
 	append(&store.paths, StorePath{key = new_key, dir = strings.clone(stored_path)}) // the store owns both
-	if !entries_save(&store) {
+	invalid := false
+	if !entries_save(&store, &invalid) {
+		if invalid do return .INVALID
 		return .IO_ERROR
 	}
 	return .OK

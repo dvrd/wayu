@@ -1,4 +1,4 @@
-# Reproducing performance evidence
+# Shell benchmarks
 
 ## wayu next to other shells
 
@@ -33,7 +33,7 @@ the harness on the macOS and Linux runners and keeps the JSON.
 
 ## wayu inside zsh: recorded comparison
 
-The landing page's "If you keep zsh" chart shows the **2026-12-11** run of the ecosystem workflow on
+The “Zsh startup” chart shows the **2026-12-11** run of the ecosystem workflow on
 GitHub Actions (`macos-15` arm64 and `ubuntu-24.04` x86_64), measuring
 wayu v14.0.0 at source `23568a3`, with 32 raw samples per metric and setup.
 Retained reports: [macOS JSON](evidence/benchmark-2026-12-11-macos.json) and
