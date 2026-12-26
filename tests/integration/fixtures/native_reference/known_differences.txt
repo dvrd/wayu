@@ -1,6 +1,6 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 68 loud, 44 silent, 4 varies
+# 68 loud, 39 silent, 4 varies
 q-glob-in-var	silent	glob characters from a variable stay literal
 cs-backtick	loud	use $(...) instead of backquotes
 ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
@@ -86,16 +86,12 @@ ax-brace-var	silent	only arithmetic variable names and literals
 px-pct-unknown	varies	%q support depends on external printf
 px-d-trailing	silent	prints the numeric prefix on conversion failure
 px-b-octal	silent	%b accepts octal only after backslash zero
-tx-t-bad	silent	test -t requires a numeric descriptor
-sx-source-missing	silent	source failures are recoverable with ||
 sx-source-binary	varies	shell recognition of platform binary format
 sx-func-unset	loud	unset: invalid variable name
 sx-export-n	loud	-c, line 1: export exited with status 64. Execution stopped here.
 sx-export-unset-name	silent	exporting an unset name sets an empty value
 sx-export-bad-name	silent	invalid name is a usage error
 sx-export-print	silent	export does not list variables
-sx-path-empty	silent	command lookup with empty or missing PATH
-sx-path-unset	silent	command lookup with empty or missing PATH
 sx-cd-deleted	loud	pwd: Not_Exist
 sx-cd-symlink	silent	PWD is physical
 sx-cd-two-args	silent	cd accepts at most one operand
@@ -112,7 +108,6 @@ sx-break-n	loud	break: requires an enclosing loop
 sx-read-no-name	loud	-c, line 1: read exited with status 64. Execution stopped here.
 sx-read-two-names	loud	usage: read [-r] NAME
 sx-read-bad-name	silent	invalid name is a usage error
-sx-read-nul	silent	read handles embedded NUL differently
 sx-type-kinds	loud	-c, line 1: type exited with status 1. Execution stopped here.
 sx-command-builtin	loud	usage: command -v NAME...
 sx-command-skip-func	loud	usage: command -v NAME...

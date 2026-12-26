@@ -137,6 +137,23 @@ native_strict_numbers_and_environment :: proc(t: ^testing.T) {
 
 	expect_exit(t, cli, 2, "-c", "test 1_0 -eq 10")
 	expect_exit(t, cli, 2, "-c", "test -t 0x1")
+
+	// These status and read semantics vary across the reference shells.
+	// Pin Wayu directly so upgrading Bash cannot change the expectation.
+	expect_exit(t, cli, 2, "-c", "[ -t abc ]")
+	expect_exit(t, cli, 2, "-c", "echo e |& cat")
+	expect_exit(t, cli, 127, "-c", "PATH=; wayu_no_such_external")
+	recovered, diagnostic, code := cli_streams(t, cli, "-c", `. "$HOME/nope.sh" || echo "$?"`)
+	testing.expect_value(t, code, 0)
+	testing.expect_value(t, recovered, "1\n")
+	testing.expect(t, strings.contains(diagnostic, "cannot read"))
+	write_fixture(t, fmt.tprintf("%s/binary", cli.home), "a\x00b\n")
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", `read -r x < "$HOME/binary"; echo "$x"`),
+		"ab\n",
+	)
+
 	expect_exit(t, cli, 1, "-c", `printf "%5"`)
 	expect_exit(t, cli, 1, "-c", `printf "%5-d" 42`)
 	numbers, err, rc := cli_streams(

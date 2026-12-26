@@ -1226,9 +1226,6 @@ touch a; ln a b; [ a -ef b ] && echo same
 === tx-t
 [ -t 0 ] || echo not-tty
 
-=== tx-t-bad
-[ -t abc ] 2>/dev/null || echo "rc=$?"
-
 === tx-three-op-as-str
 [ -f = -f ] && echo str-eq
 
@@ -1270,9 +1267,6 @@ ln -s nope l; [ -e l ] || echo dangling; [ -L l ] && echo link
 
 === sx-func-depth-63
 f() { if [ "$1" -gt 0 ]; then n=$1; f $((n - 1)); fi; }; f 60; echo ok
-
-=== sx-source-missing
-. ./nope.sh || echo "rc=$?"
 
 === sx-source-dir
 mkdir d; . ./d || echo "rc=$?"
@@ -1330,12 +1324,6 @@ A=1; A=2 echo "$A"
 
 === sx-path-change
 mkdir b; printf "#!/bin/sh\necho mine\n" > b/mytool; chmod +x b/mytool; PATH="$PWD/b:$PATH"; mytool
-
-=== sx-path-empty
-PATH=; ls 2>/dev/null || echo "rc=$?"
-
-=== sx-path-unset
-unset PATH; ls 2>/dev/null || echo "rc=$?"
 
 === sx-home-unset
 unset HOME; cd 2>/dev/null || echo "rc=$?"
@@ -1423,9 +1411,6 @@ read -r x < /dev/null || echo "rc=$? [$x]"
 
 === sx-read-cont
 printf "a\\\nb\n" > f; read x < f; echo "[$x]"
-
-=== sx-read-nul
-printf "a\0b\n" > f; read -r x < f; printf "%s" "$x" | od -c | head -n 1
 
 === sx-read-cr
 printf "a\r\n" > f; read -r x < f; printf "%s" "$x" | od -c | head -n 1
