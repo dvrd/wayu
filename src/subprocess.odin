@@ -490,41 +490,65 @@ run_command_timeout :: proc(
 	buf: [4096]byte
 	status: c.int
 	reaped := false
+	pipe_failed := false
 
 	for open_count > 0 || !reaped {
-		// EOF on both pipes says nothing about process lifetime: a child
-		// can redirect its output and keep running. Keep the deadline active until it actually exits.
-		// A foreground clipboard helper may exit while its background
-		// owner is still reading stdin. Finish that transfer before reaping
-		// the foreground process, keeping its pid reserved for guard signals.
-		if open_count == 0 && fds[2].fd < 0 {
+		// A child can close its pipes and keep running, or exit while
+		// a descendant still has them open. Observe the actual exit even
+		// without EOF. Finish stdin first for background clipboard readers.
+		if !reaped && fds[2].fd < 0 {
 			waited := posix.waitpid(pid, &status, {.NOHANG})
 			if waited == pid {
 				reaped = true
+				if guarded {
+					intrinsics.atomic_store(&_guard_pid, 0)
+				}
+			} else if waited < 0 && posix.errno() != .EINTR {
 				break
 			}
-			if waited < 0 && posix.errno() != .EINTR do break
 		}
-		wait_ms: c.int = -1
-		if timeout_ms > 0 {
-			elapsed := int(time.duration_milliseconds(time.tick_since(start)))
-			if elapsed >= timeout_ms {
-				result.timed_out = true
+
+		wait_ms: c.int = 50
+		if reaped {
+			// Drain only output already available, up to the capture cap.
+			// An inherited pipe is no reason to time out a completed Git command.
+			if open_count == 0 {
 				break
 			}
-			wait_ms = c.int(timeout_ms - elapsed)
+
+			wait_ms = 0
+		} else {
+			if open_count == 0 {
+				wait_ms = 10
+			}
+
+			if timeout_ms > 0 {
+				remaining := timeout_ms - int(time.duration_milliseconds(time.tick_since(start)))
+				if remaining <= 0 {
+					result.timed_out = true
+					break
+				}
+
+				wait_ms = c.int(min(int(wait_ms), remaining))
+			}
 		}
-		if open_count == 0 && (wait_ms < 0 || wait_ms > 10) do wait_ms = 10
 
 		n := posix.poll(raw_data(fds[:]), len(fds), wait_ms)
 		if n < 0 {
 			if posix.errno() == .EINTR {
 				continue
 			}
+
+			pipe_failed = true
 			break
 		}
+
 		if n == 0 {
-			continue // the deadline is re-checked at the top
+			if reaped {
+				break
+			}
+
+			continue
 		}
 
 		for &p, i in fds {
@@ -546,7 +570,12 @@ run_command_timeout :: proc(
 			}
 
 			got := posix.read(p.fd, raw_data(buf[:]), len(buf))
+			if got < 0 && posix.errno() == .EINTR {
+				continue
+			}
+
 			if got <= 0 {
+				pipe_failed ||= got < 0
 				posix.close(p.fd)
 				p.fd = -1 // poll ignores negative fds
 				open_count -= 1
@@ -559,10 +588,16 @@ run_command_timeout :: proc(
 					buf[:min(int(got), max_capture - strings.builder_len(sb^))],
 				)
 			}
+
+			if reaped && strings.builder_len(sb^) >= max_capture {
+				posix.close(p.fd)
+				p.fd = -1
+				open_count -= 1
+			}
 		}
 	}
 
-	if result.timed_out {
+	if !reaped && (result.timed_out || pipe_failed) {
 		// The child is a session (and process group) leader: take down the
 		// whole group, then the child itself in case setsid failed.
 		posix.killpg(pid, .SIGKILL)
@@ -586,6 +621,7 @@ run_command_timeout :: proc(
 
 	result.exit_code = int(posix.WEXITSTATUS(status)) if reaped && posix.WIFEXITED(status) else -1
 	result.ok =
+		!pipe_failed &&
 		!input_failed &&
 		len(input) == 0 &&
 		reaped &&
