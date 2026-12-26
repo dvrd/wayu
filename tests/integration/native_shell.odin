@@ -148,6 +148,7 @@ native_managed_functions :: proc(t: ^testing.T) {
 		sh.binary = "/bin/sh"
 		_, code := run_cli(t, sh, "-c", `command -v "$1"`, "which", shell)
 		if code != 0 {
+			fmt.eprintfln("SKIP native_managed_functions: %s is unavailable", shell)
 			continue
 		}
 		name := fmt.tprintf("from_%s", shell)
@@ -367,6 +368,7 @@ warp_shell_init_visits :: proc(t: ^testing.T) {
 		sh.binary = "/bin/sh"
 		exe, found := run_cli(t, sh, "-c", `command -v "$1"`, "which", shell)
 		if found != 0 {
+			fmt.eprintfln("SKIP warp_shell_init_visits: %s is unavailable", shell)
 			continue
 		}
 		sh.binary = strings.trim_space(exe)

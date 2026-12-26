@@ -954,7 +954,7 @@ print_init_help :: proc() {
 print_help :: proc() {
 	help_usage(
 		"wayu [OPTIONS] COMMAND [ACTION] [ARGS]...",
-		"wayu [-l] [-c COMMAND | FILE.wy [ARGS]...]",
+		"wayu [-il] [-c COMMAND | -s | FILE.wy] [ARGS]...",
 	)
 	help_description(
 		fmt.tprintf("Native shell and shell configuration manager. Version %s.", VERSION),
@@ -965,6 +965,8 @@ print_help :: proc() {
 		{
 			{"wayu", "", "Start the native shell"},
 			{"wayu -c COMMAND", "", "Evaluate a shell command"},
+			{"wayu -i", "", "Load config.wayu before the command or script"},
+			{"wayu -s", "", "Read commands from standard input"},
 			{"wayu FILE.wy", "", "Run a native shell script"},
 			{"wayu -l", "", "Login session: also loads login.wayu"},
 		},
@@ -1101,7 +1103,7 @@ print_help_codes :: proc() {
 			{"71", "", "Could not set up the terminal"},
 			{"73", "", "Cannot create output file"},
 			{"74", "", "I/O error (read/write failure)"},
-			{"77", "", "Permission denied"},
+			{"77", "", "Reserved for permission denied"},
 			{"78", "", "Configuration error"},
 			{"126", "", "secrets run: command not executable"},
 			{"127", "", "secrets run: command not found"},

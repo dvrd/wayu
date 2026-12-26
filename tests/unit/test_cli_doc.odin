@@ -128,11 +128,14 @@ test_cli_doc_lists_exit_codes :: proc(t: ^testing.T) {
 		{wayu.EXIT_USAGE, "EXIT_USAGE"},
 		{wayu.EXIT_DATAERR, "EXIT_DATAERR"},
 		{wayu.EXIT_NOINPUT, "EXIT_NOINPUT"},
+		{wayu.EXIT_UNAVAILABLE, "EXIT_UNAVAILABLE"},
 		{wayu.EXIT_OSERR, "EXIT_OSERR"},
 		{wayu.EXIT_CANTCREAT, "EXIT_CANTCREAT"},
 		{wayu.EXIT_IOERR, "EXIT_IOERR"},
 		{wayu.EXIT_NOPERM, "EXIT_NOPERM"},
 		{wayu.EXIT_CONFIG, "EXIT_CONFIG"},
+		{wayu.EXIT_EXEC_NOT_RUNNABLE, "EXIT_EXEC_NOT_RUNNABLE"},
+		{wayu.EXIT_EXEC_NOT_FOUND, "EXIT_EXEC_NOT_FOUND"},
 	}
 	for c in codes {
 		row := fmt.tprintf("| %d | `%s` |", c.value, c.name)

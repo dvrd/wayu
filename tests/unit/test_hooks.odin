@@ -67,11 +67,13 @@ test_plugin_install_hooks_absent_noop :: proc(t: ^testing.T) {
 	wayu.wayu.config = tmp
 	defer wayu.wayu.config = saved_config
 
-	// No hooks.conf written — these must not panic.
+	// Calling these wrappers with no hooks must leave the directory empty.
 	wayu.hook_pre_plugin_install("x")
 	wayu.hook_post_plugin_install("x")
 
-	testing.expect(t, true, "absent hooks should be a safe no-op")
+	files, read_err := os.glob(fmt.tprintf("%s/*", tmp), context.temp_allocator)
+	testing.expect_value(t, read_err, nil)
+	testing.expect_value(t, len(files), 0)
 }
 
 @(test)

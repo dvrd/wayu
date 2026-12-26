@@ -481,6 +481,9 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 	for sig, i in signals {previous[i] = posix.signal(sig, native_editor_signal)}
 	defer {for sig, i in signals {posix.signal(sig, previous[i])}}
 	raw := s.modes
+	// Redraw and picker output already use CRLF. Terminal translation
+	// would turn those into CRCRLF and leave cursor tracking ambiguous.
+	raw.c_oflag -= {.ONLCR}
 	raw.c_lflag -= {.ECHO, .ICANON, .ISIG, .IEXTEN}
 	raw.c_iflag -= {.IXON, .ICRNL}
 	raw.c_cc[.VMIN] = 1
@@ -503,7 +506,7 @@ native_edit_line :: proc(s: ^Native_Session, h: ^Native_History) -> (string, boo
 		pending_byte = -1,
 		undo_limit   = s.undo_bytes,
 		matches      = make([dynamic]string, context.temp_allocator),
-		out_prefix   = "\n\x1b[?2004h" if s.prompt_gap else "\x1b[?2004h",
+		out_prefix   = "\r\n\x1b[?2004h" if s.prompt_gap else "\x1b[?2004h",
 	}
 	defer native_edit_destroy(&e)
 

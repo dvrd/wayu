@@ -255,6 +255,8 @@ releases, so they are listed here too.
 - **Native history skips inline secret commands with aliases or prefixes.**
   Only interactive sessions record directory visits. Native Atuin lookup
   now requires a `tools.atuin` table or an active `ATUIN_SESSION`.
+- **Native prompt redraws now emit a single carriage return per line.**
+  `wayu help codes` marks 77 as reserved. Existing I/O exit codes stay the same.
 
 ## 16.0.0
 

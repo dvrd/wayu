@@ -316,9 +316,6 @@ test_get_remote_commit_memory_safety :: proc(t: ^testing.T) {
 		// Clean up immediately
 		delete(remote_commit)
 	}
-
-	// If we reach here without crashes, memory management is working correctly
-	testing.expect(t, true, "Memory safety test passed - no leaks detected")
 }
 
 @(test)

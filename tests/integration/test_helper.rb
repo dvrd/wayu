@@ -14,7 +14,7 @@ require 'json'
 module WayuTestHelper
   def self.included(base)
     base.instance_eval do
-      attr_reader :passed, :failed
+      attr_reader :passed, :failed, :skipped
     end
   end
 
@@ -22,6 +22,7 @@ module WayuTestHelper
   def setup_test_env
     @passed = 0
     @failed = 0
+    @skipped = 0
     # WAYU_BIN runs the suite against another build (e.g. the CI
     # AddressSanitizer job); build_project then leaves it alone.
     @wayu_bin = File.expand_path(ENV['WAYU_BIN'] || '../../bin/wayu', ENV['WAYU_BIN'] ? Dir.pwd : __dir__)
@@ -153,11 +154,19 @@ module WayuTestHelper
     [out, status, waited]
   end
 
+  # A case that could not run must never increment the pass count.
+  def skip_case(reason)
+    @skipped += 1
+    puts "SKIP (#{reason})"
+  end
+
   def print_summary(label)
     puts
     puts "━" * 50
     total = @passed + @failed
-    if @failed == 0
+    if @skipped.positive?
+      puts "#{label} integration tests: #{@passed} passed, #{@failed} failed, #{@skipped} skipped"
+    elsif @failed == 0
       puts "✓ All #{total} #{label} integration tests passed!"
     else
       puts "Results: #{@passed}/#{total} tests passed, #{@failed} failed"

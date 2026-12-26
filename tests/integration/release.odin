@@ -172,7 +172,8 @@ cliff_footer :: proc(t: ^testing.T) {
 	cli.binary = "git"
 	_, code := run_cli(t, cli, "cliff", "--version")
 	if code != 0 {
-		fmt.println("Skipping footer rendering because git-cliff is unavailable"); return
+		fmt.eprintln("SKIP cliff_footer: git-cliff is unavailable")
+		return
 	}
 	set_cli_env(&cli, "GIT_CONFIG_NOSYSTEM", "1")
 	set_cli_env(&cli, "GIT_CONFIG_GLOBAL", "/dev/null")

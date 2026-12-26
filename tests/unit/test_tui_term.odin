@@ -204,32 +204,49 @@ Child_Result :: struct {
 	status: c.int,
 }
 
-// Fork; the child runs `body` with fds 1 and 2 on a pipe and must exit.
-@(private = "file")
-run_in_child :: proc(body: proc()) -> Child_Result {
+// Capture both streams without changing the test runner's descriptors.
+run_in_child :: proc(body: proc(), may_return := false) -> Child_Result {
 	fds: [2]posix.FD
-	if posix.pipe(&fds) != .OK do return {}
+	if posix.pipe(&fds) != .OK do return {status = -1}
 	pid := posix.fork()
+	if pid < 0 {
+		posix.close(fds[0])
+		posix.close(fds[1])
+		return {status = -1}
+	}
+
 	if pid == 0 {
 		posix.close(fds[0])
 		posix.dup2(fds[1], 1)
 		posix.dup2(fds[1], 2)
 		posix.close(fds[1])
 		body()
-		posix._exit(99) // body must not return
+		posix._exit(0 if may_return else 99)
 	}
 	posix.close(fds[1])
 	b := strings.builder_make(context.temp_allocator)
 	buf: [1024]u8
 	for {
 		n := posix.read(fds[0], raw_data(buf[:]), len(buf))
+		if n < 0 && posix.errno() == .EINTR do continue
 		if n <= 0 do break
 		strings.write_bytes(&b, buf[:n])
 	}
 	posix.close(fds[0])
 	status: c.int
-	posix.waitpid(pid, &status, {})
+	for posix.waitpid(pid, &status, {}) < 0 {
+		if posix.errno() != .EINTR {
+			return {status = -1}
+		}
+	}
+
 	return {output = strings.to_string(b), status = status}
+}
+
+captured_output :: proc(t: ^testing.T, body: proc()) -> string {
+	child := run_in_child(body, true)
+	testing.expect_value(t, child.status, 0)
+	return child.output
 }
 
 @(test)
