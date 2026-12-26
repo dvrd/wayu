@@ -44,6 +44,7 @@ class StartupTest
       test_prompt_contexts_stable
       test_defer_plugins
       test_defer_arguments
+      test_defer_expired_timer
       test_wayu_compile
       test_lazy_compinit
       test_settings_are_known_keys
@@ -378,8 +379,8 @@ class StartupTest
           "check=#{cst.exitstatus} #{(cout + cerr).strip[0, 300]}")
   end
 
-  # Run an interactive zsh in a pty, type `lines` once the first prompt is
-  # up (marker printed by precmd), return everything it printed.
+  # Wait for the prompt or callback marker. Sending a key after a timeout
+  # could wake a stalled callback and make the test pass.
   def pty_session(env, lines, marker: 'SU_READY')
     out = +''
     PTY.spawn(env.reject { |_, v| v.nil? }.merge('SU_MARK' => marker), 'zsh', '-i', unsetenv_others: false) do |r, w, pid|
@@ -398,13 +399,17 @@ class StartupTest
         end
       end
       read_until.call(marker, 5)
-      read_until.call(nil, 0.5) # let zle go idle (deferred work runs then)
-      lines.each do |l|
-        w.write(l)
-        read_until.call(nil, 0.6)
+      if out.include?(marker)
+        read_until.call(nil, 0.5) # let zle go idle (deferred work runs then)
+        lines.each do |l|
+          w.write(l)
+          read_until.call(nil, 0.6)
+        end
+        w.write("exit\r")
+        read_until.call(nil, 0.5)
+      else
+        out << "\nTimed out before sending input"
       end
-      w.write("exit\r")
-      read_until.call(nil, 0.5)
       Process.kill('KILL', pid) rescue nil
       Process.wait(pid) rescue nil
     end
@@ -466,6 +471,25 @@ class StartupTest
     _, _, env = setup_home('defer_args', zshrc: rc)
     out = pty_session(env, ["print -r -- RESULT=$observed\r"])
     check('zsh-defer', out.include?('SU_READY') && out.include?('RESULT=3:a b::$HOME;:'), out)
+  end
+
+  # A timer can expire before ZLE starts polling. On Linux the pipe then
+  # reports a hangup as well as readable data. Both an already queued item
+  # and one added by the callback must still run without keyboard input.
+  def test_defer_expired_timer
+    print "Test: zsh-defer drains queued and nested commands after an expired timer... "
+    rc = <<~'ZSH'
+      first() { typeset -g order=first; zsh-defer -- last }
+      second() { order+=,second }
+      last() { print -r -- "$SU_MARK=$order,last" }
+      zsh-defer -t 0.01 first
+      zsh-defer -- second
+      # Simulate startup work that outlasts the timer.
+      command sleep 0.15
+    ZSH
+    _, _, env = setup_home('defer_expired', zshrc: rc)
+    out = pty_session(env, [])
+    check('zsh-defer', out.include?('SU_READY=first,second,last'), out)
   end
 
   def test_wayu_compile

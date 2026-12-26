@@ -2422,11 +2422,17 @@ if [[ -o interactive ]]; then
 
   # zle -F widget: run one queued command, then wait for the next idle moment.
   function _wayu_defer_resume {
-    zle -F $_wayu_defer_fd 2>/dev/null
-    exec {_wayu_defer_fd}<&-
+    # ZLE stops polling a hung-up fd until the next keypress. Keep it open
+    # while arming the next item so even a nested zsh-defer gets a new fd.
+    local _wayu_finished_fd=$_wayu_defer_fd
+    zle -F $_wayu_finished_fd 2>/dev/null
     _wayu_defer_fd=""
-    _wayu_defer_process_one
-    (( ${#_wayu_defer_queue[@]} )) && _wayu_defer_arm
+    {
+      _wayu_defer_process_one
+      (( ${#_wayu_defer_queue[@]} )) && _wayu_defer_arm
+    } always {
+      exec {_wayu_finished_fd}<&-
+    }
     zle reset-prompt 2>/dev/null
     zle -R 2>/dev/null
     return 0

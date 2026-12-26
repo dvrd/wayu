@@ -57,6 +57,8 @@ follow the steps for each version you cross, starting with the oldest.
 - **`zsh-defer` preserves arguments.** Pass the command and its arguments
   separately. For example, use `zsh-defer source "$file"`. A delay
   (`-t`) now wakes the line editor on Linux and keeps shell changes.
+  Commands queued after a timer run without waiting for a keypress,
+  even when the timer expires during startup.
   `wayu_compile` queues bytecode generation
   in the background. Fish caches successful tool output even when it
   has no final newline.
