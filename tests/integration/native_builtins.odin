@@ -162,3 +162,41 @@ native_strict_numbers_and_environment :: proc(t: ^testing.T) {
 		fmt.tprintf("%s\n", cli.home),
 	)
 }
+
+@(test)
+native_expands_constants :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	checked_cli(t, cli, "const", "add", "BASE", "~/one two")
+	checked_cli(t, cli, "const", "add", "CHILD", `${BASE}/$HOME:${MISSING:-${BASE}}`)
+	checked_cli(
+		t,
+		cli,
+		"const",
+		"add",
+		"STATIC",
+		`${MISSING:-$(touch $HOME/ran)} ${MISSING:=bad} $1 $$`,
+	)
+	checked_cli(t, cli, "const", "add", "UNICODE", "λx")
+	checked_cli(t, cli, "const", "add", "COUNT", `${#UNICODE}${UNICODE:+set}${MISSING+set}`)
+	out := checked_cli(
+		t,
+		cli,
+		"-c",
+		`echo "$CHILD"; echo "$STATIC"; echo "$COUNT"; test ! -e "$HOME/ran"`,
+	)
+	testing.expect_value(
+		t,
+		out,
+		fmt.tprintf(
+			"%s/one two/%s:%s/one two\n$(touch %s/ran) %s $1 $$\n2set\n",
+			cli.home,
+			cli.home,
+			cli.home,
+			cli.home,
+			`${MISSING:=bad}`,
+		),
+	)
+}

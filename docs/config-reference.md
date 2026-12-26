@@ -997,6 +997,11 @@ named variables expand; every other character, `$` included, is literal:
 | `$(cmd)`, `` `cmd` `` | literal (never run) | literal |
 | `"`, `\` | literal | literal |
 
+The native shell expands the leading tilde, `$NAME`, `${NAME}`, `${#NAME}`
+and the default and alternate operators (`-`, `:-`, `+` and `:+`) in store
+order. Other braced forms remain literal. Native sessions skip encrypted
+entries. Use `wayu secrets run` to supply those to one command.
+
 The text inside an expanding `${NAME:-...}` follows the same rules, so
 `${X:-$(cmd)}` never runs `cmd`.
 

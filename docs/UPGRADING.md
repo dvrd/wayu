@@ -133,6 +133,9 @@ releases, so they are listed here too.
   `return` now require decimal integers. Use `printf -- FORMAT` when a
   format starts with a dash. Invalid formats fail and numeric overflow
   produces a warning and a bounded value.
+- **Native sessions expand constants in store order.** A leading `~`,
+  `$NAME`, `${NAME}`, length, default and alternate references now expand
+  on load. Command text stays literal.
 
 ## 16.0.0
 
