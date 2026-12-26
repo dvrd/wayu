@@ -352,6 +352,17 @@ class ScriptIntegrationTest
     File.write("#{dir}/cp.sh", "#!/bin/sh\necho cp\n")
     _, st = run_s("script import --copy #{dir}/cp.sh")
     out, again = run_s("script import --copy #{dir}/cp.sh")
+    # Ask the filesystem whether these spellings identify the same bin.
+    if File.exist?("#{bin_dir}/CP")
+      candidate = "#{dir}/CP.bash"
+      File.write(candidate, "#!/bin/bash\necho changed\n")
+      link = File.readlink("#{bin_dir}/cp")
+      preview, = run_s("script import --dry-run #{candidate}")
+      refusal, status = run_s("script import #{candidate}")
+      check('Import preserves an existing command on a case-insensitive volume',
+            preview.include?('already exists') && status.exitstatus == 65 &&
+            File.file?(candidate) && File.readlink("#{bin_dir}/cp") == link, refusal)
+    end
     _, none = run_s('script import')
     check('import --copy keeps the original; re-import skips it (65 when nothing imported); no file 64',
           st.success? && File.exist?("#{dir}/cp.sh") && File.symlink?("#{bin_dir}/cp") &&

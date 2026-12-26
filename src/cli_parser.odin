@@ -525,16 +525,26 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 			parsed.unknown_flag = "--host-only"
 		}
 	}
-	if limit := operand_limit(parsed.command, parsed.action, parsed.args);
-	   limit >= 0 && len(parsed.args) > limit {
-		// A lone help word after an action with no operands selects the
-		// help handler. It must never authorize the original action.
-		if limit == 0 && len(parsed.args) == 1 && is_help_word(parsed.args[0]) {
-			parsed.action = .HELP
-		} else {
-			extra := parsed.args[limit]
-			parsed.extra_arg = extra if extra != "" else "\"\""
+	limit := operand_limit(parsed.command, parsed.action, parsed.args)
+	// Only actual flags qualify. Values after -- and the value of an
+	// alias/constant add can contain literal help flags.
+	action_help := limit == 0 && len(parsed.args) == 1 && parsed.args[0] == "help"
+	if spec := find_command_spec(parsed.command); spec != nil && len(spec.actions) > 0 {
+		for idx in flags.flag_like {
+			if idx >= 2 && is_help_word(filtered_args[idx]) {
+				action_help = true
+				break
+			}
 		}
+	}
+
+	if action_help && (limit < 0 || len(parsed.args) <= limit + 1) {
+		parsed.action = .HELP
+		delete(parsed.args)
+		parsed.args = nil
+	} else if limit >= 0 && len(parsed.args) > limit {
+		extra := parsed.args[limit]
+		parsed.extra_arg = extra if extra != "" else "\"\""
 	}
 
 	wayu.reveal_secrets = false

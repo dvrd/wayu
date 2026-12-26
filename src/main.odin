@@ -1178,7 +1178,8 @@ handle_build_command :: proc(action: Action) {
 	// the foreground: compiling there froze the prompt (a Swift script took
 	// ~10 s, OKAMI-308). It hands stale scripts to a background
 	// `wayu script build` instead.
-	if os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1" {
+	from_prompt := os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1"
+	if from_prompt {
 		scripts_build_stale_in_background()
 	} else {
 		_, failed := scripts_build_stale(quiet = true)
@@ -1187,10 +1188,10 @@ handle_build_command :: proc(action: Action) {
 		}
 	}
 
-	publish_host_runtime()
+	publish_host_runtime(from_prompt)
 }
 
-publish_host_runtime :: proc() {
+publish_host_runtime :: proc(from_prompt := false) {
 	// plugins.json is checked once: an invalid file (error printed) keeps
 	// every plugins.<ext> as it is, the rest is still regenerated (PATH
 	// sync keeps working), and build exits 78 (OKAMI-309).
@@ -1201,6 +1202,15 @@ publish_host_runtime :: proc() {
 	// build and zcompile take the lock in their own processes after we
 	// release it.
 	config_lock_acquire_or_exit()
+	if from_prompt {
+		path := toml_get_config_path()
+		defer delete(path)
+
+		if code := load_checked_config(path, EXIT_CONFIG); code != EXIT_SUCCESS {
+			wayu_exit(code)
+		}
+	}
+
 	plugins_cfg, plugins_ok := read_plugin_config_json()
 	cleanup_plugin_config_json(&plugins_cfg)
 

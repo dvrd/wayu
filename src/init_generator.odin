@@ -338,12 +338,11 @@ regenerate_init_core_silently :: proc() -> bool {
 	return regenerate_cached_init_core()
 }
 
-// Both editor and watcher publish the exact TOML snapshot they validated.
+// The editor, watcher and prompt hook all validate the snapshot they publish.
 // Caller holds the config lock. Editor input errors and invalid files read
 // by reload have different exit codes.
-regenerate_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
+load_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
 	clear_toml_content_cache()
-	defer clear_toml_content_cache()
 
 	content, ok := get_cached_toml_content()
 	if !ok {
@@ -353,6 +352,13 @@ regenerate_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
 
 	if !validate_toml_content(toml_path, content) do return invalid_code
 	if !validate_tools_args() do return EXIT_CONFIG
+	return EXIT_SUCCESS
+}
+
+regenerate_checked_config :: proc(toml_path: string, invalid_code: int) -> int {
+	defer clear_toml_content_cache()
+
+	if code := load_checked_config(toml_path, invalid_code); code != EXIT_SUCCESS do return code
 	if !regenerate_cached_init_core() do return EXIT_IOERR
 	return EXIT_SUCCESS
 }

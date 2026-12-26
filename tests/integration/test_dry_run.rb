@@ -93,6 +93,16 @@ class DryRunIntegrationTest
     out, st = run_wayu('completions generate --help')
     check('Generating completions with --help preserves the existing file',
           st.success? && out.include?('wayu completions') && snap(completion) == '# existing completion', out)
+    sample = "#{@tmp_home}/sample.sh"
+    File.write(sample, "#!/bin/sh\necho sample\n")
+    ["#{sample} --help", "-h #{sample}"].each do |args|
+      out, st = run_wayu("script import #{args}")
+      check('Import help does not move operands', st.success? && out.include?('wayu script') &&
+            File.exist?(sample) && !File.exist?("#{@data_dir}/bin/sample"), out)
+    end
+    out, st = run_wayu('completions fpath add --help')
+    check('A help flag cannot become a completion directory',
+          st.success? && out.include?('wayu completions') && snap(@entries_file) == before, out)
     out, st = run_wayu('doctor --profile --dry-run')
     check('Profiler preview leaves the script absent',
           st.success? && out.include?('Would') && !File.exist?("#{@data_dir}/startup_profile.zsh"), out)

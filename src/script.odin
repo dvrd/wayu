@@ -1365,7 +1365,7 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 		delete(result.error_message)
 		return plan
 	}
-	if slice.contains(taken, plan.name) {
+	if slice.contains(taken, plan.name) || script_bin_entry_exists(plan.name) {
 		plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
 		return plan
 	}
@@ -1493,7 +1493,9 @@ script_import :: proc(paths: []string, keep_original: bool, allow_build := false
 
 	imported, skipped := 0, 0
 	for &plan in plans {
-		if len(plan.reason) == 0 && claimed[plan.name] {
+		// lstat also catches case variants on case-insensitive volumes,
+		// existing bin entries and earlier imports from this batch.
+		if len(plan.reason) == 0 && (claimed[plan.name] || script_bin_entry_exists(plan.name)) {
 			plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
 		}
 

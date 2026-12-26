@@ -261,6 +261,7 @@ class PublicationTest
     cli('config', 'edit', code: 65, env: { 'EDITOR' => editor })
     raise 'watcher accepted a rejected edit' unless appears?(err_file, 'settings.lazy_compinit', pid, 12)
     cli('reload', 'regenerate', code: 78)
+    cli('build', code: 78, env: { 'WAYU_PROMPT_HOOK' => '1' })
     raise 'invalid TOML replaced the runtime' unless File.binread(core) == working
     File.binwrite(toml, config + "\n[tools.repaired_tool]\nargs = \"init bash\"\n")
     raise 'no recovery after invalid TOML' unless appears?(core, 'repaired_tool', pid, 12)
