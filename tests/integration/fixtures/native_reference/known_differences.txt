@@ -1,6 +1,6 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 68 loud, 51 silent, 4 varies
+# 68 loud, 44 silent, 4 varies
 q-glob-in-var	silent	glob characters from a variable stay literal
 cs-backtick	loud	use $(...) instead of backquotes
 ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
@@ -58,8 +58,7 @@ mf-hash	loud	unsupported shell builtin
 mf-times	loud	unsupported shell builtin
 mf-jobs	loud	jobs does not print a command in a pipeline child
 mf-pushd	loud	unsupported shell builtin
-mf-dirs	silent	cd - does not print the new path
-mf-printf-v	silent	printf does not assign variables
+mf-printf-v	loud	printf does not assign variables
 mf-echo-escapes-e	silent	different echo -e escape repertoire
 ax-div-zero	silent	arithmetic errors can be tested with ||
 ax-mod-zero	silent	arithmetic errors can be tested with ||
@@ -84,14 +83,9 @@ ax-trailing-op	silent	arithmetic errors can be tested with ||
 ax-two-nums	silent	arithmetic errors can be tested with ||
 ax-positional	silent	only arithmetic variable names and literals
 ax-brace-var	silent	only arithmetic variable names and literals
-px-pct-end	silent	printf treats an incomplete conversion as literal
 px-pct-unknown	varies	%q support depends on external printf
-px-d-overflow	silent	decimal conversion overflows
 px-d-trailing	silent	prints the numeric prefix on conversion failure
 px-b-octal	silent	%b accepts octal only after backslash zero
-px-no-format	silent	missing printf format returns 1
-px-dashdash	silent	printf takes its first argument as a format
-px-dash-fmt	silent	printf takes its first argument as a format
 tx-t-bad	silent	test -t requires a numeric descriptor
 sx-source-missing	silent	source failures are recoverable with ||
 sx-source-binary	varies	shell recognition of platform binary format
@@ -100,7 +94,6 @@ sx-export-n	loud	-c, line 1: export exited with status 64. Execution stopped her
 sx-export-unset-name	silent	exporting an unset name sets an empty value
 sx-export-bad-name	silent	invalid name is a usage error
 sx-export-print	silent	export does not list variables
-sx-path-change	loud	wayu: cannot find the command mytool or its interpreter. Check the spelling and PATH.
 sx-path-empty	silent	command lookup with empty or missing PATH
 sx-path-unset	silent	command lookup with empty or missing PATH
 sx-cd-deleted	loud	pwd: Not_Exist

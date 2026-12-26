@@ -771,7 +771,8 @@ before running a command. A command string does not start the line editor.
 
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and
 conditional execution (`&&`, `||`). Use `cd`, `export`, and `unset` to change
-session state. Use `jobs`, `fg`, and `bg` to manage jobs started with `&` or
+session state. `cd -` prints the directory it changes to. `exit` and `return`
+take decimal statuses. Use `jobs`, `fg`, and `bg` to manage jobs started with `&` or
 suspended in the foreground. Use `wait` without arguments to wait for all
 running background jobs in the current shell. It returns zero after they finish,
 regardless of their exit codes, and returns nonzero if a job remains stopped.
@@ -796,7 +797,7 @@ for subsequent file creations and child processes.
 
 `echo`, `printf`, `true`, `false`, `pwd`, `test` and `[` are builtins, so
 they don't start a process. They behave like bash's: `echo` takes `-n`, `-e`
-(expand backslash escapes) and `-E`; `printf` reuses its format while
+(expand backslash escapes) and `-E`; `printf [--] FORMAT` reuses its format while
 arguments remain and implements `%s`, `%b`, `%c`, `%d`, `%i`, `%o`, `%u`,
 `%x` and `%X` with flags, width and precision; `test` and `[` take the POSIX
 file, string and integer operators plus `==`, `<`, `>`, `-nt`, `-ot` and

@@ -386,7 +386,7 @@ native_reload_path :: proc(s: ^Native_Session, store: ^EntryStore) {
 		path := make([dynamic]string, context.temp_allocator)
 		append(&path, ..front[:])
 		for dir in strings.split(old, ":", context.temp_allocator) {
-			if !seen[dir] && !owned[dir] {
+			if old != "" && !seen[dir] && !owned[dir] {
 				append(&path, dir)
 				seen[dir] = true
 			}

@@ -829,13 +829,13 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 		}
 		code := s.status
 		if len(args) == 2 {
-			v, ok := strconv.parse_int(args[1])
+			v, ok := native_test_int(args[1])
 			if !ok {
 				fmt.eprintln("return expects a numeric exit status")
 				return EXIT_USAGE
 			}
 
-			code = v & 255
+			code = int(v & 255)
 		}
 		s.returning = true
 		return code
@@ -867,12 +867,12 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 			return EXIT_USAGE
 		}
 		if len(args) == 2 {
-			v, ok := strconv.parse_int(args[1])
+			v, ok := native_test_int(args[1])
 			if !ok {
 				fmt.eprintln("exit: expected an integer")
 				return EXIT_USAGE
 			}
-			code = v & 255
+			code = int(v & 255)
 		}
 		s.exiting = true
 		return code
@@ -882,7 +882,12 @@ native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
 			return EXIT_USAGE
 		}
 		dest := os.get_env("HOME", context.temp_allocator) if len(args) == 1 else args[1]
-		return native_cd(s, dest)
+		rc := native_cd(s, dest)
+		if rc == 0 && dest == "-" {
+			fmt.println(os.get_env("PWD", context.temp_allocator))
+		}
+
+		return rc
 	case "export", "unset":
 		for arg in args[1:] {
 			name, eq, value := strings.partition(arg, "=")
@@ -917,14 +922,28 @@ native_cd :: proc(s: ^Native_Session, directory: string) -> int {
 	if dest == "-" {
 		dest = os.get_env("OLDPWD", context.temp_allocator)
 	}
+	// Save the old directory by descriptor. Even if its name changes
+	// during cd, a failed getcwd can still roll back.
+	before := posix.open(".", {.DIRECTORY, .CLOEXEC})
+	defer if before >= 0 do posix.close(before)
+
 	if dest == "" || posix.chdir(strings.clone_to_cstring(dest, context.temp_allocator)) != .OK {
 		fmt.eprintfln("cd: cannot enter %s", dest)
 		return 1
 	}
 	new_dir, err := os.get_working_directory(context.temp_allocator)
 	if err != nil {
+		fmt.eprintfln("cd: cannot determine the path of %s: %v", dest, err)
+		if before < 0 || posix.fchdir(before) != .OK {
+			_ = os.unset_env("PWD")
+			fmt.eprintln("cd: could not return to the previous directory")
+		}
+
 		return 1
 	}
+
+	native_forget(&s.locals, "PWD")
+	native_forget(&s.locals, "OLDPWD")
 	_ = os.set_env("OLDPWD", old)
 	_ = os.set_env("PWD", new_dir)
 	if s.jump_hook == "pwd" && new_dir != old {
@@ -1464,6 +1483,16 @@ run_native_shell :: proc(
 	s.aliases = make(map[string][dynamic]ShellStatement)
 	if login {
 		native_login_path()
+	}
+
+	// A launcher may have chdir'd without updating its environment.
+	// Preserve a valid logical name (including a symlink) when possible.
+	if cwd, err := os.get_working_directory(context.temp_allocator); err == nil {
+		if !native_same_dir(os.get_env("PWD", context.temp_allocator), cwd) {
+			_ = os.set_env("PWD", cwd)
+		}
+	} else {
+		_ = os.unset_env("PWD")
 	}
 
 	native_configure(&s)

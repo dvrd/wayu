@@ -127,6 +127,12 @@ releases, so they are listed here too.
 - **Native invocation accepts `-i`, `-ic`, `-ilc` and `-s`.** `-i` reads
   `config.wayu` for command strings too. `-s` reads commands from standard
   input and passes the following words as positional parameters.
+- **The native shell checks inherited `PWD`** and rebuilds stale values.
+  `cd -` prints the new directory. Adding a managed directory to an empty
+  `PATH` no longer implicitly adds the current directory. `test`, `exit` and
+  `return` now require decimal integers. Use `printf -- FORMAT` when a
+  format starts with a dash. Invalid formats fail and numeric overflow
+  produces a warning and a bounded value.
 
 ## 16.0.0
 
