@@ -3,7 +3,7 @@
 # installer's `autoload -Uz compinit && compinit` in .zshrc after wayu ran
 # compinit only registers the dirs it added), the dump signature over every
 # fpath dir, idempotent re-sourcing, non-interactive shells skipping the
-# interactive-only parts, TRAPUSR1 chaining, the fork-free prompt and the
+# interactive-only parts, user TRAPUSR1 preservation, the fork-free prompt and the
 # opt-in [settings] defer_plugins / lazy_compinit.
 
 require 'open3'
@@ -33,10 +33,12 @@ class StartupTest
       test_resourcing_is_idempotent
       test_non_interactive_skips_interactive_parts
       test_disabled_plugin_not_loaded
-      test_trapusr1_is_chained
+      test_user_trapusr1_preserved
       test_prompt_renders_without_forks
       test_prompt_at_a_real_prompt
       test_vi_replace_symbol
+      test_vi_visual_exit
+      test_async_editor_callback
       test_prompt_styles_render
       test_prompt_contexts_stable
       test_defer_plugins
@@ -247,7 +249,7 @@ class StartupTest
     nonint, nerr, nst = zsh(env, '-c', probe)
     inter, ierr, = zsh(env, '-i', '-c', probe)
     want_n = 'c=c1 p=1 fn=sufn-ok al=1 hl=0 usr1=0 prompt=0 comp=0 defer=0/0'
-    want_i = 'c=c1 p=1 fn=sufn-ok al=1 hl=1 usr1=1 prompt=1 comp=1 defer=0/1'
+    want_i = 'c=c1 p=1 fn=sufn-ok al=1 hl=1 usr1=0 prompt=1 comp=1 defer=0/1'
     check('nonint', nst.success? && nonint.strip == want_n && inter.strip == want_i && (nerr + ierr).strip.empty?,
           "nonint=#{nonint.strip.inspect} want=#{want_n.inspect} inter=#{inter.strip.inspect} want=#{want_i.inspect} err=#{(nerr + ierr).strip[0, 300]}")
   end
@@ -268,17 +270,15 @@ class StartupTest
           "disable=#{dst.exitstatus} #{derr.strip[0, 200]} before=#{before.strip} after=#{after.strip} err=#{err.strip[0, 200]}")
   end
 
-  # A TRAPUSR1 defined before wayu still runs (wayu's async prompt handler is
-  # chained after it); re-sourcing doesn't chain wayu's handler to itself.
-  def test_trapusr1_is_chained
-    print "Test: a user TRAPUSR1 is kept and chained, not clobbered... "
+  def test_user_trapusr1_preserved
+    print "Test: a user TRAPUSR1 remains untouched on reload... "
     home, = setup_home('usr1', prompt: '')
     env = env_for(home)
     File.write("#{home}/.zshenv", "TRAPUSR1() { print -r -- user-usr1; }\n" + File.read("#{home}/.zshenv"))
     script = 'source "$HOME/.local/share/wayu/init.zsh"; kill -USR1 $$; sleep 0.2; ' \
-             'print -r -- "prev=${+functions[_wayu_prev_TRAPUSR1]} self=${${functions[_wayu_prev_TRAPUSR1]}[(I)*_wayu_async_on_usr1*]}"'
+             'print -r -- "prev=${+functions[_wayu_prev_TRAPUSR1]} self=${${functions[TRAPUSR1]}[(I)*_wayu_*]}"'
     out, err, = zsh(env, '-i', '-c', script)
-    check('usr1', out.lines.map(&:strip) == %w[user-usr1 prev=1\ self=0] && err.strip.empty?,
+    check('usr1', out.lines.map(&:strip) == %w[user-usr1 prev=0\ self=0] && err.strip.empty?,
           "out=#{out.inspect} err=#{err.strip[0, 300]}")
   end
 
@@ -421,6 +421,23 @@ class StartupTest
     plain = pty_session(env, ["\e", "i"])
     check('vi replace', big_r.include?('RPL>') && small_r.include?('RPL>') && !plain.include?('RPL>'),
           "R=#{big_r.include?('RPL>')} r=#{small_r.include?('RPL>')} i=#{plain.include?('RPL>')}")
+  end
+
+  def test_vi_visual_exit
+    print "Test: vi visual mode returns to the normal symbol after Escape... "
+    toml = PROMPT_TOML + "vimcmd_visual_symbol = \"[VIS>](red)\"\n"
+    _, _, env = setup_home('vi_visual', prompt: toml, zshrc: "precmd() { print -r -- \"$SU_MARK\" }\n")
+    out = pty_session(env, ["abc\e", 'v', "\e", "\x15"])
+    check('visual', out.match?(/VIS>.*NRM>/m), out[-600, 600])
+  end
+
+  def test_async_editor_callback
+    print "Test: the editor reads async git data without a signal... "
+    home, _, env = setup_home('async_editor', prompt: '', zshrc: "cd ~/repo\nprecmd() { print -r -- \"$SU_MARK\" }\n")
+    Open3.capture3(env, 'git', 'init', '-q', "#{home}/repo")
+    File.write("#{home}/repo/untracked", "ok\n")
+    out = pty_session(env, ["print -r -- \"pending=[$_WAYU_ASYNC_DATA]\"\r"])
+    check('async editor', out.match?(/pending=\[[^\]]*1[^\]]*\]/), out[-600, 600])
   end
 
   # `[settings] defer_plugins = true`: plugins load after the first prompt

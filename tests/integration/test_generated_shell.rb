@@ -62,6 +62,7 @@ class GeneratedShellTest
       test_prompt_async_forks
       test_prompt_hostile_repo_runs_nothing
       test_prompt_branch_control_chars
+      test_prompt_git_input_limits
       test_init_and_turbo_define_the_same
       test_prompt_vi_mode_and_widgets
       test_prompt_git_branch_without_git
@@ -809,10 +810,9 @@ class GeneratedShellTest
 
   # OKAMI-349: outside a git work tree (and a versioned context) a prompt
   # render starts no async worker; in a repo the worker reports the pending
-  # count and the USR1 handler reads and removes the result without forking
-  # (`rm`/`mv`/`mktemp` are aliased to `false` to prove builtins are used).
+  # count. In zsh -ic, drive the editor's fd callback with zselect.
   def test_prompt_async_forks
-    print "Test: native prompt: no worker outside git, fork-free USR1 handler... "
+    print "Test: native prompt: no worker outside git, private pipe callback... "
     home = "#{@tmp_home}/prompt_async"
     FileUtils.rm_rf(home)
     FileUtils.mkdir_p(["#{home}/.config", "#{home}/repo", "#{home}/plain"])
@@ -831,16 +831,18 @@ class GeneratedShellTest
       alias rm=false mv=false mktemp=false
       run() { local f; for f in $precmd_functions; do $f; done; }
       cd '#{home}/plain'; _wayu_detect_context
-      b=$!; run; print -r -- "plain bang=$(( $! == b )) dir=${_WAYU_ASYNC_DIR:-none}"
+      b=$!; run; print -r -- "plain bang=$(( $! == b )) fd=${_WAYU_ASYNC_FD:-none}"
       cd '#{home}/repo'; _wayu_detect_context
-      run; n=0
-      while [[ -z $_WAYU_ASYNC_DATA ]] && (( n++ < 300 )); do zselect -t 1; done
-      print -r -- "repo data=$_WAYU_ASYNC_DATA left=$(ls -A $_WAYU_ASYNC_DIR | wc -l | tr -d ' ')"
+      setopt nounset
+      _wayu_update_git_info; _wayu_start_async
+      zselect -t 300 -r $_WAYU_ASYNC_FD && _wayu_async_ready $_WAYU_ASYNC_FD
+      print -r -- "repo data=$_WAYU_ASYNC_DATA fd=${_WAYU_ASYNC_FD:-none}"
+      unsetopt nounset
       cd '#{home}/plain'; run; print -r -- "back data=[${_WAYU_ASYNC_DATA}]"
     SH
     out, err, st = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
-    ok = st.success? && out.include?('plain bang=1 dir=none') && out =~ /repo data=\S*1\S* left=0/ &&
-         out.include?('back data=[]')
+    ok = st.success? && out.include?('plain bang=1 fd=none') && out =~ /repo data=\S*1\S* fd=none/ &&
+         out.include?('back data=[]') && !err.include?('parameter not set')
     check('prompt async forks', ok, "out=#{out.inspect} err=#{err.strip[0, 400]}")
   end
 
@@ -896,12 +898,12 @@ class GeneratedShellTest
           if sh == 'zsh'
             Open3.capture3(env, 'zsh', '-f', '-i', '-c',
                            "source '#{data}/init.zsh'; cd '#{repo}'; _wayu_update_git_info; " \
-                           "_WAYU_ASYNC_DIR='#{adir}'; trap '' USR1; _wayu_async_worker; " \
+                           "_wayu_async_worker >'#{adir}/data'; " \
                            "print -r -- \"$_WAYU_GIT_BRANCH $(head -1 '#{adir}/data')\"")
           else
             Open3.capture3(env.merge('TERM' => 'dumb', 'PATH' => "#{File.dirname(fish)}:/usr/bin:/bin"), fish, '-i', '--no-config', '-c',
                            "source '#{data}/init.fish'; cd '#{repo}'; _wayu_update_git_info; set -l fb (status fish-path); " \
-                           "command $fb --no-config -c $_wayu_async_script -- '#{adir}' $_wayu_git_branch default 99999999 2>/dev/null; " \
+                           "command $fb --no-config -c $_wayu_async_script -- $_wayu_git_branch default >'#{adir}/data' 2>/dev/null; " \
                            "echo $_wayu_git_branch (head -1 '#{adir}/data')")
           end
         got = out.lines.last.to_s.strip.gsub(/%[FK]\{\d+\}|%f|%k/, '')
@@ -942,6 +944,37 @@ class GeneratedShellTest
       bad << "#{sh}: #{out.inspect}" unless out.strip == '[a?]0;x?b??c]'
     end
     check('branch control chars', bad.empty?, bad.join(' '))
+  end
+
+  def test_prompt_git_input_limits
+    print "Test: zsh and fish ignore oversized git metadata and named pipes... "
+    home = "#{@tmp_home}/prompt_bounds"
+    FileUtils.mkdir_p(["#{home}/.config", "#{home}/repo/.git", "#{home}/linked", "#{home}/pipe/.git"])
+    env = clean_env(home)
+    data = "#{home}/.local/share/wayu"
+    fish = ENV['PATH'].split(':').map { |d| "#{d}/fish" }.find { |f| File.executable?(f) }
+    Open3.capture3(env, @wayu_bin, 'init', '--shell', 'zsh')
+    File.open("#{home}/.config/wayu/wayu.toml", 'a') { |f| f.puts "\n[prompt]\nenabled = true" }
+    File.write("#{home}/repo/.git/HEAD", "ref: refs/heads/" + "x" * 8192 + "\n")
+    File.write("#{home}/linked/.git", "gitdir: ../pipe/.git" + " " * 8192 + "\n")
+    fifo = "#{home}/pipe/.git/HEAD"
+    File.mkfifo(fifo)
+    failures = []
+    File.open(fifo, File::RDWR | File::NONBLOCK) do |writer|
+      ['zsh', fish].compact.each do |exe|
+        sh = File.basename(exe)
+        Open3.capture3(env, @wayu_bin, 'build', '--shell', sh)
+        %w[repo pipe linked].each do |dir|
+          writer.syswrite("ref: refs/heads/not-a-file\n")
+          args = sh == 'zsh' ? %w[-f -i -c] : %w[--no-config -i -c]
+          branch = sh == 'zsh' ? '$_WAYU_GIT_BRANCH' : '$_wayu_git_branch'
+          out, err, st = Open3.capture3(env.merge('TERM' => 'dumb'), exe, *args,
+            "source '#{data}/core.#{sh}'; cd '#{home}/#{dir}'; _wayu_update_git_info; echo \"[#{branch}]\"")
+          failures << "#{sh}/#{dir}: #{out[0,80].inspect} #{err[0,100]}" unless st.success? && out.strip == '[]'
+        end
+      end
+    end
+    check('git limits', failures.empty?, failures.join(' '))
   end
 
   # OKAMI-279: with `[prompt] enabled = true`, aliases and functions named
@@ -998,14 +1031,17 @@ class GeneratedShellTest
         my_line_init() { MY_INIT=1; }
         zle -N zle-line-init my_line_init
         source '#{data}/init.zsh'
+        outer() { zle saved_line -- "$@"; }
+        zle -A zle-line-init saved_line
+        zle -N zle-line-init outer
         source '#{data}/init.zsh'
         print -r -- "map=$(bindkey -lL main) kt=${(t)KEYTIMEOUT}:$KEYTIMEOUT li=${widgets[zle-line-init]} prev=${widgets[_wayu_prev_zle-line-init]-none} prevprev=${widgets[_wayu_prev__wayu_prev_zle-line-init]-none}"
       SH
       out, err, st = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
       want = if vi
-               "map=bindkey -A viins main kt=integer:1 li=user:_wayu_zle_line_init prev=user:my_line_init prevprev=none"
+               "map=bindkey -A viins main kt=integer:1 li=user:outer prev=user:my_line_init prevprev=none"
              else
-               "map=bindkey -A emacs main kt=integer:40 li=user:my_line_init prev=none prevprev=none"
+               "map=bindkey -A emacs main kt=integer:40 li=user:outer prev=none prevprev=none"
              end
       check("vi_mode=#{vi}", st.success? && err.strip.empty? && out.strip == want,
             "out=#{out.strip.inspect} want=#{want.inspect} err=#{err.strip[0, 300]}")
@@ -1106,12 +1142,10 @@ class GeneratedShellTest
       script = <<~SH
         zmodload zsh/zselect
         source '#{data}/init.zsh'
-        functions[_t_usr1]=$functions[_wayu_async_on_usr1]
-        _wayu_async_on_usr1() { _t_usr1; got=1; }
         got=0
         cd '#{dir}'; _wayu_detect_context
         for f in $precmd_functions; do $f; done
-        n=0; while (( ! got && n++ < 500 )); do zselect -t 1; done
+        zselect -t 500 -r $_WAYU_ASYNC_FD && _wayu_async_ready $_WAYU_ASYNC_FD && got=1
         _wayu_prompt_full; print -r -- "got=$got ctx=$_WAYU_CONTEXT prompt=$REPLY"
       SH
       out, err, = Open3.capture3(env, 'zsh', '-f', '-i', '-c', script)
@@ -1155,11 +1189,13 @@ class GeneratedShellTest
     script = <<~SH
       zmodload zsh/zselect
       source '#{data}/init.zsh'
-      functions[_t_usr1]=$functions[_wayu_async_on_usr1]
-      _wayu_async_on_usr1() { _t_usr1; got=1; }
       run() { local f; for f in $precmd_functions; do $f; done; }
-      wait_got() { local n=0; while (( ! got && n++ < 500 )); do zselect -t 1; done; got=0; }
-      got=0
+      wait_got() {
+        while [[ -n $_WAYU_ASYNC_FD ]]; do
+          zselect -t 600 -r $_WAYU_ASYNC_FD || return 1
+          _wayu_async_ready $_WAYU_ASYNC_FD
+        done
+      }
       kids() { ps -A -o ppid= | grep -c "^ *$$\\$"; }
       base=$(kids)
       cd '#{home}/repo'; _wayu_detect_context
