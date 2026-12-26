@@ -154,6 +154,13 @@ native_strict_numbers_and_environment :: proc(t: ^testing.T) {
 	cli := new_cli(t)
 	defer os.remove_all(cli.home)
 
+	// Intel macOS Bash raises SIGFPE for both expressions. Wayu rejects the
+	// overflowing quotient, but the remainder is representable.
+	quotient := `x=-9223372036854775807; echo $(( (x - 1) / -1 )) || echo "rc=$?"`
+	remainder := `x=-9223372036854775807; echo $(( (x - 1) % -1 )) || echo "rc=$?"`
+	testing.expect_value(t, checked_cli(t, cli, "-c", quotient), "rc=1\n")
+	testing.expect_value(t, checked_cli(t, cli, "-c", remainder), "0\n")
+
 	set_cli_env(&cli, "PWD", "/not-the-current-directory")
 	out := checked_cli(t, cli, "-c", `test "$PWD" = "$(pwd -P)" && echo valid`)
 	testing.expect_value(t, out, "valid\n")

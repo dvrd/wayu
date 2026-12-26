@@ -1,6 +1,6 @@
 # Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.
 # Loud = failure with a message. Silent = success or no message. Varies = platform-specific.
-# 68 loud, 38 silent, 5 varies
+# 68 loud, 37 silent, 5 varies
 q-glob-in-var	silent	glob characters from a variable stay literal
 cs-backtick	loud	use $(...) instead of backquotes
 ar-cmd-inside	loud	wayu: arithmetic expansion: expected an integer or variable
@@ -65,7 +65,6 @@ ax-mod-zero	silent	arithmetic errors can be tested with ||
 ax-overflow-add	silent	checked signed 64-bit arithmetic refuses overflow
 ax-overflow-mul	silent	checked signed 64-bit arithmetic refuses overflow
 ax-overflow-neg	silent	checked signed 64-bit arithmetic refuses overflow
-ax-min-div	silent	checked signed 64-bit arithmetic refuses overflow
 ax-literal-too-big	silent	checked signed 64-bit arithmetic refuses overflow
 ax-hex	silent	decimal arithmetic only
 ax-octal	silent	leading zero does not select octal

@@ -1004,12 +1004,6 @@ echo $((9223372036854775807 * 2)) || echo "rc=$?"
 === ax-overflow-neg
 echo $((-9223372036854775807 - 2)) || echo "rc=$?"
 
-=== ax-min-div
-x=-9223372036854775807; echo $(( (x - 1) / -1 )) || echo "rc=$?"
-
-=== ax-min-mod
-x=-9223372036854775807; echo $(( (x - 1) % -1 )) || echo "rc=$?"
-
 === ax-literal-too-big
 echo $((9223372036854775808)) || echo "rc=$?"
 
