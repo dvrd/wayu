@@ -200,3 +200,24 @@ native_expands_constants :: proc(t: ^testing.T) {
 		),
 	)
 }
+
+@(test)
+native_reload_constant_dependencies :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "const", "add", "RELOAD_BASE", "seed")
+	checked_cli(t, cli, "const", "add", "RELOAD_PARENT", "${RELOAD_BASE:-fallback}")
+	checked_cli(t, cli, "const", "add", "RELOAD_LEAF", "$RELOAD_PARENT/bin")
+	script := `echo "$RELOAD_LEAF"
+"$W" const rm RELOAD_BASE > /dev/null
+echo "$RELOAD_LEAF"
+RELOAD_PARENT=local
+"$W" const rm RELOAD_PARENT > /dev/null
+echo "$RELOAD_PARENT:$RELOAD_LEAF"
+`
+	sh := cli
+	sh.binary = "/bin/sh"
+	out := checked_cli(t, sh, "-c", `printf '%s' "$2" | W="$1" "$1" -s`, "sh", cli.binary, script)
+	testing.expect_value(t, out, "seed/bin\nfallback/bin\nlocal:local/bin\n")
+}

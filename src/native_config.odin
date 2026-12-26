@@ -393,6 +393,19 @@ native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
 			continue
 		}
 
+		next[strings.clone(entry.name)] = ""
+	}
+
+	// Remove old exports before resolving references in store order. A
+	// session override still belongs to the user and remains visible.
+	for name, value in s.config.env {
+		if name not_in next && os.get_env(name, context.temp_allocator) == value {
+			_ = os.unset_env(name)
+		}
+	}
+
+	for entry in store.env {
+		if entry.name not_in next do continue
 		text := expand_leading_tilde_to_home_var(entry.value, context.temp_allocator)
 		value := native_constant(s, text)
 		if prev, had := s.config.env[entry.name]; !had || prev != value {
@@ -407,12 +420,7 @@ native_reload_env :: proc(s: ^Native_Session, store: ^EntryStore) {
 		native_store(&next, entry.name, value)
 	}
 
-	// A removed constant is unset unless the session changed it since.
 	for name, value in s.config.env {
-		if name not_in next && os.get_env(name, context.temp_allocator) == value {
-			_ = os.unset_env(name)
-		}
-
 		delete(name)
 		delete(value)
 	}
