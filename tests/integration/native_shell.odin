@@ -1034,3 +1034,44 @@ native_parameter_fields :: proc(t: ^testing.T) {
 	testing.expect_value(t, out, "handled\n")
 	testing.expect(t, strings.contains(err, "unsupported parameter expansion"))
 }
+
+@(test)
+native_invocation_flags :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	config := fmt.tprintf("%s/.config/wayu", cli.home)
+	os.make_directory_all(config)
+	write_fixture(t, fmt.tprintf("%s/login.wayu", config), "startup=login\n")
+	write_fixture(t, fmt.tprintf("%s/config.wayu", config), `startup="${startup}interactive"`)
+	cmd := `echo "$startup:$0:$1"`
+	for c in ([][2]string {
+			{"-ilc", "logininteractive"},
+			{"-ic", "interactive"},
+			{"-lc", "login"},
+			{"-cl", "login"},
+			{"-c", ""},
+		}) {
+		out := checked_cli(t, cli, c[0], cmd, "first", "-c")
+		testing.expect_value(t, out, fmt.tprintf("%s:first:-c\n", c[1]))
+	}
+
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-i", "-c", cmd, "zero", "a"),
+		"interactive:zero:a\n",
+	)
+	sc := cli
+	sc.binary = "/bin/sh"
+	out := checked_cli(
+		t,
+		sc,
+		"-c",
+		`printf 'echo "$startup:$0:$1:$2"\n' | "$1" -is one two`,
+		"sh",
+		cli.binary,
+	)
+	testing.expect_value(t, out, "interactive:wayu:one:two\n")
+	expect_exit(t, cli, 64, "-ic")
+	expect_exit(t, cli, 64, "-sc", "echo invalid")
+}

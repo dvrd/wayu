@@ -764,6 +764,11 @@ them instead (with backups) and prints what it moved.
 
 Run `wayu` to start the native shell, or pipe commands to its standard input.
 `wayu -c 'echo hello'` evaluates one command string and returns its exit status.
+`wayu -s [args…]` reads standard input, with the arguments in `$1` and up.
+`-i` reads `config.wayu` even for a command string or piped input. Combine
+flags as in `wayu -ilc 'echo "$PATH"'` to load login and interactive settings
+before running a command. A command string does not start the line editor.
+
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and
 conditional execution (`&&`, `||`). Use `cd`, `export`, and `unset` to change
 session state. Use `jobs`, `fg`, and `bg` to manage jobs started with `&` or

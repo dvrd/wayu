@@ -124,6 +124,9 @@ releases, so they are listed here too.
   They stop the whole submission, even inside an `if` test or loop. A
   substitution inside a pipeline stage no longer takes control of the
   terminal from other stages.
+- **Native invocation accepts `-i`, `-ic`, `-ilc` and `-s`.** `-i` reads
+  `config.wayu` for command strings too. `-s` reads commands from standard
+  input and passes the following words as positional parameters.
 
 ## 16.0.0
 

@@ -224,12 +224,30 @@ main :: proc() {
 
 	shell_args := os.args[1:]
 	login := strings.has_prefix(os.args[0], "-")
-	if len(shell_args) > 0 && (shell_args[0] == "-l" || shell_args[0] == "--login") {
-		login = true
+	interactive, from_stdin, command := false, false, false
+	// Consume only complete shell flag clusters. Stop before the command
+	// string or stdin parameters, even if they look like more flags.
+	for len(shell_args) > 0 && !command && !from_stdin {
+		arg := shell_args[0]
+		if arg == "--login" {
+			login = true
+		} else {
+			if len(arg) < 2 || arg[0] != '-' || strings.trim(arg[1:], "ilsc") != "" {
+				break
+			}
+
+			login = login || strings.contains(arg, "l")
+			interactive = interactive || strings.contains(arg, "i")
+			from_stdin = strings.contains(arg, "s")
+			command = strings.contains(arg, "c")
+		}
+
 		shell_args = shell_args[1:]
 	}
 
 	script_file :=
+		!command &&
+		!from_stdin &&
 		len(shell_args) > 0 &&
 		!strings.has_prefix(shell_args[0], "-") &&
 		strings.has_suffix(shell_args[0], ".wy")
@@ -263,16 +281,22 @@ main :: proc() {
 		return
 	}
 
-	if len(shell_args) == 0 {
-		run_native_shell(login = login)
-		return
-	}
-	if shell_args[0] == "-c" || shell_args[0] == "-lc" || shell_args[0] == "-cl" {
-		if len(shell_args) < 2 {
-			fmt.eprintln("Usage: wayu [-l] -c <command>")
+	if command {
+		if len(shell_args) == 0 || from_stdin {
+			fmt.eprintln("Usage: wayu [-il] -c <command> [args...]")
 			wayu_exit(EXIT_USAGE)
 		}
-		run_native_shell(shell_args[1], login || shell_args[0] != "-c", shell_args[2:])
+
+		run_native_shell(shell_args[0], login, shell_args[1:], load_interactive = interactive)
+		return
+	}
+
+	if from_stdin || len(shell_args) == 0 {
+		run_native_shell(
+			login = login,
+			stdin_parameters = shell_args,
+			load_interactive = interactive,
+		)
 		return
 	}
 
@@ -290,12 +314,12 @@ main :: proc() {
 		}
 		defer delete(source)
 
-		run_native_shell(string(source), login, shell_args, path)
+		run_native_shell(string(source), login, shell_args, path, load_interactive = interactive)
 		return
 	}
 
 	if len(shell_args) != len(os.args) - 1 {
-		fmt.eprintln("wayu: expected -c after login flag")
+		fmt.eprintln("wayu: expected -c, -s or a .wy script after shell flags")
 		wayu_exit(EXIT_USAGE)
 	}
 

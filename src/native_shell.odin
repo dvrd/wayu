@@ -1436,15 +1436,25 @@ native_eval :: proc(s: ^Native_Session, source: string) {
 	native_run_list(s, nodes, scratch = s.eval_depth == 1)
 }
 
+native_load_interactive :: proc(s: ^Native_Session) {
+	startup := fmt.tprintf("%s/config.wayu", wayu.config)
+	if os.exists(startup) {
+		s.status = native_source(s, startup)
+	}
+}
+
 run_native_shell :: proc(
 	command: Maybe(string) = nil,
 	login := false,
 	parameters: []string = nil,
 	source_name := "-c",
+	load_interactive := false,
+	stdin_parameters: []string = nil,
 ) {
 	s: Native_Session
 	s.pid = posix.getpid()
 	s.shell_name = "wayu"
+	s.positional = stdin_parameters
 	if len(parameters) > 0 {
 		s.shell_name = parameters[0]
 		s.positional = parameters[1:]
@@ -1470,7 +1480,11 @@ run_native_shell :: proc(
 		}
 	}
 	if line, supplied := command.(string); supplied {
-		if !s.unhandled {
+		if load_interactive && !s.unhandled {
+			native_load_interactive(&s)
+		}
+
+		if !s.unhandled && !s.exiting {
 			native_eval_at(&s, line, {source_name, 1})
 		}
 
@@ -1522,12 +1536,10 @@ run_native_shell :: proc(
 		posix.sigaction(.SIGINT, &interrupt_action, nil)
 		posix.signal(.SIGQUIT, auto_cast posix.SIG_IGN)
 	}
-	if interactive {
-		startup := fmt.tprintf("%s/config.wayu", wayu.config)
-		if os.exists(startup) {
-			s.status = native_source(&s, startup)
-		}
+	if interactive || load_interactive {
+		native_load_interactive(&s)
 	}
+
 	history := Native_History {
 		byte_limit  = s.history_bytes,
 		entry_limit = s.history_entries,
