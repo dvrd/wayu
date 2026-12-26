@@ -8,6 +8,10 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`wayu optimize` preserves startup order.** The first statement it
+  keeps after the loader also keeps later lines in place. Earlier versions
+  could move a generator ahead of the code that put it on PATH. Use
+  `wayu backup list` to compare previous startup files.
 - **Constant patterns use the same wildcards in zsh and bash.** Zsh treats
   `( ) | < > ^ ~ #` in patterns as plain characters, so `${X%(a|b)}`
   now matches a literal suffix. Single quotes in defaults and patterns no

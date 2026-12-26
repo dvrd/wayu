@@ -1174,9 +1174,11 @@ rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 			case:
 				closes = !d.cond && d.array == 0 && !strings.contains_any(t.op, "<>")
 			}
-			cmdpos = true
+			// A redirection target named "done" or "fi" is data.
+			cmdpos = !strings.contains_any(t.op, "<>")
 			continue
 		}
+
 		w := t.word.text if rc_word_plain(t.word) else ""
 		if shell == .FISH {
 			if cmdpos {
@@ -1204,6 +1206,13 @@ rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 			}
 			continue
 		}
+		// A case pattern like `})` is data, even at command position.
+		if i + 1 < len(toks) && toks[i + 1].op == ")" && d.paren == 0 {
+			cmdpos = false
+			closes = false
+			continue
+		}
+
 		switch w {
 		case "{":
 			d.kw += 1
@@ -1260,14 +1269,16 @@ rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 
 // What a scan knows when it reaches the end of a file's content.
 RcScan :: struct {
-	findings:    [dynamic]RcFinding, // the movable statements
+	findings:    [dynamic]RcFinding, // statements classified in isolation
+	first_kept:  int, // the first statement after the loader that must stay
 	loaded:      bool, // a statement that loads wayu was seen (or `after_loader`)
 	loader_line: int, // first line of that statement, 0 when it is in an earlier file
 	plain:       bool, // that statement is a plain loader (rc_loader_plain)
 }
 
 // Classify every top-level statement of an rc file's `content` and return
-// the movable ones. Statements before the line that loads wayu (unless
+// the candidates. Only the prefix before first_kept can move. Statements
+// before the line that loads wayu (unless
 // `after_loader`), inside blocks, joined to the next or previous one (`&&`,
 // `||`, `|`, a function header), or after a statement the tokenizer could
 // not read are never returned. ctx.known_vars grows with the constants found
@@ -1285,8 +1296,13 @@ rc_scan_content :: proc(content: string, ctx: ^RcContext, after_loader: bool) ->
 	open := false // the previous statement left a command open
 	for st in stmts {
 		if len(st.error) > 0 {
+			if scan.loaded && scan.first_kept == 0 {
+				scan.first_kept = st.first_line
+			}
+
 			break
-		} // nothing after it can be trusted
+		}
+
 		before := depth
 		rc_depth_delta(st.tokens[:], ctx.shell, &depth)
 		continued := open
@@ -1313,13 +1329,19 @@ rc_scan_content :: proc(content: string, ctx: ^RcContext, after_loader: bool) ->
 
 			continue
 		}
-		if before != {} || depth != {} || continued || open {
-			continue
+		c: RcClass
+		if before == {} && depth == {} && !continued && !open {
+			c = rc_classify_statement(st.tokens[:], raw, ctx^)
 		}
-		c := rc_classify_statement(st.tokens[:], raw, ctx^)
+
 		if c.kind == .KEEP {
+			if scan.first_kept == 0 {
+				scan.first_kept = st.first_line
+			}
+
 			continue
 		}
+
 		if c.kind == .ENV {
 			kv := make([dynamic]string, context.temp_allocator)
 			append(&kv, ..ctx.known_vars)
@@ -1405,6 +1427,8 @@ OptimizePlan :: struct {
 	loader_file:  string, // the first one that does
 	loader_line:  int,
 	loader_plain: bool, // it does so unconditionally; otherwise nothing moves
+	kept_file:    string,
+	kept_line:    int,
 	files:        [dynamic]OptimizeFile, // only files with findings, load order
 	uncovered:    [dynamic]OptimizeUncovered,
 }
@@ -1440,8 +1464,10 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 		}
 		data, err := read_entire_file_capped(f.path, context.temp_allocator)
 		if err != nil {
-			continue
+			// An unreadable file could set up anything in later files.
+			break
 		}
+
 		ctx.interactive = f.interactive
 		known_before := ctx.known_vars
 		scan := rc_scan_content(string(data), &ctx, plan.loaded)
@@ -1455,15 +1481,34 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 			}
 		}
 
-		findings := scan.findings
+		// Moved lines run at the loader. Even a harmless-looking skipped
+		// command can affect later statements (for example a guarded PATH
+		// change before an init generator). Never cross it, even across files.
+		findings := scan.findings[:]
 		if !optimize_file_covered(shell, plan.loader_file, f.path) {
 			// Its constants stay too: later files can't rely on them.
 			ctx.known_vars = known_before
 			if len(findings) > 0 {
 				append(&plan.uncovered, OptimizeUncovered{f.path, len(findings)})
+				break
+			}
+
+			if scan.first_kept > 0 {
+				plan.kept_file, plan.kept_line = f.path, scan.first_kept
+				break
 			}
 
 			continue
+		}
+
+		if scan.first_kept > 0 {
+			plan.kept_file, plan.kept_line = f.path, scan.first_kept
+			for fd, i in findings {
+				if fd.first_line >= scan.first_kept {
+					findings = findings[:i]
+					break
+				}
+			}
 		}
 
 		// A constant wayu already keeps encrypted stays a secret (and is
@@ -1476,9 +1521,14 @@ optimize_build_plan :: proc(shell: ShellType, store: ^EntryStore) -> OptimizePla
 			}
 		}
 		if len(findings) > 0 {
-			append(&plan.files, OptimizeFile{f.path, string(data), findings[:]})
+			append(&plan.files, OptimizeFile{f.path, string(data), findings})
+		}
+
+		if scan.first_kept > 0 {
+			break
 		}
 	}
+
 	return plan
 }
 
@@ -1896,9 +1946,15 @@ optimize_apply :: proc(
 	// Secrets this run created (not secret before, not in secrets.json): the
 	// ones to remove again when entries.json cannot be saved.
 	added_secrets := make([dynamic]string, context.temp_allocator)
+	stopped := false
 	for &f in plan.files {
 		for &fd in f.findings {
 			c := &fd.class
+			if stopped {
+				c.kind = .KEEP
+				continue
+			}
+
 			if c.kind != .ENV {
 				continue
 			}
@@ -1927,6 +1983,7 @@ optimize_apply :: proc(
 				}
 				c.kind = .KEEP
 				c.reason = "secret could not be stored"
+				stopped = true
 			}
 		}
 	}
@@ -2067,9 +2124,11 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 	}
 	if n == 0 {
 		if len(notes) > 0 {
+			print_info("Nothing to optimize")
 			for note in notes {print_info("%s", note)}
 			return
 		}
+
 
 		print_success(
 			"Nothing to optimize: no startup-file line after wayu loads can move into wayu",
@@ -2137,6 +2196,17 @@ optimize_stay_notes :: proc(plan: ^OptimizePlan) -> []string {
 				"%s:%d loads wayu, but not as a plain 'source' line: the lines after it are not moved",
 				optimize_tilde(plan.loader_file),
 				plan.loader_line,
+			),
+		)
+	}
+
+	if plan.kept_line > 0 {
+		append(
+			&notes,
+			fmt.tprintf(
+				"%s:%d stays in place. Later lines stay too to preserve startup order.",
+				optimize_tilde(plan.kept_file),
+				plan.kept_line,
 			),
 		)
 	}
@@ -2328,14 +2398,19 @@ optimize_notify :: proc() {
 		)
 		return
 	}
-	// Only the changed files are rewritten.
-	kept := make([dynamic]OptimizeFile, context.temp_allocator)
-	for f in plan.files {
-		if slice.contains(changed[:], f.path) {
-			append(&kept, f)
+	// Rewriting only changed files must not move a line past one
+	// in an unchanged file, even if both would normally move.
+	for f, i in plan.files {
+		if !slice.contains(changed[:], f.path) {
+			resize(&plan.files, i)
+			break
 		}
 	}
-	plan.files = kept
+
+	if len(plan.files) == 0 {
+		return
+	}
+
 	moved, aok, err := optimize_apply(&plan, quiet = true)
 	if moved > 0 {
 		if !regenerate_init_core_silently() {

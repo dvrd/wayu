@@ -412,6 +412,8 @@ test_optimize_scan_keeps_partial_statements :: proc(t: ^testing.T) {
 		"a=(1) }",
 		"cat <(echo p) }",
 		"echo x > }",
+		"echo x > done",
+		"case x in }) echo brace ;; esac",
 		"x=1 }",
 		"echo [[ a ]] }",
 		"echo fi }",

@@ -51,9 +51,10 @@ class OptimizeIntegrationTest
       build_project
       test_preview_requires_yes
       test_apply_equivalent_and_idempotent
-      test_refused_entry_stays_and_the_rest_moves
+      test_order_after_refused_entry
       test_partial_statements_stay
       test_conditional_loader_moves_nothing
+      test_kept_statement_preserves_order
       test_lines_stay_in_files_other_shells_read
       test_constants_that_stay_are_unknown_later
       test_appended_dirs_stay
@@ -177,18 +178,20 @@ class OptimizeIntegrationTest
 
   # A line whose entry the store refuses (`time` is a reserved word) stays;
   # it used to fail the whole run.
-  def test_refused_entry_stays_and_the_rest_moves
+  def test_order_after_refused_entry
     home, env = make_home('refused')
     refused = "alias time=\"command time -p\"\n"
-    File.write("#{home}/.zshrc", "#{refused}alias ok1=ls\n")
+    kept = "#{refused}alias ok1=ls\n"
+    File.write("#{home}/.zshrc", "alias first=ls\n\n# installer\n#{kept}")
     out, st = wayu(env, 'optimize', '--shell', 'zsh', '--yes')
-    check('Test 7b: a line the store refuses stays, the rest moves (exit 0)',
-          st.exitstatus == 0 && File.read("#{home}/.zshrc") == refused,
+    check('Test 7b: a refused line protects the following lines',
+          st.exitstatus == 0 && File.read("#{home}/.zshrc") == "\n# installer\n#{kept}" &&
+            out.include?('.zshrc:4 stays in place'),
           "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{File.read("#{home}/.zshrc")}")
     list, lst = wayu(env, 'alias', 'list')
     out, st = wayu(env, 'optimize', '--shell', 'zsh', '--check')
     check('Test 7c: the store is readable, has the moved alias, and nothing is left to move',
-          lst.exitstatus == 0 && list.include?('ok1') && st.exitstatus == 0,
+          lst.exitstatus == 0 && list.include?('first') && !list.include?('ok1') && st.exitstatus == 0,
           "list exit=#{lst.exitstatus} #{list[0, 400]}\ncheck exit=#{st.exitstatus} #{out[0, 400]}")
   end
 
@@ -205,14 +208,36 @@ class OptimizeIntegrationTest
       g()
         export BODY_OF_G=1
     RC
-    File.write("#{home}/.zshrc", "#{partial}alias keepme2=ls\n")
+    kept = "#{partial}alias keepme2=ls\n"
+    File.write("#{home}/.zshrc", kept)
     out, st = wayu(env, 'optimize', '--shell', 'zsh', '--yes')
     ef = "#{home}/.local/share/wayu/entries.json"
     store = File.exist?(ef) ? File.read(ef) : ''
-    check('Test 7d: continued lines and function bodies stay byte for byte, a whole line moves',
-          st.exitstatus == 0 && File.read("#{home}/.zshrc") == partial && store.include?('keepme2') &&
+    check('Test 7d: continued lines and function bodies stay byte for byte with following lines',
+          st.exitstatus == 0 && File.read("#{home}/.zshrc") == kept && !store.include?('keepme2') &&
             %w[ONLY_IF_DIR INSIDE_FUNCTION BODY_OF_G].none? { |n| store.include?(n) },
           "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{File.read("#{home}/.zshrc")} store=#{store}")
+  end
+
+  def test_kept_statement_preserves_order
+    home, env = make_home('barrier')
+    rc = <<~'RC'
+      export FIRST_MOVES=1
+      if [[ -d "$HOME/fbin" ]]; then
+        export PATH="$HOME/fbin:$PATH"
+      fi
+      eval "$(fakegen init zsh)"
+    RC
+    File.write("#{home}/.zshrc", rc)
+    File.write("#{home}/.zlogin", "alias after=ls\n")
+    env['PATH'] = '/usr/bin:/bin'
+    preview, = wayu(env, 'optimize', '--dry-run')
+    out, st = wayu(env, 'optimize', '--yes')
+    shell, = zsh_probe(env, 'echo "$FAKEGEN_INIT $FIRST_MOVES"')
+    check('Test: no generator jumps over a kept PATH setup, including across files',
+          preview.include?('.zshrc:2 stays') && st.success? && shell.strip == '1 1' &&
+            File.read("#{home}/.zshrc") == rc.lines.drop(1).join &&
+            File.read("#{home}/.zlogin") == "alias after=ls\n", "#{out} #{shell}")
   end
 
   # A new shell's output, started with nothing of this process's environment.

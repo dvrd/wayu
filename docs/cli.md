@@ -713,6 +713,11 @@ A line moves only when it still runs in the same shells afterwards:
   line moved from `.zshrc` also applies to zsh shells that are not
   interactive, as everything wayu manages does there.
 
+Moved statements run at the loader. The first statement after it that
+has to stay also keeps all later lines in place, even in a later startup
+file. Blank lines and comments do not interrupt the sequence. The preview
+names the file and line that stop it.
+
 A line that appends a directory (`PATH="$PATH:dir"`, `path+=(dir)`,
 `fpath+=(dir)`, fish `fish_add_path --append dir`) stays, also when it
 prepends another one: wayu puts its directories in front.
