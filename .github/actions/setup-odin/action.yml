@@ -96,10 +96,9 @@ runs:
         work=$(mktemp -d)
         curl -sSfL --proto '=https' --retry 3 -o "$work/llvm.asc" \
           https://apt.llvm.org/llvm-snapshot.gpg.key
-        actual=$(gpg --show-keys --with-colons "$work/llvm.asc" 2>/dev/null |
-          awk -F: '$1 == "fpr" { print $10; exit }' || true)
-        if [ "$actual" != "$LLVM_APT_KEY" ]; then
-          echo "::error::apt.llvm.org signing key is ${actual:-unreadable}, expected $LLVM_APT_KEY"
+        if ! gpg --show-keys --with-colons "$work/llvm.asc" > "$work/llvm.colons" 2>/dev/null ||
+           ! "$GITHUB_WORKSPACE/.github/scripts/apt-key-check.sh" "$LLVM_APT_KEY" "$work/llvm.colons"; then
+          echo "::error::apt.llvm.org's key file must contain only the pinned signing key $LLVM_APT_KEY"
           exit 1
         fi
         sudo install -D -m 0644 "$work/llvm.asc" /etc/apt/keyrings/apt.llvm.org.asc

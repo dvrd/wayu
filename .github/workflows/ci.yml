@@ -253,7 +253,7 @@ jobs:
         for f in README.md docs/index.html docs/UPGRADING.md .github/workflows/bump.yml \
           .github/scripts/homebrew-formula.sh .github/scripts/release-notes.sh \
           .github/scripts/upgrading-version.sh .github/scripts/check-macos-minos.sh \
-          .github/scripts/apt-install.sh .github/workflows/release-build.yml \
+          .github/scripts/apt-key-check.sh .github/scripts/apt-install.sh .github/workflows/release-build.yml \
           .github/macos-minimum-version docs/install.sh; do
           [ -f "$f" ] || { echo "Missing: $f"; exit 1; }
         done
