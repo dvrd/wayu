@@ -48,6 +48,7 @@ class GeneratedShellTest
       test_export_eval_skips_without_commenting
       test_fresh_init_has_no_error_output
       test_doctor_startup_syntax
+      test_moved_binary_and_version
       test_script_path_sync_after_path_add
       test_path_sync_retries_after_bad_save
       test_path_sync_ignores_aliases
@@ -373,6 +374,34 @@ class GeneratedShellTest
       ok = syntax.empty? && st.success? && err.strip.empty? &&
            lines == [want_env, "fn-#{sh}", 'path-ok']
       check("env #{sh}", ok, "syntax=#{syntax.map { |f| File.basename(f) }} out=#{out.inspect} err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_moved_binary_and_version
+    (%w[zsh bash] + (FISH_BIN ? ['fish'] : [])).each do |sh|
+      print "Test: #{sh} knows the generator version and follows a moved binary... "
+      home = "#{@tmp_home}/moved_#{sh}"
+      data = "#{home}/.local/share/wayu"
+      FileUtils.mkdir_p("#{home}/bin")
+      exe = "#{home}/original"
+      FileUtils.cp(@wayu_bin, exe)
+      env = clean_env(home, 'SHELL' => "/bin/#{sh}")
+      env['PATH'] = "#{home}/bin:#{File.dirname(FISH_BIN)}:#{env['PATH']}" if sh == 'fish'
+      env['PATH'] = "#{home}/bin:#{env['PATH']}" unless sh == 'fish'
+      Open3.capture3(env, exe, 'init', '--shell', sh)
+      version = Open3.capture3(env, exe, '--version')[0][/wayu v([0-9.]+)/, 1]
+      marked = %w[init core path_sync].all? do |base|
+        File.readlines("#{data}/#{base}.#{sh}")[1].chomp == "# wayu version #{version}"
+      end
+      core = "#{data}/core.#{sh}"
+      File.write(core, File.read(core).sub("# wayu version #{version}", '# wayu version 0.0.1'))
+      report = JSON.parse(Open3.capture3(env, exe, 'doctor', '--json', '--shell', sh)[0])
+      row = report['checks'].find { |c| c['name'] == 'startup syntax' }
+      args = { 'zsh' => %w[-fi -c], 'bash' => %w[--norc -i -c], 'fish' => %w[--no-config -i -c] }[sh]
+      probe = "source '#{data}/init.#{sh}'\ncommand mv '#{exe}' '#{home}/bin/wayu'\nwayu --version"
+      out, err, status = Open3.capture3(env, sh == 'fish' ? FISH_BIN : sh, *args, probe)
+      check(sh, version && marked && row && row['status'] == 'warning' && row['message'].include?("core.#{sh}") &&
+            status.success? && out.include?("wayu v#{version}"), "#{row.inspect} #{out} #{err[0, 240]}")
     end
   end
 

@@ -414,7 +414,10 @@ or put commands in `bin/`; wayu creates its dirs `0700` whatever the umask).
 Doctor asks the selected shell to parse `init`, `core`, `path_sync`,
 `plugins`, `turbo`, `tools` and `extra` startup files with `-n`, without
 sourcing them. Syntax errors and missing `core` or `path_sync` files for
-an initialized shell are errors. A missing interpreter is a warning.
+an initialized shell are errors. A missing interpreter or an outdated
+version stamp in a managed startup file is a warning. Use `wayu build` to
+refresh generated files. Generated hooks and wrappers use the wayu binary
+that wrote them, falling back to PATH if it moves.
 Exits `78` when any
 check reports an error (warnings don't), so it can gate CI. Supports `--json`.
 

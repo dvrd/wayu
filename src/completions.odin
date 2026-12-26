@@ -985,8 +985,10 @@ generate_wayu_completion_zsh :: proc(allocator := context.allocator) -> string {
 		&b,
 		`# Existing entries, listed by the binary core.zsh records in _WAYU_BIN.
 _wayu_names() {
+    local bin=wayu
+    if [[ -f "${_WAYU_BIN-}" && -x "${_WAYU_BIN-}" ]]; then bin=$_WAYU_BIN; fi
     local -a names
-    names=( ${(f)"$(command "${_WAYU_BIN:-wayu}" completions names "$@" 2>/dev/null)"} )
+    names=( ${(f)"$(command "$bin" completions names "$@" 2>/dev/null)"} )
     (( ${#names} )) && compadd -a names
 }
 
@@ -1130,11 +1132,13 @@ generate_wayu_completion_bash :: proc(allocator := context.allocator) -> string 
 # the binary core.bash records in _WAYU_BIN, matched by prefix and quoted
 # with %q (compgen -W would expand a stored "$HOME/bin").
 _wayu_names() {
+    local bin=wayu
+    if [[ -f "${_WAYU_BIN-}" && -x "${_WAYU_BIN-}" ]]; then bin=$_WAYU_BIN; fi
     local n
     while IFS= read -r n; do
         [ -n "$n" ] || continue
         case "$n" in "$2"*) COMPREPLY+=("$(printf '%q' "$n")") ;; esac
-    done < <(command "${_WAYU_BIN:-wayu}" completions names "$1" ${3:+"$3"} 2>/dev/null)
+    done < <(command "$bin" completions names "$1" ${3:+"$3"} 2>/dev/null)
 }
 
 # Complete spec $1 for word $2 ($3: the previous argument; $4: words after
@@ -1350,7 +1354,7 @@ generate_wayu_completion_fish :: proc(allocator := context.allocator) -> string 
 		`# Existing entries, listed by the binary core.fish records in _WAYU_BIN.
 function __wayu_names
     set -l bin wayu
-    test -n "$_WAYU_BIN"; and set bin $_WAYU_BIN
+    test -f "$_WAYU_BIN"; and test -x "$_WAYU_BIN"; and set bin $_WAYU_BIN
     command $bin completions names $argv 2>/dev/null
 end
 

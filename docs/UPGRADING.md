@@ -8,6 +8,10 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Generated startup files record their wayu version.** `wayu doctor`
+  warns about older files. Refresh them with `wayu build`. Wrappers and
+  prompt hooks prefer the generating binary while it is executable, then
+  look up `wayu` on PATH if it moves.
 - **`wayu doctor` checks startup syntax** for the selected shell and exits
   `78` if parsing fails or required generated files are missing. Correct
   errors in your own scripts and run `wayu build` to refresh managed files.

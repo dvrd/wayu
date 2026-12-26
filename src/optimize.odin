@@ -2559,7 +2559,8 @@ emit_rc_watch :: proc(b: ^strings.Builder, shell: ShellType) {
 		)
 		fmt.sbprintfln(
 			b,
-			`      command "${{_WAYU_BIN:-wayu}}" optimize --notify --shell %s </dev/null >/dev/null`,
+			`      _wayu_refresh_bin
+      command "${{_WAYU_BIN:-wayu}}" optimize --notify --shell %s </dev/null >/dev/null`,
 			shell_config_name(shell),
 		)
 		fmt.sbprintln(
@@ -2599,7 +2600,10 @@ emit_rc_watch :: proc(b: ^strings.Builder, shell: ShellType) {
 			`        if test -e $f; and begin; not test -e "$_WAYU_RC_STAMP"; or test $f -nt "$_WAYU_RC_STAMP"; end`,
 		)
 		fmt.sbprintln(b, `            set -l bin wayu`)
-		fmt.sbprintln(b, `            test -n "$_WAYU_BIN"; and set bin $_WAYU_BIN`)
+		fmt.sbprintln(
+			b,
+			`            test -f "$_WAYU_BIN"; and test -x "$_WAYU_BIN"; and set bin $_WAYU_BIN`,
+		)
 		fmt.sbprintln(
 			b,
 			`            command $bin optimize --notify --shell fish </dev/null >/dev/null`,
