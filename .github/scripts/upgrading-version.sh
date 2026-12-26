@@ -4,8 +4,9 @@
 # Usage: upgrading-version.sh <version-tag> [UPGRADING.md]
 #
 # Renames the "## Unreleased" heading to "## X.Y.Z" (the release notes take
-# the upgrade notes from that section, see release-notes.sh). No-op when the
-# file already has a "## X.Y.Z" section or has no "## Unreleased" one.
+# the upgrade notes from that section, see release-notes.sh). A major
+# release requires a nonempty target section even on a retry. Otherwise
+# leave an existing version heading or a missing Unreleased section alone.
 set -euo pipefail
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
@@ -20,6 +21,22 @@ if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 65
 fi
 VERSION_BARE="${VERSION#v}"
+
+if [[ "$VERSION" =~ ^v[0-9]+\.0\.0$ ]]; then
+  heading="## Unreleased"
+  if grep -qxF "## ${VERSION_BARE}" "$FILE"; then
+    heading="## ${VERSION_BARE}"
+  fi
+  if ! awk -v heading="$heading" '
+    found && /^## / { exit }
+    found && /[^[:space:]]/ { has_notes = 1; exit }
+    $0 == heading { found = 1 }
+    END { exit !has_notes }
+  ' "$FILE"; then
+    echo "error: $FILE has no upgrade notes for $VERSION_BARE: a major release needs them. Write what users must know under \"## Unreleased\", then release again." >&2
+    exit 65
+  fi
+fi
 
 if grep -qxF "## ${VERSION_BARE}" "$FILE"; then
   echo "$FILE already has a ## ${VERSION_BARE} section"

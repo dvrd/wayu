@@ -222,3 +222,44 @@ cliff_footer :: proc(t: ^testing.T) {
 		strings.contains(out, "END-OF-FOOTER."),
 	)
 }
+
+@(test)
+release_major_needs_upgrade_notes :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	cli.binary = ".github/scripts/upgrading-version.sh"
+	path := fmt.tprintf("%s/UPGRADING.md", cli.home)
+	older :: "## 9.0.0\n\nEarlier release.\n"
+	notes :: "## Unreleased\n\n- Refresh generated files.\n\n" + older
+	named :: "## 10.0.0\n\n- Refresh generated files.\n\n" + older
+	empty :: "## Unreleased\n \n\t\n"
+	empty_named :: "## 10.0.0\n\n" + older
+	Fixture :: struct {
+		version: string,
+		before:  string,
+		after:   string,
+		code:    int,
+	}
+
+	for row in ([]Fixture {
+			{"v10.0.0", notes, named, 0},
+			{"v10.0.0", older, older, 65},
+			{"v10.0.0", empty + older, empty + older, 65},
+			{"v10.0.0", named, named, 0},
+			{"v10.0.0", empty_named, empty_named, 65},
+			{"v9.1.0", older, older, 0},
+			{"v9.1.0", empty, "## 9.1.0\n \n\t\n", 0},
+		}) {
+		write_fixture(t, path, row.before)
+		out, code := run_cli(t, cli, row.version, path)
+		testing.expect_value(t, code, row.code)
+		testing.expect_value(t, read_fixture(t, path), row.after)
+		if row.code == 65 {
+			testing.expect(
+				t,
+				strings.contains(out, "## Unreleased") && strings.contains(out, "major"),
+			)
+		}
+	}
+}
