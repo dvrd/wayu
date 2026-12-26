@@ -266,9 +266,9 @@ native_wait_target :: proc(s: ^Native_Session, target: string) -> int {
 			continue
 		}
 
-		native_job_update(&job, true, s.terminal)
-		if s.terminal && intrinsics.volatile_load(&native_interrupted) {
-			return 130
+		native_job_update(&job, true, true)
+		if intrinsics.volatile_load(&native_interrupted) {
+			return 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
 		}
 
 		if !native_job_done(&job) {
@@ -300,7 +300,7 @@ native_jobs_command :: proc(s: ^Native_Session, args: []string) -> int {
 			result := 0
 			for target in args[1:] {
 				result = native_wait_target(s, target)
-				if s.terminal && intrinsics.volatile_load(&native_interrupted) {
+				if intrinsics.volatile_load(&native_interrupted) {
 					break
 				}
 			}
@@ -310,9 +310,9 @@ native_jobs_command :: proc(s: ^Native_Session, args: []string) -> int {
 
 		result := 0
 		for &job in s.jobs {
-			native_job_update(&job, true, s.terminal)
-			if s.terminal && intrinsics.volatile_load(&native_interrupted) {
-				return 130
+			native_job_update(&job, true, true)
+			if intrinsics.volatile_load(&native_interrupted) {
+				return 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
 			}
 
 			if !native_job_done(&job) {

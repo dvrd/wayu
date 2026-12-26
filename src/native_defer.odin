@@ -70,6 +70,7 @@ native_run_deferred :: proc(s: ^Native_Session, mark: int) {
 	tested, quiet := s.tested_status, s.quiet_failure
 	s.quiet_failure = quiet || tested
 	interrupted := intrinsics.volatile_load(&native_interrupted)
+	signal := intrinsics.volatile_load(&native_interrupt_signal)
 
 	for len(s.deferred) > mark {
 		cleanup := pop(&s.deferred)
@@ -88,7 +89,10 @@ native_run_deferred :: proc(s: ^Native_Session, mark: int) {
 		delete(cleanup.location.path)
 	}
 
-	intrinsics.volatile_store(&native_interrupted, interrupted)
+	if interrupted {
+		native_interrupt(signal)
+	}
+
 	s.failure_sigpipe = sigpipe
 	s.quiet_failure, s.tested_status = quiet, tested
 	s.status, s.unhandled = status, unhandled && !tested

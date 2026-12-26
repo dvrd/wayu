@@ -440,15 +440,17 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	watch := [2]posix.pollfd{{fd = fds[0], events = {.IN}}, {fd = notice[0], events = {.IN}}}
 	for {
 		if root {
+			if intrinsics.volatile_load(&native_interrupted) {
+				reason = .Interrupted
+				_ = posix.killpg(pid, .SIGKILL)
+				_ = posix.kill(pid, .SIGKILL)
+				break
+			}
+
 			ready := posix.poll(raw_data(watch[:]), 2, -1)
 			if ready < 0 {
 				if posix.errno() != .EINTR {
 					ok = false
-					break
-				}
-				if intrinsics.volatile_load(&native_interrupted) {
-					reason = .Interrupted
-					_ = posix.killpg(pid, .SIGKILL)
 					break
 				}
 				continue
@@ -517,7 +519,12 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	if reason == .Interrupted || reason == .Suspended {
 		sig := posix.Signal.SIGTSTP if reason == .Suspended else posix.Signal.SIGINT
 		// A substitution in an if or || must interrupt the enclosing list too.
-		native_interrupt(sig)
+		if intrinsics.volatile_load(&native_interrupted) {
+			sig = intrinsics.volatile_load(&native_interrupt_signal)
+		} else {
+			native_interrupt(sig)
+		}
+
 		s.expansion_failure = 128 + int(sig)
 		return false
 	}

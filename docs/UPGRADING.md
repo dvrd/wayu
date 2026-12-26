@@ -136,6 +136,8 @@ releases, so they are listed here too.
 - **Native sessions expand constants in store order.** A leading `~`,
   `$NAME`, `${NAME}`, length, default and alternate references now expand
   on load. Command text stays literal.
+- **An interrupted script runs `defer` cleanup** on `SIGINT`, `SIGTERM`
+  and `SIGHUP` before it exits with status 130, 143 or 129 respectively.
 
 ## 16.0.0
 

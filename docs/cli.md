@@ -853,7 +853,9 @@ build > "$tmp"
 publish "$tmp"
 ```
 
-An unhandled failure, `return`, or `exit` runs pending cleanup. The original
+An unhandled failure, `return`, or `exit` runs pending cleanup. Scripts also
+run cleanup after `SIGINT`, `SIGTERM` and `SIGHUP` and exit with 128 plus the
+signal number. An inherited ignored signal stays ignored. The original
 failure status takes priority. If the scope otherwise succeeded, the first
 cleanup failure supplies the status, and the remaining cleanups still run.
 

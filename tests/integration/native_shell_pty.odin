@@ -1254,3 +1254,52 @@ native_redirected_terminal :: proc(t: ^testing.T) {
 	send(t, fd, "echo alive\r")
 	expect_text(t, fd, "\x1b[?2004lalive\r\n")
 }
+
+@(test)
+native_script_signal_cleanup :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	for sig in ([]posix.Signal{.SIGINT, .SIGTERM, .SIGHUP}) {
+		for command in ([]string {
+				`sh -c 'echo ready; exec sleep 10'`,
+				`x=$(sh -c 'echo ready >&2; exec sleep 10')`,
+				`echo ready; read x`,
+			}) {
+			script := fmt.tprintf(
+				"defer echo clean; defer echo first; %s || echo resumed; echo wrong",
+				command,
+			)
+			fd, pid := start_native_pty(t, cli, {"-c", script})
+			defer posix.close(fd)
+
+			status: c.int
+			reaped := false
+			defer if !reaped {
+				posix.kill(pid, .SIGKILL)
+				posix.waitpid(pid, &status, {})
+			}
+
+			expect_text(t, fd, "ready\r\n")
+			testing.expect_value(t, posix.kill(pid, sig), .OK)
+			out := expect_text(t, fd, "first\r\nclean\r\n")
+			testing.expect(
+				t,
+				!strings.contains(out, "resumed") && !strings.contains(out, "wrong"),
+				out,
+			)
+			until := time.tick_now()
+			for time.tick_since(until) < 3 * time.Second {
+				if posix.waitpid(pid, &status, {.NOHANG}) == pid {
+					reaped = true
+					break
+				}
+
+				time.sleep(time.Millisecond)
+			}
+
+			testing.expect(t, reaped && posix.WIFEXITED(status))
+			testing.expect_value(t, int(posix.WEXITSTATUS(status)), 128 + int(sig))
+		}
+	}
+}

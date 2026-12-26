@@ -19,6 +19,19 @@ native_interrupt :: proc "c" (sig: posix.Signal) {
 	intrinsics.volatile_store(&native_interrupted, true)
 }
 
+// Non-restarting handlers wake a script waiting on input, a child or a
+// substitution. The evaluator runs cleanup outside the signal handler.
+native_script_signals :: proc() {
+	action, prev: posix.sigaction_t
+	action.sa_handler = native_interrupt
+	posix.sigemptyset(&action.sa_mask)
+	for sig in CHILD_GUARD_SIGNALS {
+		if posix.sigaction(sig, nil, &prev) == .OK && rawptr(prev.sa_handler) != posix.SIG_IGN {
+			posix.sigaction(sig, &action, nil)
+		}
+	}
+}
+
 native_stop_list :: proc(s: ^Native_Session) -> bool {
 	if intrinsics.volatile_load(&native_interrupted) {
 		s.status = 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
@@ -1197,7 +1210,10 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		native_spawned = true
 		pid := posix.fork()
 		if pid == 0 {
-			posix.signal(.SIGINT, auto_cast posix.SIG_DFL)
+			for sig in CHILD_GUARD_SIGNALS {
+				posix.signal(sig, auto_cast posix.SIG_DFL)
+			}
+
 			posix.signal(.SIGQUIT, auto_cast posix.SIG_DFL)
 			posix.signal(.SIGPIPE, auto_cast posix.SIG_DFL)
 			if grouped {
@@ -1359,11 +1375,27 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 
 	defer delete(job.members)
 
+	forwarded := false
 	for &member in job.members {
 		status: c.int
-		waited := posix.waitpid(member.pid, &status, {})
-		for waited < 0 && posix.errno() == .EINTR {
+		waited: posix.pid_t
+		for {
+			// A signal addressed to the script alone must also reach its
+			// foreground pipeline. Never signal the caller's process group.
+			if !forwarded && intrinsics.volatile_load(&native_interrupted) {
+				for child in job.members {
+					if child.state == .Running {
+						posix.kill(child.pid, intrinsics.volatile_load(&native_interrupt_signal))
+					}
+				}
+
+				forwarded = true
+			}
+
 			waited = posix.waitpid(member.pid, &status, {})
+			if waited >= 0 || posix.errno() != .EINTR {
+				break
+			}
 		}
 
 		if waited < 0 {
@@ -1470,6 +1502,11 @@ run_native_shell :: proc(
 	load_interactive := false,
 	stdin_parameters: []string = nil,
 ) {
+	interactive := command == nil && bool(posix.isatty(posix.STDIN_FILENO))
+	if !interactive {
+		native_script_signals()
+	}
+
 	s: Native_Session
 	s.pid = posix.getpid()
 	s.shell_name = "wayu"
@@ -1517,11 +1554,11 @@ run_native_shell :: proc(
 			native_eval_at(&s, line, {source_name, 1})
 		}
 
+		native_stop_list(&s)
 		native_run_deferred(&s, 0)
 		wayu_exit(s.status)
 	}
 	prompt_arena: virtual.Arena
-	interactive := bool(posix.isatty(posix.STDIN_FILENO))
 	if interactive {
 		if posix.tcgetpgrp(0) == posix.getpgrp() && posix.tcgetattr(0, &s.modes) == .OK {
 			s.tty = native_saved_fd(posix.STDIN_FILENO)
@@ -1637,6 +1674,10 @@ run_native_shell :: proc(
 		start_line := stdin_line
 		eof := false
 		for {
+			if !interactive && intrinsics.volatile_load(&native_interrupted) {
+				break
+			}
+
 			ch: u8
 			n := posix.read(posix.STDIN_FILENO, &ch, 1)
 			if n < 0 && posix.errno() == .EINTR {
@@ -1659,6 +1700,10 @@ run_native_shell :: proc(
 			}
 			strings.write_byte(&b, ch)
 		}
+		if !interactive && native_stop_list(&s) {
+			break
+		}
+
 		native_reload_if_changed(&s)
 		native_eval_at(&s, strings.to_string(b), {"" if interactive else "stdin", start_line})
 		free_all(context.temp_allocator)
@@ -1668,6 +1713,10 @@ run_native_shell :: proc(
 	}
 	native_history_flush(&history)
 	native_atuin_cache_destroy(&s.atuin_cache)
+	if !interactive {
+		native_stop_list(&s)
+	}
+
 	native_run_deferred(&s, 0)
 	wayu_exit(s.status)
 }
