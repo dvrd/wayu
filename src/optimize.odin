@@ -975,7 +975,7 @@ rc_word_plain :: proc(w: ShellWord) -> bool {
 // Does the statement leave a command open, so that the next statement is
 // part of it: a trailing `&&`, `||`, `|` or `|&`, or a function header
 // (`name ()`, `function name [()]`) whose body comes next?
-@(private = "file")
+@(private = "package")
 rc_leaves_open :: proc(toks: []ShellToken, shell: ShellType) -> bool {
 	n := len(toks)
 	if n == 0 {
@@ -1137,7 +1137,7 @@ rc_loader_plain :: proc(toks: []ShellToken, raw: string, shell: ShellType) -> bo
 // differ only after `]]` and `))`, where 3.2 rejects the text. When it isn't
 // certain that `}` closes the block, the block stays open: the lines after
 // it then stay in the rc file.
-@(private = "file")
+@(private = "package")
 rc_depth_delta :: proc(toks: []ShellToken, shell: ShellType, d: ^RcDepth) {
 	bash := shell == .BASH
 	cmdpos := true

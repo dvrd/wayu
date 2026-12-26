@@ -728,6 +728,23 @@ is_safe_alias_name :: proc(s: string) -> bool {
 	return true
 }
 
+// Parse startup code on stdin, without sourcing it, printing its contents
+// or creating temporary files. The subprocess deadline also covers writes.
+shell_syntax_valid :: proc(shell: ShellType, content: string) -> bool {
+	switch shell {
+	case .ZSH:
+		return run_command_with_stdin({"zsh", "-fn"}, content)
+	case .BASH:
+		return run_command_with_stdin({"bash", "--noprofile", "--norc", "-n"}, content)
+	case .FISH:
+		return run_command_with_stdin({"fish", "--no-config", "-n"}, content)
+	case .UNKNOWN:
+		return false
+	}
+
+	return false
+}
+
 // Check if a command exists in PATH
 command_exists :: proc(cmd: string) -> bool {
 	output := capture_command([]string{"which", cmd})

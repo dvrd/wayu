@@ -67,6 +67,7 @@ class OptimizeIntegrationTest
       test_auto_optimize
       test_doctor_check_and_fix
       test_config_scan_zdotdir_and_markers
+      test_config_scan_whole_block
     ensure
       teardown_test_env
     end
@@ -496,6 +497,30 @@ class OptimizeIntegrationTest
     out, = wayu(env, 'doctor', '--fix', '--yes')
     check('Test 14: doctor --fix --yes runs optimize',
           out.include?('moved 9 lines into wayu') && out.include?('still holds the secret value in plaintext') && !File.read("#{home}/.zshrc").include?('fakegen'), out[-800..] || out)
+  end
+
+  def test_config_scan_whole_block
+    home, env = make_home('whole_scan')
+    original = <<~'RC'
+      if [[ -d "$HOME/.volta" ]]; then
+        export PATH="$HOME/.volta/bin:$PATH"
+
+        # Do not execute installer code when scanning.
+        touch "$HOME/.scan_ran"
+      fi
+    RC
+    rc = "#{home}/.zshrc"
+    extra = "#{home}/.config/wayu/extra.zsh"
+    File.write(rc, original)
+    _, status = wayu(env, 'config', 'scan', '--fix', '--yes')
+    saved = File.read(extra)
+    check('Test: config scan copies the guard and body without executing them',
+          status.success? && File.read(rc) == original && saved.include?(original) &&
+            !File.exist?("#{home}/.scan_ran") && Open3.capture3(env, 'zsh', '-fn', extra)[2].success?)
+    File.write(rc, "alias bad=oops; fi\n")
+    _, status = wayu(env, 'config', 'scan', '--fix', '--yes')
+    check('Test: config scan refuses a syntax error before publishing',
+          status.exitstatus == 65 && File.read(extra) == saved)
   end
 
   # Audit fixes in `config scan`: ZDOTDIR is honoured, `# >>>` blocks are

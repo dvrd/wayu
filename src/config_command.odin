@@ -141,74 +141,81 @@ config_scan_rc_file :: proc() -> string {
 	return strings.clone(p, context.temp_allocator)
 }
 
-// Partition rc `content` into "script blocks" heuristically. A block starts
-// at the first non-comment/non-blank line matching one of
-// ZSHRC_SCRIPT_PATTERNS and extends until the next blank line or comment
-// line. A marked installer block (`# >>> conda initialize >>>` ...
-// `# <<< conda initialize <<<`) is one block from marker to marker,
-// comments and blank lines included. Returned lines slice `content`.
-detect_rc_script_blocks_in :: proc(content: string) -> (blocks: [dynamic][dynamic]string) {
-	lines := strings.split(content, "\n")
-	defer delete(lines)
+// Work in shell statements, not lines. A match inside a conditional,
+// function, continuation or quoted string belongs to the entire construct.
+// Markers count only between those constructs. Nothing past an ambiguous
+// statement, open block or unterminated installer marker can be copied.
+detect_rc_script_blocks_in :: proc(
+	content: string,
+	shell := wayu.shell,
+) -> (
+	blocks: [dynamic][dynamic]string,
+) {
+	lines := strings.split(content, "\n", context.temp_allocator)
+	stmts := shell_parse_statements(content, .FISH if shell == .FISH else .POSIX)
+	defer shell_statements_destroy(&stmts)
 
 	blocks = make([dynamic][dynamic]string)
-	current_block: [dynamic]string
-	in_block := false
-	in_marked := false
-
-	flush_block :: proc(blocks: ^[dynamic][dynamic]string, current: ^[dynamic]string) {
-		if len(current^) == 0 do return
-		block_copy := make([dynamic]string)
-		append(&block_copy, ..current^[:])
-		append(blocks, block_copy)
-		clear(current)
-	}
-
-	for line in lines {
-		trimmed := strings.trim_space(line)
-		if in_marked {
-			append(&current_block, line)
-			if strings.has_prefix(trimmed, "# <<<") {
-				flush_block(&blocks, &current_block)
-				in_marked = false
+	depth: RcDepth
+	index := 0
+	for i := 0; i < len(lines); {
+		first := i
+		marked := strings.has_prefix(strings.trim_space(lines[i]), "# >>>")
+		found := marked
+		for {
+			if i >= len(lines) {
+				return
 			}
-			continue
-		}
-		// Checked before comments are skipped: the markers are comments.
-		if strings.has_prefix(trimmed, "# >>>") {
-			if in_block {
-				flush_block(&blocks, &current_block); in_block = false
-			}
-			in_marked = true
-			append(&current_block, line)
-			continue
-		}
-		if len(trimmed) == 0 || strings.has_prefix(trimmed, "#") {
-			if in_block {
-				flush_block(&blocks, &current_block)
-				in_block = false
-			}
-			continue
-		}
 
-		if !in_block {
-			for pattern in ZSHRC_SCRIPT_PATTERNS {
-				if strings.contains(trimmed, pattern) {
-					in_block = true
-					append(&current_block, line)
+			if index < len(stmts) && stmts[index].first_line == i + 1 {
+				st := stmts[index]
+				if len(st.error) > 0 {
+					return
+				}
+
+				rc_depth_delta(st.tokens[:], shell, &depth)
+				index += 1
+				i = st.last_line
+				if depth != {} || rc_leaves_open(st.tokens[:], shell) {
+					// Include intervening comments and blank lines untouched.
+					if index == len(stmts) {
+						return
+					}
+
+					i = stmts[index].first_line - 1
+					continue
+				}
+
+				if !marked {
+					for line in lines[first:i] {
+						trimmed := strings.trim_space(line)
+						if strings.has_prefix(trimmed, "#") {
+							continue
+						}
+
+						for pattern in ZSHRC_SCRIPT_PATTERNS {
+							found ||= strings.contains(trimmed, pattern)
+						}
+					}
+
+					break
+				}
+			} else {
+				line := strings.trim_space(lines[i])
+				i += 1
+				if !marked || strings.has_prefix(line, "# <<<") {
 					break
 				}
 			}
-		} else {
-			append(&current_block, line)
+		}
+
+		if found {
+			block := make([dynamic]string)
+			append(&block, ..lines[first:i])
+			append(&blocks, block)
 		}
 	}
 
-	// Flush a trailing block (an unterminated marker block included).
-	if in_block || in_marked {
-		flush_block(&blocks, &current_block)
-	}
-	delete(current_block)
 	return
 }
 
@@ -389,13 +396,22 @@ scan_and_migrate_scripts :: proc(dry_run: bool, force_yes: bool) {
 		return
 	}
 
+	migration_content := strings.to_string(builder)
+	if !shell_syntax_valid(wayu.shell, migration_content) {
+		print_error_simple(
+			"Cannot verify the new extra.%s with %s -n. File unchanged.",
+			wayu.shell_ext,
+			wayu.shell_ext,
+		)
+		wayu_exit(EXIT_DATAERR)
+	}
+
 	// Back up first (only when something is written); no backup, no write.
 	if !create_backup_cli(extra_file) {
 		wayu_exit(EXIT_IOERR)
 	}
 
 	// Write file
-	migration_content := strings.to_string(builder)
 	write_ok := safe_write_file(extra_file, transmute([]byte)(migration_content))
 
 	if write_ok {

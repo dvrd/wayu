@@ -358,6 +358,11 @@ Without an action it prints its help.
 |---|---|
 | `--fix` | `scan`: append the blocks found to `extra.<ext>` of the same shell (`--yes`); the rc file is left as is (`wayu optimize` moves lines and removes them) |
 
+`config scan` copies complete statements, including surrounding conditions
+and functions. It skips incomplete blocks and stops at syntax it cannot
+identify. Before writing, `--fix` checks the result with the shell's `-n`
+option. If that check fails it leaves the file alone and exits `65`.
+
 ### `wayu build`
 
 | Action | |

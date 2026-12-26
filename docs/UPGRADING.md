@@ -8,6 +8,9 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`config scan --fix` copies complete blocks** and checks syntax before
+  writing. If an earlier scan copied only part of a block, compare
+  `extra.<ext>` with the original in your startup file.
 - **`wayu optimize` keeps run-only secrets run-only.** Check `wayu secrets
   list` if you previously moved an export of one. Use `wayu const add
   NAME --run-only` to restore that scope. Startup file previews and doctor
