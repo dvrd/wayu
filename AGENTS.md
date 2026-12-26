@@ -80,6 +80,11 @@ WAYU_BIN=$PWD/bin/wayu ./build_it integration integration.exit_codes   # skip th
 - Keep `docs/UPGRADING.md` "## Unreleased" up to date on `develop`: the
   release renames it to the version (`.github/scripts/upgrading-version.sh`)
   and publishes it as the release's upgrade notes (`release-notes.sh`).
+- If the release commit and tag were pushed before a job failed, use
+  “Re-run failed jobs” on the original run. If the version has no GitHub
+  release, starting `bump.yml` manually on `main` also republishes the
+  tagged version. Re-running all jobs uses the old commit, which is no
+  longer the tip of `main`.
 - After a release, `bump.yml`'s `sync-develop` job merges the release commit
   back into `develop` (VERSION, CHANGELOG, the renamed UPGRADING heading).
   When it fails (conflict, or notes added to `develop` after the release was
