@@ -196,6 +196,20 @@ handle_watch_command :: proc(action: string, args: []string) {
 		wayu_exit(EXIT_CONFIG)
 	}
 
+	if wayu.dry_run {
+		switch action {
+		case "", "start":
+			print_info("Dry run: would start the file watcher")
+			return
+		case "regenerate", "regen":
+			print_info("Dry run: would rebuild stale scripts and regenerate shell init files")
+			return
+		case "stop":
+			print_info("Dry run: would stop the watcher if running")
+			return
+		}
+	}
+
 	switch action {
 	case "", "start":
 		// Take the watcher lock first: it is the one "already running" check.
@@ -236,6 +250,7 @@ handle_watch_command :: proc(action: string, args: []string) {
 
 	case "stop":
 		if !is_watcher_running() {
+			remove_watcher_pid_if_free()
 			print_warning("Watcher is not running")
 			return
 		}
@@ -391,6 +406,10 @@ watcher_thread_proc :: proc() {
 
 		now := time.tick_now()
 		for file in changed_files {
+			if file == scripts_dir() {
+				watch_refresh_sources()
+			}
+
 			print_info("Change detected: %s", file)
 			watch_debounce_note(&debounce, now, watch_path_is_secrets(file))
 		}
@@ -400,7 +419,21 @@ watcher_thread_proc :: proc() {
 				secrets_cache_invalidate()
 			}
 
-			_ = regenerate_static()
+			// Strict store readers exit on bad data. Run the ordinary one-shot
+			// command in its own process: an interrupted save cannot take down
+			// the watcher, and the next event starts from a clean config cache.
+			self := wayu_self_path()
+			if len(self) == 0 || !os.is_file(self) {
+				self = "wayu"
+			}
+
+			ok, _ := run_command_passthrough_timeout(
+				{self, "reload", "regenerate", "--shell", shell_config_name(wayu.shell)},
+				0,
+			)
+			if !ok {
+				fmt.eprintln("wayu: refresh failed, waiting for the next change")
+			}
 		}
 
 		// This thread polls forever: os.stat and regeneration allocate from
@@ -515,16 +548,16 @@ regenerate_static :: proc() -> bool {
 		return true
 	}
 
-	// Under the config lock like `wayu script build`: both build into the
-	// same bin/.NAME.build temp file and write the same hash files.
+	// Build with the scripts lock before taking the config lock. A first
+	// built script puts <data>/bin on PATH.
+	if built, failed := scripts_build_stale(quiet = true); built > 0 || failed > 0 {
+		print_info("Scripts rebuilt: %d, failed: %d", built, failed)
+	}
 	if !config_lock_acquire() {
 		print_warning("Could not take the config lock; nothing regenerated")
 		return false
 	}
-	// Scripts first: a first built script puts <data>/bin on PATH.
-	if built, failed := scripts_build_stale(quiet = true); built > 0 || failed > 0 {
-		print_info("Scripts rebuilt: %d, failed: %d", built, failed)
-	}
+
 	published := regenerate_init_core_silently()
 	config_lock_release()
 	if !published {
@@ -670,17 +703,12 @@ watcher_lock_holder :: proc() -> int {
 }
 
 // Is a watcher running: does another process hold <data>/watcher.lock?
-// The PID file alone is no proof (OKAMI-316). When no watcher holds the
-// lock, a leftover PID file is removed.
+// The PID file alone is no proof. Only a stop command cleans stale PID files.
 is_watcher_running :: proc() -> bool {
 	if _watcher_lock != nil {
 		return true // this process is the watcher
 	}
-	held := watcher_lock_holder() > 0
-	if !held {
-		remove_watcher_pid()
-	}
-	return held
+	return watcher_lock_holder() > 0
 }
 
 // Stop the watcher `pid` (the PID file's pid, verified to be the process
@@ -725,16 +753,10 @@ watch_path_is_secrets :: proc(path: string) -> bool {
 get_default_watch_paths :: proc() -> []string {
 	paths := make([dynamic]string)
 
-	// Main TOML config + the entry store
-	for p in ([]string {
-			fmt.aprintf("%s/wayu.toml", wayu.config),
-			entries_file_path(context.allocator),
-		}) {
-		if os.exists(p) {
-			append(&paths, p)
-		} else {
-			delete(p)
-		}
+	// Watch missing inputs too, so creating the first entry is an event.
+	append(&paths, fmt.aprintf("%s/wayu.toml", wayu.config), entries_file_path(context.allocator))
+	for ext in ([]string{"zsh", "bash", "fish"}) {
+		append(&paths, fmt.aprintf("%s/config.%s", wayu.config, ext))
 	}
 
 	// secrets.json, also before the first secret creates it: new values
@@ -743,7 +765,11 @@ get_default_watch_paths :: proc() -> []string {
 	append(&paths, strings.clone(secrets_store_path()))
 
 	// Script sources: an edit rebuilds the script (regenerate_static).
-	script_watch_paths(&paths)
+	if os.is_dir(scripts_dir()) {
+		script_watch_paths(&paths)
+	} else {
+		append(&paths, strings.clone(scripts_dir()))
+	}
 
 	defer delete(paths)
 	result := make([]string, len(paths))
@@ -751,4 +777,27 @@ get_default_watch_paths :: proc() -> []string {
 		result[i] = paths[i]
 	}
 	return result
+}
+
+// A new script must stay watched after its first build. Carry the recorded
+// mtimes over to the new keys without retaining freed path strings.
+@(private = "file")
+watch_refresh_sources :: proc() {
+	paths := get_default_watch_paths()
+	sync.mutex_lock(&g_watcher.mutex)
+	defer sync.mutex_unlock(&g_watcher.mutex)
+
+	mtimes := make(map[string]time.Time)
+	for path in paths {
+		if mtime, ok := g_watcher.last_modified[path]; ok {
+			mtimes[path] = mtime
+		}
+	}
+
+	delete(g_watcher.last_modified)
+	for path in g_watcher.watched_paths {delete(path)}
+
+	delete(g_watcher.watched_paths)
+	g_watcher.watched_paths = paths
+	g_watcher.last_modified = mtimes
 }

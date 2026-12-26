@@ -8,6 +8,10 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`wayu watch` survives a malformed store** and retries on the next
+  change. It also watches newly created inputs and `config.<ext>`.
+  `status` leaves stale PID files alone. `stop` cleans them up. A dry run
+  leaves watcher state unchanged.
 - **Generated startup files record their wayu version.** `wayu doctor`
   warns about older files. Refresh them with `wayu build`. Wrappers and
   prompt hooks prefer the generating binary while it is executable, then

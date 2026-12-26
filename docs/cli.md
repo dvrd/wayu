@@ -995,17 +995,20 @@ wayu warp search projects | tee selected-directory.txt
 ### `wayu reload` (`watch`, `hot-reload`)
 
 `wayu reload [start|stop|status|regenerate]`. `start` (the default) watches
-wayu.toml, entries.json and secrets.json and regenerates the init files on
+wayu.toml, config.<ext>, entries.json and secrets.json and regenerates the init files on
 change (debounced) until interrupted (a secrets.json change, including the
 file appearing or going away, also drops the secrets session cache; script
 sources too: an edit rebuilds the script); `stop` stops
 a running watcher; `status` says whether one runs; `regenerate` (`regen`)
 regenerates once. The running watcher holds a lock on `<data>/watcher.lock`;
-`stop` / `status` treat a `watcher.pid` without that lock held as stale
-(removed, nothing signalled), and `start` refuses while it is held. `stop`
+`stop` and `status` treat a `watcher.pid` without that lock held as stale
+(only `stop` removes it, nothing is signalled), and `start` refuses while it is held. `stop`
 signals only the process holding the lock, and only when `watcher.pid`
 names it (otherwise it exits `1` without signalling). The watcher rebuilds
-scripts and regenerates under the config lock, like the CLI.
+scripts before regenerating startup files under the config lock. A failed
+refresh, including an invalid store, leaves the watcher running for the
+next edit. `--dry-run` previews start, stop or regeneration without writing
+files or signalling processes.
 
 ### `wayu version`
 
