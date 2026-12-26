@@ -706,6 +706,7 @@ run_command_passthrough_timeout :: proc(
 			child_guard_end(guarded)
 			return false, false
 		}
+
 		if interrupt != nil && !stopping && intrinsics.atomic_load(interrupt) != 0 {
 			posix.kill(pid, .SIGTERM)
 			stopping = true

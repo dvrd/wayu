@@ -1062,6 +1062,7 @@ entries_kv_upsert :: proc(
 			append(&store.env, StoreEnv{name = strings.clone(name), value = strings.clone(value)})
 		}
 	}
+
 	invalid := false
 	if !entries_save(&store, &invalid) {
 		return .INVALID if invalid else .IO_ERROR, existed

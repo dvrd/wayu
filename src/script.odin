@@ -1365,6 +1365,7 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 		delete(result.error_message)
 		return plan
 	}
+
 	if slice.contains(taken, plan.name) || script_bin_entry_exists(plan.name) {
 		plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
 		return plan

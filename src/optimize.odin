@@ -2126,6 +2126,7 @@ handle_optimize_command :: proc(action: Action, args: []string) {
 		print_optimize_help()
 		return
 	}
+
 	// Notifications update the stamp and can apply changes automatically.
 	if notify && !check && !wayu.dry_run {
 		optimize_notify()
