@@ -5,6 +5,8 @@
 # run --update, review the diff and replace each TODO with the cause.
 # Loud differences have a diagnostic and nonzero status, silent ones lack
 # either. Only documented system-dependent cases may be marked varies.
+# Exclude syntax whose Bash reference changed across versions. For large
+# scripts use file input on both sides to stay below Linux's argv limit.
 require 'fileutils'
 require 'json'
 require 'timeout'
@@ -15,7 +17,7 @@ LIST = File.join(FIXTURES, 'known_differences.txt')
 
 def load_cases
   cases = {}
-  File.read(File.join(FIXTURES, 'corpus.txt')).split(/^=== /).drop(1).each do |chunk|
+  File.read(File.join(FIXTURES, 'corpus.txt'), encoding: 'UTF-8').split(/^=== /).drop(1).each do |chunk|
     lines = chunk.lines(chomp: true)
     name = lines.shift
     abort "bad case name #{name.inspect}" unless name && name.match?(/\A[A-Za-z0-9-]+\z/)
@@ -30,7 +32,7 @@ end
 
 def load_list(cases)
   known = {}
-  File.foreach(LIST, chomp: true) do |line|
+  File.foreach(LIST, encoding: 'UTF-8', chomp: true) do |line|
     next if line.start_with?('#')
     name, kind, note, extra = line.split("\t")
     abort "#{name}: malformed entry" if extra || !note || !%w[loud silent varies].include?(kind)
@@ -65,7 +67,7 @@ def detail(result)
 end
 
 def write_list(rows, counts)
-  File.open(LIST, 'w') do |file|
+  File.open(LIST, 'w:UTF-8') do |file|
     file.puts '# Accepted differences from bash -e. Baseline 2026-12-26 at 0209890.'
     file.puts '# Loud = failure with a message. Silent = success or no message. Varies = platform-specific.'
     file.puts "# #{counts['loud']} loud, #{counts['silent']} silent, #{counts['varies']} varies"
@@ -98,10 +100,24 @@ Dir.mktmpdir('native-reference') do |tmp|
 
   cases.each do |name, args|
     next unless ARGV.empty? || ARGV.include?(name)
-    ref = run_case(tmp, env, [bash, '-e', '-c', *args])
+    if args.first.bytesize >= 128 * 1024
+      path = "#{tmp}/long.wy"
+      File.binwrite(path, args.first)
+      input = [path, *args.drop(1)]
+    else
+      input = ['-c', *args]
+    end
+    ref = run_case(tmp, env, [bash, '-e', *input])
     abort "#{name}: reference did not finish: #{detail(ref)}" unless ref[0].is_a?(Integer)
-    got = run_case(tmp, env, [binary, '-c', *args])
+    got = run_case(tmp, env, [binary, *input])
     report = -> { "#{args[0][0, 400].inspect}\nbash #{detail(ref)}\nwayu #{detail(got)}" }
+    # A sanitizer may exit 1 instead of raising a signal. Check before
+    # accepting a loud difference, a platform exception, or an agreement.
+    if got[2].match?(/(?:Address|Leak|Thread|Memory|UndefinedBehavior)Sanitizer|: runtime error:/n)
+      warn "#{name}: sanitizer failure\n#{report.call}"
+      failed = true
+      next
+    end
     unless ARGV.empty?
       puts "#{name}: #{report.call}"
       next
@@ -135,8 +151,8 @@ Dir.mktmpdir('native-reference') do |tmp|
     counts[kind] += 1
   end
 end
-write_list(rows, counts) if update
 exit 1 if failed
+write_list(rows, counts) if update
 exit 0 unless ARGV.empty?
 puts "PASS native reference: #{cases.size} cases, #{cases.size - rows.size} agree, " \
      "#{rows.size} known differences (#{counts['loud']} loud, #{counts['silent']} silent, " \

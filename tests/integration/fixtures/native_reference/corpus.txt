@@ -887,9 +887,6 @@ echo a 3> f; cat f
 === mf-amp-redirect
 sh -c "echo o; echo e >&2" &> f; sort f
 
-=== mf-pipe-amp
-sh -c "echo e >&2" |& cat
-
 === mf-dup-in
 cat <&0 < /dev/null; echo ok
 
@@ -1142,9 +1139,6 @@ printf "\101\0101\n"
 === px-esc-hex
 printf "\x41\x4\xg\n" | od -c | head -n 2
 
-=== px-esc-unicode
-printf "\u00e9\U0001F600\n" | od -c | head -n 2
-
 === px-esc-unknown
 printf "\q\n"
 
@@ -1183,9 +1177,6 @@ echo -e "\x41\x" | od -c | head -n 1
 
 === ex-e-trailing-bs
 echo -e "a\\" | od -c | head -n 1
-
-=== ex-e-unicode
-echo -e "\u00e9\uD800\U00110000" | od -c | head -n 2
 
 === tx-many-args
 [ a = a -a b = b -a c = c -o d = e ] && echo ok
@@ -1237,9 +1228,6 @@ touch a; ln a b; [ a -ef b ] && echo same
 
 === tx-t-bad
 [ -t abc ] 2>/dev/null || echo "rc=$?"
-
-=== tx-v-unset
-unset v; [ -v v ] 2>/dev/null || echo "rc=$?"
 
 === tx-three-op-as-str
 [ -f = -f ] && echo str-eq
@@ -1420,9 +1408,6 @@ continue 2>/dev/null; echo "rc=$?"
 
 === sx-break-n
 for i in 1 2; do for j in a b; do break 2; done; echo no; done; echo out
-
-=== sx-break-in-func
-f() { break; }; for i in 1 2; do f 2>/dev/null; echo $i; done
 
 === sx-read-no-name
 echo x | read 2>/dev/null; echo "rc=$?"
