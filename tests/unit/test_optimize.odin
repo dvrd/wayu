@@ -412,6 +412,8 @@ test_optimize_scan_keeps_partial_statements :: proc(t: ^testing.T) {
 		"a=(1) }",
 		"cat <(echo p) }",
 		"echo x > }",
+		"echo x > done",
+		"case x in }) echo brace ;; esac",
 		"x=1 }",
 		"echo [[ a ]] }",
 		"echo fi }",
@@ -735,9 +737,10 @@ test_optimize_new_content_and_diff :: proc(t: ^testing.T) {
 	d := wayu.optimize_file_diff(f)
 	testing.expectf(
 		t,
-		strings.contains(d, "@@ -1,4 +1,3 @@") &&
-		strings.contains(d, "-alias x=y") &&
-		strings.contains(d, " c"),
+		strings.contains(d, "@@ -3,1 +2,0 @@") &&
+		!strings.contains(d, "-alias x=y") &&
+		!strings.contains(d, "\n c") &&
+		strings.contains(d, wayu.SECRET_MASK),
 		"diff:\n%s",
 		d,
 	)
@@ -849,4 +852,43 @@ test_optimize_scan_quoted_expansions :: proc(t: ^testing.T) {
 		}
 	}
 	free_all(context.temp_allocator)
+}
+
+@(test)
+test_config_scan_complete_statements :: proc(t: ^testing.T) {
+	Case :: struct {
+		shell:    wayu.ShellType,
+		text:     string,
+		complete: bool,
+	}
+
+	cases := []Case {
+		{.ZSH, "if true; then\n\n  export PATH=$HOME/bin:$PATH\n# body\nfi", true},
+		{.BASH, "f() {\n  case x in\n  }) echo brace ;;\n  esac\n  alias inside=1\n}", true},
+		{.FISH, "if status is-interactive\n  alias inside ls\nend", true},
+		{.BASH, "test -d /tool &&\n# installer\n  export PATH=/tool:$PATH", true},
+		{.ZSH, "alias ll='ls\n\n-l'", true},
+		{.ZSH, "if true; then\n  alias unfinished=1", false},
+		{.BASH, "# >>> installer >>>\nalias unfinished=1", false},
+		{.BASH, "cat <<EOF\nalias text=1\nEOF", false},
+		{.FISH, "if true\n alias missing ls", false},
+	}
+
+	for c in cases {
+		blocks := wayu.detect_rc_script_blocks_in(c.text, c.shell)
+		defer {
+			for block in blocks {delete(block)}
+
+			delete(blocks)
+		}
+
+		testing.expect_value(t, len(blocks), 1 if c.complete else 0)
+		if len(blocks) == 1 {
+			testing.expect_value(
+				t,
+				strings.join(blocks[0][:], "\n", context.temp_allocator),
+				c.text,
+			)
+		}
+	}
 }

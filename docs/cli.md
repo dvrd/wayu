@@ -358,6 +358,11 @@ Without an action it prints its help.
 |---|---|
 | `--fix` | `scan`: append the blocks found to `extra.<ext>` of the same shell (`--yes`); the rc file is left as is (`wayu optimize` moves lines and removes them) |
 
+`config scan` copies complete statements, including surrounding conditions
+and functions. It skips incomplete blocks and stops at syntax it cannot
+identify. Before writing, `--fix` checks the result with the shell's `-n`
+option. If that check fails it leaves the file alone and exits `65`.
+
 ### `wayu build`
 
 | Action | |
@@ -406,6 +411,13 @@ run: doctor does not execute rc file content), directory permissions (a config/d
 dir, or a subdir of them two levels deep, symlinks not followed, that is
 group- or other-writable is an error: another user could change startup code
 or put commands in `bin/`; wayu creates its dirs `0700` whatever the umask).
+Doctor asks the selected shell to parse `init`, `core`, `path_sync`,
+`plugins`, `turbo`, `tools` and `extra` startup files with `-n`, without
+sourcing them. Syntax errors and missing `core` or `path_sync` files for
+an initialized shell are errors. A missing interpreter or an outdated
+version stamp in a managed startup file is a warning. Use `wayu build` to
+refresh generated files. Generated hooks and wrappers use the wayu binary
+that wrote them, falling back to PATH if it moves.
 Exits `78` when any
 check reports an error (warnings don't), so it can gate CI. Supports `--json`.
 
@@ -713,6 +725,11 @@ A line moves only when it still runs in the same shells afterwards:
   line moved from `.zshrc` also applies to zsh shells that are not
   interactive, as everything wayu manages does there.
 
+Moved statements run at the loader. The first statement after it that
+has to stay also keeps all later lines in place, even in a later startup
+file. Blank lines and comments do not interrupt the sequence. The preview
+names the file and line that stop it.
+
 A line that appends a directory (`PATH="$PATH:dir"`, `path+=(dir)`,
 `fpath+=(dir)`, fish `fish_add_path --append dir`) stays, also when it
 prepends another one: wayu puts its directories in front.
@@ -740,12 +757,14 @@ every mode but `--notify`) says so, for example:
 | `alias name=value` (fish also `alias name value`) | An alias; the value must not expand when defined (`alias x="cd $HOME"` stays) |
 | `export NAME=value`; fish `set -gx NAME value` | A constant; a secret-looking name or value is stored encrypted (`const add --secret`). Values may use `$HOME`, `$USER`, `~/` and constants wayu already has |
 
-Without `--yes` it prints a unified diff per file (a secret constant's lines
-show as a placeholder, never the value) and the list of what moves,
+An existing run-only secret stays run-only when a moved export updates it.
+Without `--yes`, wayu shows the line ranges and the list of what moves.
+It hides startup text, values, directories and generator arguments in
+the preview, `--check`, the prompt notice and `doctor`. It
 then exits `64`; `--dry-run` prints the same and exits `0`. With `--yes` each
 changed file is backed up (`wayu backup restore .zshrc --yes` undoes it;
 entries.json is backed up too; a moved secret stays in plaintext in that rc
-backup, which wayu says and never deletes on its own), rewritten atomically, entries.json updated
+backup until it is deleted or rotates out), rewritten atomically, entries.json updated
 under the config lock and the init files regenerated. A second run finds
 nothing and exits `0`.
 
@@ -976,17 +995,20 @@ wayu warp search projects | tee selected-directory.txt
 ### `wayu reload` (`watch`, `hot-reload`)
 
 `wayu reload [start|stop|status|regenerate]`. `start` (the default) watches
-wayu.toml, entries.json and secrets.json and regenerates the init files on
+wayu.toml, config.<ext>, entries.json and secrets.json and regenerates the init files on
 change (debounced) until interrupted (a secrets.json change, including the
 file appearing or going away, also drops the secrets session cache; script
 sources too: an edit rebuilds the script); `stop` stops
 a running watcher; `status` says whether one runs; `regenerate` (`regen`)
 regenerates once. The running watcher holds a lock on `<data>/watcher.lock`;
-`stop` / `status` treat a `watcher.pid` without that lock held as stale
-(removed, nothing signalled), and `start` refuses while it is held. `stop`
+`stop` and `status` treat a `watcher.pid` without that lock held as stale
+(only `stop` removes it, nothing is signalled), and `start` refuses while it is held. `stop`
 signals only the process holding the lock, and only when `watcher.pid`
 names it (otherwise it exits `1` without signalling). The watcher rebuilds
-scripts and regenerates under the config lock, like the CLI.
+scripts before regenerating startup files under the config lock. A failed
+refresh, including an invalid store, leaves the watcher running for the
+next edit. `--dry-run` previews start, stop or regeneration without writing
+files or signalling processes.
 
 ### `wayu version`
 

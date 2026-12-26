@@ -8,6 +8,39 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **`zsh-defer` preserves arguments.** Pass the command and its arguments
+  separately. For example, use `zsh-defer source "$file"`. A delay
+  (`-t`) now keeps shell changes. `wayu_compile` queues bytecode generation
+  in the background. Fish caches successful tool output even when it
+  has no final newline.
+- **`wayu watch` survives a malformed store** and retries on the next
+  change. It also watches newly created inputs and `config.<ext>`.
+  `status` leaves stale PID files alone. `stop` cleans them up. A dry run
+  leaves watcher state unchanged.
+- **Generated startup files record their wayu version.** `wayu doctor`
+  warns about older files. Refresh them with `wayu build`. Wrappers and
+  prompt hooks prefer the generating binary while it is executable, then
+  look up `wayu` on PATH if it moves.
+- **`wayu doctor` checks startup syntax** for the selected shell and exits
+  `78` if parsing fails or required generated files are missing. Correct
+  errors in your own scripts and run `wayu build` to refresh managed files.
+- **`config scan --fix` copies complete blocks** and checks syntax before
+  writing. If an earlier scan copied only part of a block, compare
+  `extra.<ext>` with the original in your startup file.
+- **`wayu optimize` keeps run-only secrets run-only.** Check `wayu secrets
+  list` if you previously moved an export of one. Use `wayu const add
+  NAME --run-only` to restore that scope. Startup file previews and doctor
+  now show line numbers and entry names without the values or context.
+- **`wayu optimize` preserves startup order.** The first statement it
+  keeps after the loader also keeps later lines in place. Earlier versions
+  could move a generator ahead of the code that put it on PATH. Use
+  `wayu backup list` to compare previous startup files.
+- **Constant patterns use the same wildcards in zsh and bash.** Zsh treats
+  `( ) | < > ^ ~ #` in patterns as plain characters, so `${X%(a|b)}`
+  now matches a literal suffix. Single quotes in defaults and patterns no
+  longer interrupt bash startup. A `${NAME/pattern/text}` with a single
+  quote in `text` stays literal. Zsh now defines aliases like `+x`, and
+  `wayu export --eval` keeps the entries after one it skips.
 - **`wayu toml validate` and `wayu doctor` report a value of the wrong type
   in `wayu.toml`.** For a value such as `lazy_compinit = "true"` (a string
   where a boolean is read), `toml validate` now exits 65 and `doctor` reports

@@ -251,6 +251,9 @@ class PublicationTest
     out_file = File.join(@scratch, 'watch.out')
     err_file = File.join(@scratch, 'watch.err')
     toml = File.join(@config_dir, 'wayu.toml')
+    %w[start stop regenerate].each do |action|
+      unchanged("watch #{action} --dry-run") { cli('watch', action, '--dry-run') }
+    end
     core = block('core.bash')
     pid = Process.spawn({ 'HOME' => @tmp_home, 'SHELL' => '/bin/bash', 'NO_COLOR' => '1' }, @wayu_bin, 'watch',
                         in: File::NULL, out: out_file, err: err_file)
@@ -261,6 +264,21 @@ class PublicationTest
       unblock('core.bash')
       edit_until(toml, out_file, 'Shell init files regenerated', pid)
       raise 'the watcher stopped after a failed refresh' if Process.waitpid(pid, Process::WNOHANG)
+
+      entries = data('entries.json')
+      old = File.binread(entries)
+      published = File.binread(core)
+      File.write(entries, '{invalid')
+      raise 'missing invalid store diagnostic' unless appears?(err_file, 'entries.json: not valid JSON', pid, 12)
+      raise 'invalid store replaced working runtime' unless File.binread(core) == published
+      doc = JSON.parse(old)
+      doc['aliases'] << { 'name' => 'after_bad_save', 'value' => 'true' }
+      File.write(entries, JSON.generate(doc))
+      raise 'watcher did not recover' unless appears?(core, 'alias after_bad_save=', pid, 12)
+      File.write(File.join(@config_dir, 'config.bash'), "export WATCH_CONFIG_MARKER=yes\n")
+      raise 'new config ignored' unless appears?(core, 'WATCH_CONFIG_MARKER', pid, 12)
+      cli('watch', 'stop', '--dry-run')
+      raise 'dry-run stopped the watcher' if Process.waitpid(pid, Process::WNOHANG)
     ensure
       begin
         Process.kill('TERM', pid)

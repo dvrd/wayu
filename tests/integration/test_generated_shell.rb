@@ -43,7 +43,12 @@ class GeneratedShellTest
       test_nvmrc_resolution
       test_compinit_picks_up_new_completions
       test_env_values_and_functions_all_shells
+      test_unusual_constants_all_shells
+      test_alias_starting_with_plus
+      test_export_eval_skips_without_commenting
       test_fresh_init_has_no_error_output
+      test_doctor_startup_syntax
+      test_moved_binary_and_version
       test_script_path_sync_after_path_add
       test_path_sync_retries_after_bad_save
       test_path_sync_ignores_aliases
@@ -369,6 +374,119 @@ class GeneratedShellTest
       ok = syntax.empty? && st.success? && err.strip.empty? &&
            lines == [want_env, "fn-#{sh}", 'path-ok']
       check("env #{sh}", ok, "syntax=#{syntax.map { |f| File.basename(f) }} out=#{out.inspect} err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_moved_binary_and_version
+    (%w[zsh bash] + (FISH_BIN ? ['fish'] : [])).each do |sh|
+      print "Test: #{sh} knows the generator version and follows a moved binary... "
+      home = "#{@tmp_home}/moved_#{sh}"
+      data = "#{home}/.local/share/wayu"
+      FileUtils.mkdir_p("#{home}/bin")
+      exe = "#{home}/original"
+      FileUtils.cp(@wayu_bin, exe)
+      env = clean_env(home, 'SHELL' => "/bin/#{sh}")
+      env['PATH'] = "#{home}/bin:#{File.dirname(FISH_BIN)}:#{env['PATH']}" if sh == 'fish'
+      env['PATH'] = "#{home}/bin:#{env['PATH']}" unless sh == 'fish'
+      Open3.capture3(env, exe, 'init', '--shell', sh)
+      version = Open3.capture3(env, exe, '--version')[0][/wayu v([0-9.]+)/, 1]
+      marked = %w[init core path_sync].all? do |base|
+        File.readlines("#{data}/#{base}.#{sh}")[1].chomp == "# wayu version #{version}"
+      end
+      core = "#{data}/core.#{sh}"
+      File.write(core, File.read(core).sub("# wayu version #{version}", '# wayu version 0.0.1'))
+      report = JSON.parse(Open3.capture3(env, exe, 'doctor', '--json', '--shell', sh)[0])
+      row = report['checks'].find { |c| c['name'] == 'startup syntax' }
+      args = { 'zsh' => %w[-fi -c], 'bash' => %w[--norc -i -c], 'fish' => %w[--no-config -i -c] }[sh]
+      probe = "source '#{data}/init.#{sh}'\ncommand mv '#{exe}' '#{home}/bin/wayu'\nwayu --version"
+      out, err, status = Open3.capture3(env, sh == 'fish' ? FISH_BIN : sh, *args, probe)
+      check(sh, version && marked && row && row['status'] == 'warning' && row['message'].include?("core.#{sh}") &&
+            status.success? && out.include?("wayu v#{version}"), "#{row.inspect} #{out} #{err[0, 240]}")
+    end
+  end
+
+  def test_doctor_startup_syntax
+    (%w[zsh bash] + (FISH_BIN ? ['fish'] : [])).each do |sh|
+      print "Test: doctor parses #{sh} startup files without executing or printing them... "
+      home = "#{@tmp_home}/syntax_#{sh}"
+      FileUtils.mkdir_p(home)
+      data = "#{home}/.local/share/wayu"
+      env = clean_env(home, 'SHELL' => "/bin/#{sh}")
+      env['PATH'] = "#{File.dirname(FISH_BIN)}:#{env['PATH']}" if sh == 'fish'
+      Open3.capture3(env, @wayu_bin, 'init', '--shell', sh)
+      doctor = lambda do
+        out, err, st = Open3.capture3(env, @wayu_bin, 'doctor', '--shell', sh, '--json')
+        row = JSON.parse(out)['checks'].find { |c| c['name'] == 'startup syntax' }
+        [row, st.exitstatus, out + err]
+      end
+      File.open("#{data}/core.#{sh}", 'a') { |f| f.puts 'touch "$HOME/.doctor_ran"' }
+      clean, = doctor.call
+      File.open("#{data}/core.#{sh}", 'a') { |f| f.puts "echo 'SYNTHETIC_PRIVATE_LINE" }
+      bad, status, output = doctor.call
+      FileUtils.rm_f("#{data}/path_sync.#{sh}")
+      missing, = doctor.call
+      check(sh, clean && clean['status'] == 'ok' && bad && status == 78 && bad['status'] == 'error' &&
+            bad['message'].include?("core.#{sh}") && !output.include?('SYNTHETIC_PRIVATE_LINE') &&
+            missing['message'].include?("path_sync.#{sh} missing") && !File.exist?("#{home}/.doctor_ran"),
+            "#{clean.inspect}, #{bad.inspect}, #{missing.inspect}")
+    end
+  end
+
+  def test_unusual_constants_all_shells
+    home = "#{@tmp_home}/unusual_constants"
+    FileUtils.mkdir_p(home)
+    data = "#{home}/.local/share/wayu"
+    env = clean_env(home, 'UE_UNSET' => nil)
+    %w[zsh bash].each { |sh| Open3.capture3(env, @wayu_bin, 'init', '--shell', sh) }
+    values = {
+      'UE_SRC' => "a'b(c[d", 'UE_DEF' => "${UE_UNSET:-it's}", 'UE_ALT' => "${UE_SRC:+y'z}",
+      'UE_DQ' => "${UE_UNSET:-a\"b'c}", 'UE_PFX' => "${UE_SRC#a'}", 'UE_PAR' => '${UE_SRC%(c[d}',
+      'UE_BRK' => '${UE_SRC%[d}', 'UE_SUB' => '${UE_SRC/(/_}', 'UE_SUBQ' => "${UE_SRC/'/_}",
+      'UE_SET' => "${UE_SRC//[a']/_}", 'UE_GLOB' => '${UE_SRC#*(}', 'UE_NEST' => "${UE_UNSET:-p'${UE_SRC%[d}}",
+      'UE_NUM' => '${UE_SRC#<1-9>}', 'UE_REPQ' => "${UE_SRC/b/x'y}", 'UE_LAST' => 'ok'
+    }
+    write_entries(env: values, data: data)
+    _, build_err, build = Open3.capture3(env, @wayu_bin, 'build')
+    wanted = ["a'b(c[d", "it's", "y'z", "a\"b'c", "b(c[d", "a'b", "a'b(c", "a'b_c[d", "a_b(c[d",
+              "__b(c[d", "c[d", "p'a'b(c", "a'b(c[d", "${UE_SRC/b/x'y}", 'ok']
+    bashes = %w[/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash]
+             .select { |exe| File.executable?(exe) }.uniq { |exe| File.realpath(exe) }
+    shells = [['zsh', ''], ['zsh', 'setopt extended_glob']] + bashes.map { |exe| [exe, ''] }
+    shells.each do |exe, options|
+      print "Test: quoted defaults and glob patterns in #{exe} #{options}... "
+      sh = File.basename(exe)
+      syntax = Open3.capture3(env, exe, '-n', "#{data}/core.#{sh}")[2]
+      probe = "#{options}\nsource '#{data}/init.#{sh}'\nprintf '%s\\n' #{values.keys.map { |k| "\"$#{k}\"" }.join(' ')}"
+      out, err, st = Open3.capture3(env, exe, *SHELL_ARGS[sh], probe)
+      check(exe, build.success? && syntax.success? && st.success? && err.empty? && out.lines.map(&:chomp) == wanted,
+            "build=#{build_err} out=#{out.inspect} err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_alias_starting_with_plus
+    %w[zsh bash].each do |sh|
+      print "Test: alias starting with + in #{sh}... "
+      _, data, env = setup_home("plus_#{sh}", sh)
+      write_entries(aliases: { '+x' => 'echo plus-x', 'ok1' => 'echo ok' }, data: data)
+      Open3.capture3(env, @wayu_bin, 'build')
+      probe = "source '#{data}/init.#{sh}'\nalias -- +x >/dev/null && alias ok1 >/dev/null"
+      # bash -i without a tty emits job-control warnings. Enable alias expansion explicitly.
+      args = sh == 'zsh' ? %w[-fi -c] : %w[--norc -O expand_aliases -c]
+      _, err, st = Open3.capture3(env, sh, *args, probe)
+      check(sh, st.success? && err.empty?, "err=#{err.strip[0, 400]}")
+    end
+  end
+
+  def test_export_eval_skips_without_commenting
+    %w[zsh bash].each do |sh|
+      print "Test: skipped entries do not comment out export --eval in #{sh}... "
+      _, data, env = setup_home("export_skip_#{sh}", sh)
+      write_entries(env: { 'BEFORE_ONE' => '1', 'PROMPT_COMMAND' => 'true', 'AFTER_ONE' => '2' },
+                    aliases: { 'myal' => 'echo al' }, data: data)
+      code, error, export = Open3.capture3(env, @wayu_bin, 'export', '--eval', '--shell', sh)
+      probe = 'unset PROMPT_COMMAND AFTER_ONE; eval "$1"; [ "$AFTER_ONE" = 2 ] && [ -z "${PROMPT_COMMAND+x}" ] && alias myal >/dev/null'
+      _, err, st = Open3.capture3(env, sh, *SHELL_ARGS[sh], probe, 'test', code)
+      check(sh, export.success? && !code.include?('#') && st.success? && err.empty?, "#{error} #{err.strip} #{code}")
     end
   end
 

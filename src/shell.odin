@@ -365,7 +365,8 @@ shell_single_quote_len :: proc(s: string) -> int {
 // way, so `${X:-$(cmd)}` stays inert). Every other `$` is literal: `$(`,
 // `$1`, `$$`, a trailing `$`, an unclosed `${` (a syntax error that used to
 // break the whole generated file) and zsh flags such as `${(e)...}` (which
-// would evaluate its text, running commands).
+// would evaluate its text, running commands). Apostrophes in a default
+// need inner double quotes in bash. Patterns keep only portable glob syntax.
 shell_double_quote_env :: proc(s: string, allocator := context.allocator) -> string {
 	sb := strings.builder_make(allocator)
 	strings.write_byte(&sb, '"')
@@ -375,7 +376,9 @@ shell_double_quote_env :: proc(s: string, allocator := context.allocator) -> str
 }
 
 @(private = "file")
-write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
+write_env_dq_body :: proc(sb: ^strings.Builder, s: string, pattern := false) {
+	class_end := -1
+	no_end := false
 	i := 0
 	for i < len(s) {
 		c := s[i]
@@ -403,7 +406,7 @@ write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
 				   env_brace_op_is_safe(inner[lead + n:close], lead == 1) {
 					strings.write_string(sb, "${")
 					strings.write_string(sb, inner[:lead + n])
-					write_env_dq_body(sb, inner[lead + n:close])
+					write_env_operator(sb, inner[lead + n:close])
 					strings.write_byte(sb, '}')
 					i += 2 + close + 1
 					continue
@@ -413,8 +416,99 @@ write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
 			i += 1
 			continue
 		}
+		if pattern {
+			if c == '\'' {
+				strings.write_string(sb, `"'"`)
+				i += 1
+				continue
+			}
+
+			if i > class_end {
+				switch c {
+				case '(', ')', '|', '<', '>', '^', '~', '#':
+					strings.write_byte(sb, '\\')
+				case '[':
+					// ']' may be the first member (even after ! or ^).
+					start := i + 1
+					if start < len(s) && (s[start] == '!' || s[start] == '^') {
+						start += 1
+					}
+
+					if !no_end && start + 1 < len(s) {
+						end := strings.index_byte(s[start + 1:], ']')
+						no_end = end < 0
+						if !no_end {
+							class_end = start + 1 + end
+						}
+					}
+
+					if i > class_end {
+						strings.write_byte(sb, '\\')
+					}
+				}
+			}
+		}
+
 		strings.write_byte(sb, c)
 		i += 1
+	}
+}
+
+// Nested expansions own their operator text, including any / and ' in it.
+@(private = "file")
+env_operator_delimiter :: proc(s: string, delimiter: byte) -> int {
+	for i := 0; i < len(s); i += 1 {
+		if s[i] == delimiter {
+			return i
+		}
+
+		if s[i] == '$' && i + 1 < len(s) && s[i + 1] == '{' {
+			if close := matching_brace(s[i + 2:]); close >= 0 {
+				i += 2 + close
+			}
+		}
+	}
+
+	return len(s)
+}
+
+@(private = "file")
+env_pattern_start :: proc(body: string) -> int {
+	start := 2 if len(body) > 1 && body[1] == body[0] else 1
+	if body[0] == '/' && start < len(body) && (body[start] == '#' || body[start] == '%') {
+		start += 1
+	}
+
+	return start
+}
+
+@(private = "file")
+write_env_operator :: proc(sb: ^strings.Builder, body: string) {
+	if len(body) == 0 {
+		return
+	}
+
+	switch body[0] {
+	case '#', '%', '/':
+		start := env_pattern_start(body)
+		pattern := body[start:]
+		end := env_operator_delimiter(pattern, '/') if body[0] == '/' else len(pattern)
+		strings.write_string(sb, body[:start])
+		write_env_dq_body(sb, pattern[:end], pattern = true)
+		write_env_dq_body(sb, pattern[end:])
+	case:
+		start := 2 if body[0] == ':' else 1
+		text := body[start:]
+		quote := env_operator_delimiter(text, '\'') < len(text)
+		strings.write_string(sb, body[:start])
+		if quote {
+			strings.write_byte(sb, '"')
+		}
+
+		write_env_dq_body(sb, text)
+		if quote {
+			strings.write_byte(sb, '"')
+		}
 	}
 }
 
@@ -428,7 +522,8 @@ write_env_dq_body :: proc(sb: ^strings.Builder, s: string) {
 // value and runs a `$(...)` stored in it; `${X[Y]}` and `${X:Y}` evaluate Y
 // arithmetically, which runs `$(...)` hidden in Y's value (bash), and
 // `${X:Y}` / `${X^}` abort sourcing in zsh (unknown modifier / bad
-// substitution). `${#NAME}` takes no operator.
+// substitution). `${#NAME}` takes no operator. A replacement containing
+// an apostrophe has no portable quoting across bash 3.2 and zsh.
 env_brace_op_is_safe :: proc(body: string, is_length: bool) -> bool {
 	if len(body) == 0 {
 		return true
@@ -445,7 +540,11 @@ env_brace_op_is_safe :: proc(body: string, is_length: bool) -> bool {
 		return op == '-' || op == '+' || op == '?'
 	}
 	switch op {
-	case '-', '+', '?', '#', '%', '/':
+	case '/':
+		pattern := body[env_pattern_start(body):]
+		end := env_operator_delimiter(pattern, '/')
+		return !strings.contains(pattern[end:], "'")
+	case '-', '+', '?', '#', '%':
 		return true
 	}
 	return false
@@ -635,6 +734,23 @@ is_safe_alias_name :: proc(s: string) -> bool {
 		}
 	}
 	return true
+}
+
+// Parse startup code on stdin, without sourcing it, printing its contents
+// or creating temporary files. The subprocess deadline also covers writes.
+shell_syntax_valid :: proc(shell: ShellType, content: string) -> bool {
+	switch shell {
+	case .ZSH:
+		return run_command_with_stdin({"zsh", "-fn"}, content)
+	case .BASH:
+		return run_command_with_stdin({"bash", "--noprofile", "--norc", "-n"}, content)
+	case .FISH:
+		return run_command_with_stdin({"fish", "--no-config", "-n"}, content)
+	case .UNKNOWN:
+		return false
+	}
+
+	return false
 }
 
 // Check if a command exists in PATH

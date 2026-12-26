@@ -323,6 +323,18 @@ if neither history has a match. Cycling reuses Atuin results for the same prefix
   suggested (ties: alphabetical), e.g. `no` → `node` if no `no…` command is
   shorter. No completion strategy beyond that.
 
+#### Generated zsh helpers
+
+In interactive zsh, `zsh-defer [-t seconds] [--] command [argument…]`
+queues a command for the line editor's next idle moment. It preserves
+the arguments, including empty strings. The timer runs in a child and
+the command runs in the current shell. For several commands or a pipeline,
+put the code in a function and defer the function by name.
+
+`wayu_compile` queues background bytecode compilation of `core.zsh`,
+`plugins.zsh` and `turbo.zsh` in the current setup's data directory.
+It uses the same snapshot checks and lock as `wayu build`.
+
 #### Syntax highlighting
 
 In the native shell, `[settings] highlight = true` colors the editable command
@@ -996,6 +1008,13 @@ named variables expand; every other character, `$` included, is literal:
 | `$1`, `$$`, `$?`, `$%`, a trailing `$`, an unclosed `${` | literal | literal |
 | `$(cmd)`, `` `cmd` `` | literal (never run) | literal |
 | `"`, `\` | literal | literal |
+
+In `${NAME#pattern}`, `${NAME%pattern}` and `${NAME/pattern/text}`, use
+`*`, `?` and `[…]` for wildcards. Both shells treat `( ) | < > ^ ~ #` as
+plain pattern characters. A single quote works in a default or pattern.
+An expression with a single quote in replacement text stays literal.
+An `&` in replacement text can expand to the matched text on bash 5.2
+and later. Bash 3.2 and zsh keep the `&`.
 
 The text inside an expanding `${NAME:-...}` follows the same rules, so
 `${X:-$(cmd)}` never runs `cmd`.

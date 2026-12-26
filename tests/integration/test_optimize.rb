@@ -50,10 +50,12 @@ class OptimizeIntegrationTest
     begin
       build_project
       test_preview_requires_yes
+      test_scope_and_masking
       test_apply_equivalent_and_idempotent
-      test_refused_entry_stays_and_the_rest_moves
+      test_order_after_refused_entry
       test_partial_statements_stay
       test_conditional_loader_moves_nothing
+      test_kept_statement_preserves_order
       test_lines_stay_in_files_other_shells_read
       test_constants_that_stay_are_unknown_later
       test_appended_dirs_stay
@@ -65,6 +67,7 @@ class OptimizeIntegrationTest
       test_auto_optimize
       test_doctor_check_and_fix
       test_config_scan_zdotdir_and_markers
+      test_config_scan_whole_block
     ensure
       teardown_test_env
     end
@@ -127,11 +130,11 @@ class OptimizeIntegrationTest
     home, env = make_home('preview')
     out, st = wayu(env, 'optimize')
     check('Test 1: optimize without --yes shows the diff and exits 64',
-          st.exitstatus == 64 && out.include?('-source <(fakegen completion zsh)') && out.include?('--yes') &&
+          st.exitstatus == 64 && out.include?('@@ -5,1 +1,0 @@') && out.include?('--yes') &&
             File.read("#{home}/.zshrc") == ZSHRC, "exit=#{st.exitstatus} out=#{out[0, 600]}")
     out, st = wayu(env, 'optimize', '--dry-run')
     check('Test 2: --dry-run prints the plan, exits 0, writes nothing',
-          st.success? && out.match?(/generator\s*│\s*fakegen init zsh/) && out.match?(/compinit\s*│\s*removed/) &&
+          st.success? && out.match?(/generator\s*│\s*fakegen/) && out.match?(/compinit\s*│\s*removed/) &&
             File.read("#{home}/.zshrc") == ZSHRC && !File.exist?("#{home}/.local/share/wayu/entries.json") ||
             (st.success? && File.read("#{home}/.zshrc") == ZSHRC && !File.read("#{home}/.local/share/wayu/entries.json").include?('fakegen')),
           "exit=#{st.exitstatus} out=#{out[0, 600]}")
@@ -141,6 +144,32 @@ class OptimizeIntegrationTest
     out, st = wayu(env, 'optimize', '--check')
     check('Test 3: --check lists the lines and exits 1', st.exitstatus == 1 && out.include?('9 lines can be optimized'),
           "exit=#{st.exitstatus} out=#{out}")
+  end
+
+  def test_scope_and_masking
+    home, env = make_home('scope')
+    _, added = wayu(env, 'const', 'add', 'ONLY_RUN', 'test-before', '--run-only')
+    File.write("#{home}/.zshrc", <<~'RC')
+      export ONLY_RUN=marker_after
+      alias deploy='echo marker_alias'
+      export PLAIN=marker_plain
+      eval "$(fakegen init marker_arg)"
+      # marker_context
+      echo marker_kept
+    RC
+    previews = [%w[optimize --dry-run], %w[optimize --check], %w[doctor], %w[doctor --json]]
+               .map { |args| wayu(env, *args).first }
+    out, applied = wayu(env, 'optimize', '--yes')
+    check('Test: startup line values and diff context are private',
+          previews.all? { |s| s.include?('ONLY_RUN') && !s.include?('marker_') } && !out.include?('marker_'))
+    data = "#{home}/.local/share/wayu"
+    secret = JSON.parse(File.read("#{data}/secrets.json"))
+    entry = JSON.parse(File.read("#{data}/entries.json"))['env'].find { |e| e['name'] == 'ONLY_RUN' }
+    run, st = wayu(env, 'secrets', 'run', 'ONLY_RUN', '--', 'printenv', 'ONLY_RUN')
+    shell, = zsh_probe(env, 'echo "scope=${ONLY_RUN-unset}"')
+    check('Test: optimize retains run-only in both stores and only injects it for secrets run',
+          added.success? && applied.success? && secret['run_only'] == ['ONLY_RUN'] && entry['run_only'] &&
+            st.success? && run.strip == 'marker_after' && shell.include?('scope=unset'), "status=#{applied.exitstatus} run=#{st.exitstatus}")
   end
 
   def test_apply_equivalent_and_idempotent
@@ -177,18 +206,20 @@ class OptimizeIntegrationTest
 
   # A line whose entry the store refuses (`time` is a reserved word) stays;
   # it used to fail the whole run.
-  def test_refused_entry_stays_and_the_rest_moves
+  def test_order_after_refused_entry
     home, env = make_home('refused')
     refused = "alias time=\"command time -p\"\n"
-    File.write("#{home}/.zshrc", "#{refused}alias ok1=ls\n")
+    kept = "#{refused}alias ok1=ls\n"
+    File.write("#{home}/.zshrc", "alias first=ls\n\n# installer\n#{kept}")
     out, st = wayu(env, 'optimize', '--shell', 'zsh', '--yes')
-    check('Test 7b: a line the store refuses stays, the rest moves (exit 0)',
-          st.exitstatus == 0 && File.read("#{home}/.zshrc") == refused,
+    check('Test 7b: a refused line protects the following lines',
+          st.exitstatus == 0 && File.read("#{home}/.zshrc") == "\n# installer\n#{kept}" &&
+            out.include?('.zshrc:4 stays in place'),
           "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{File.read("#{home}/.zshrc")}")
     list, lst = wayu(env, 'alias', 'list')
     out, st = wayu(env, 'optimize', '--shell', 'zsh', '--check')
     check('Test 7c: the store is readable, has the moved alias, and nothing is left to move',
-          lst.exitstatus == 0 && list.include?('ok1') && st.exitstatus == 0,
+          lst.exitstatus == 0 && list.include?('first') && !list.include?('ok1') && st.exitstatus == 0,
           "list exit=#{lst.exitstatus} #{list[0, 400]}\ncheck exit=#{st.exitstatus} #{out[0, 400]}")
   end
 
@@ -205,14 +236,36 @@ class OptimizeIntegrationTest
       g()
         export BODY_OF_G=1
     RC
-    File.write("#{home}/.zshrc", "#{partial}alias keepme2=ls\n")
+    kept = "#{partial}alias keepme2=ls\n"
+    File.write("#{home}/.zshrc", kept)
     out, st = wayu(env, 'optimize', '--shell', 'zsh', '--yes')
     ef = "#{home}/.local/share/wayu/entries.json"
     store = File.exist?(ef) ? File.read(ef) : ''
-    check('Test 7d: continued lines and function bodies stay byte for byte, a whole line moves',
-          st.exitstatus == 0 && File.read("#{home}/.zshrc") == partial && store.include?('keepme2') &&
+    check('Test 7d: continued lines and function bodies stay byte for byte with following lines',
+          st.exitstatus == 0 && File.read("#{home}/.zshrc") == kept && !store.include?('keepme2') &&
             %w[ONLY_IF_DIR INSIDE_FUNCTION BODY_OF_G].none? { |n| store.include?(n) },
           "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{File.read("#{home}/.zshrc")} store=#{store}")
+  end
+
+  def test_kept_statement_preserves_order
+    home, env = make_home('barrier')
+    rc = <<~'RC'
+      export FIRST_MOVES=1
+      if [[ -d "$HOME/fbin" ]]; then
+        export PATH="$HOME/fbin:$PATH"
+      fi
+      eval "$(fakegen init zsh)"
+    RC
+    File.write("#{home}/.zshrc", rc)
+    File.write("#{home}/.zlogin", "alias after=ls\n")
+    env['PATH'] = '/usr/bin:/bin'
+    preview, = wayu(env, 'optimize', '--dry-run')
+    out, st = wayu(env, 'optimize', '--yes')
+    shell, = zsh_probe(env, 'echo "$FAKEGEN_INIT $FIRST_MOVES"')
+    check('Test: no generator jumps over a kept PATH setup, including across files',
+          preview.include?('.zshrc:2 stays') && st.success? && shell.strip == '1 1' &&
+            File.read("#{home}/.zshrc") == rc.lines.drop(1).join &&
+            File.read("#{home}/.zlogin") == "alias after=ls\n", "#{out} #{shell}")
   end
 
   # A new shell's output, started with nothing of this process's environment.
@@ -439,11 +492,35 @@ class OptimizeIntegrationTest
     c = checks.find { |x| x['name'] == 'startup files' }
     check('Test 13: doctor reports the optimizable lines without running rc commands',
           c && c['status'] == 'warning' && c['fixable'] == true && c['message'].include?('~250 ms') &&
-            c['message'].include?('fakegen completion zsh (runs a command every start)') && !ran,
+            c['message'].include?('fakegen') && c['message'].include?('(runs a command every start)') && !ran,
           "ran=#{ran} #{c.inspect}")
     out, = wayu(env, 'doctor', '--fix', '--yes')
     check('Test 14: doctor --fix --yes runs optimize',
           out.include?('moved 9 lines into wayu') && out.include?('still holds the secret value in plaintext') && !File.read("#{home}/.zshrc").include?('fakegen'), out[-800..] || out)
+  end
+
+  def test_config_scan_whole_block
+    home, env = make_home('whole_scan')
+    original = <<~'RC'
+      if [[ -d "$HOME/.volta" ]]; then
+        export PATH="$HOME/.volta/bin:$PATH"
+
+        # Do not execute installer code when scanning.
+        touch "$HOME/.scan_ran"
+      fi
+    RC
+    rc = "#{home}/.zshrc"
+    extra = "#{home}/.config/wayu/extra.zsh"
+    File.write(rc, original)
+    _, status = wayu(env, 'config', 'scan', '--fix', '--yes')
+    saved = File.read(extra)
+    check('Test: config scan copies the guard and body without executing them',
+          status.success? && File.read(rc) == original && saved.include?(original) &&
+            !File.exist?("#{home}/.scan_ran") && Open3.capture3(env, 'zsh', '-fn', extra)[2].success?)
+    File.write(rc, "alias bad=oops; fi\n")
+    _, status = wayu(env, 'config', 'scan', '--fix', '--yes')
+    check('Test: config scan refuses a syntax error before publishing',
+          status.exitstatus == 65 && File.read(extra) == saved)
   end
 
   # Audit fixes in `config scan`: ZDOTDIR is honoured, `# >>>` blocks are

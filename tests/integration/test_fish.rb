@@ -328,7 +328,7 @@ class FishIntegrationTest
     begin
       fb = "#{home}/fb"
       %w[fb p1 p2 p3].each { |d| FileUtils.mkdir_p("#{home}/#{d}") }
-      File.write("#{fb}/faketool", "#!/bin/sh\necho \"set -g FAKE_ARGS '$*'\"\n")
+      File.write("#{fb}/faketool", "#!/bin/sh\nprintf '%s' \"set -g FAKE_ARGS '$*'\"\n")
       File.chmod(0o755, "#{fb}/faketool")
       env = { 'HOME' => home, 'SHELL' => '/usr/bin/fish', 'XDG_CACHE_HOME' => nil,
               'PATH' => "#{fb}:/usr/bin:/bin:/usr/sbin:/sbin" }

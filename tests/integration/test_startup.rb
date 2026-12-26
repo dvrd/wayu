@@ -40,6 +40,8 @@ class StartupTest
       test_prompt_styles_render
       test_prompt_contexts_stable
       test_defer_plugins
+      test_defer_arguments
+      test_wayu_compile
       test_lazy_compinit
       test_settings_are_known_keys
     ensure
@@ -433,6 +435,31 @@ class StartupTest
     check('defer', at_start.strip == 'hl=0 q=1' && core.include?('zsh-defer _wayu_plugins_load') && out.include?('HL=1:1') &&
                    err.strip.empty?,
           "at_start=#{at_start.strip.inspect} pty=#{out.inspect[-400, 400]} err=#{err.strip[0, 300]}")
+  end
+
+  def test_defer_arguments
+    print "Test: delayed zsh-defer runs in this shell with unmodified arguments... "
+    rc = <<~'ZSH'
+      precmd() { print -r -- "$SU_MARK" }
+      record() { typeset -g receipt="$#:$1:$2:$3" }
+      zsh-defer -t 0.05 record 'a b' '' '$HOME;:'
+      zsh-defer -- record_next
+      record_next() { typeset -g observed="$receipt" }
+    ZSH
+    _, _, env = setup_home('defer_args', zshrc: rc)
+    out = pty_session(env, ["print -r -- RESULT=$observed\r"])
+    check('zsh-defer', out.include?('RESULT=3:a b::$HOME;:'), out[-400, 400])
+  end
+
+  def test_wayu_compile
+    print "Test: wayu_compile uses the shared bytecode publisher... "
+    _, data, env = setup_home('compile')
+    File.write("#{data}/turbo.zsh", "print -r -- manual\n")
+    _, err, st = zsh(env, '-i', '-c', 'wayu_compile')
+    100.times { break if File.file?("#{data}/turbo.zsh.zwc"); sleep 0.03 }
+    core = File.read("#{data}/core.zsh")
+    check('compile', st.success? && err.strip.empty? && core.include?(' __zcompile') &&
+          File.file?("#{data}/turbo.zsh.zwc"), err)
   end
 
   # `[settings] lazy_compinit = true`: no compinit at startup; compdef calls

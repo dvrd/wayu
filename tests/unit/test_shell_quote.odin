@@ -91,6 +91,55 @@ test_shell_double_quote_env_dollar_forms :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_shell_double_quote_env_operator_text :: proc(t: ^testing.T) {
+	Case :: struct {
+		src, want: string,
+	}
+
+	cases := []Case {
+		{`${X:-A'B}`, `"${X:-"A'B"}"`},
+		{`${X-it's}`, `"${X-"it's"}"`},
+		{`${X:+a'b}`, `"${X:+"a'b"}"`},
+		{`${X:?no 'x'}`, `"${X:?"no 'x'"}"`},
+		{`${X:-plain}`, `"${X:-plain}"`},
+		{`${X:-a"b'c}`, `"${X:-"a\"b'c"}"`},
+		{`${X#a'b*}`, `"${X#a"'"b*}"`},
+		{`${X%'}`, `"${X%"'"}"`},
+		{`${X/a'b/Z}`, `"${X/a"'"b/Z}"`},
+		{`${X/a/b'c}`, `"\${X/a/b'c}"`},
+		{`${X//a/b'c}`, `"\${X//a/b'c}"`},
+		{`${X#(}`, `"${X#\(}"`},
+		{`${X%[}`, `"${X%\[}"`},
+		{`${X%[ab]}`, `"${X%[ab]}"`},
+		{`${X#a(b|c)}`, `"${X#a\(b\|c\)}"`},
+		{`${X##*/}`, `"${X##*/}"`},
+		{`${X%/*}`, `"${X%/*}"`},
+		{`${X//:/ }`, `"${X//:/ }"`},
+		{`${X/#a/b}`, `"${X/#a/b}"`},
+		{`${X/~/_}`, `"${X/\~/_}"`},
+		{`${X#a#b}`, `"${X#a\#b}"`},
+		{`${X#<1-9>}`, `"${X#\<1-9\>}"`},
+		{`${X%^a}`, `"${X%\^a}"`},
+		{`${X//[a']/_}`, `"${X//[a"'"]/_}"`},
+		{`${X:-${Y#(}}`, `"${X:-${Y#\(}}"`},
+		{`${X:-a'${Y%[}}`, `"${X:-"a'${Y%\[}"}"`},
+		{`it's ${X:-ok}`, `"it's ${X:-ok}"`},
+	}
+
+	for c in cases {
+		got := wayu.shell_double_quote_env(c.src, context.temp_allocator)
+		testing.expectf(
+			t,
+			got == c.want,
+			"shell_double_quote_env(%q) = %s, want %s",
+			c.src,
+			got,
+			c.want,
+		)
+	}
+}
+
+@(test)
 test_fish_double_quote_env_dollar_forms :: proc(t: ^testing.T) {
 	Case :: struct {
 		src, want: string,
