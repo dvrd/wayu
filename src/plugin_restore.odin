@@ -102,8 +102,8 @@ plugin_restore :: proc() -> (int, string) {
 
 	plugins_dir := get_plugins_dir()
 	defer delete(plugins_dir)
-	if err := make_wayu_dir(plugins_dir); err != nil {
-		return EXIT_CANTCREAT, fmt.tprintf("Cannot create plugins directory: %v", err)
+	if private, problem := private_dir_ensure(plugins_dir); !private {
+		return EXIT_CANTCREAT, problem
 	}
 	created := make([dynamic]string)
 	saved := false
@@ -128,6 +128,10 @@ plugin_restore :: proc() -> (int, string) {
 			return EXIT_IOERR, message
 		}
 		delete(err)
+		if private, problem := private_dir_ensure(p.installed_path); !private {
+			return EXIT_IOERR, problem
+		}
+
 		loadable := plugin_loadable_shells(p.name, p.installed_path, p.use[:])
 		if !plugin_compat_loads_any(p.shell, loadable) {
 			return EXIT_DATAERR, fmt.tprintf(

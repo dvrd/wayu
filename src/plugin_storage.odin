@@ -910,10 +910,9 @@ handle_plugin_add :: proc(args: []string) {
 	plugins_dir := get_plugins_dir()
 	defer delete(plugins_dir)
 
-	if !os.exists(plugins_dir) && !wayu.dry_run {
-		err := os.make_directory(plugins_dir)
-		if err != nil {
-			print_error_simple("Failed to create plugins directory: %v", err)
+	if !wayu.dry_run {
+		if ok, problem := private_dir_ensure(plugins_dir); !ok {
+			print_error_simple("%s", problem)
 			wayu_exit(EXIT_CANTCREAT)
 		}
 	}
@@ -946,6 +945,15 @@ handle_plugin_add :: proc(args: []string) {
 	}
 
 	if !wayu.dry_run {
+		if private, problem := private_dir_ensure(plugin_path); !private {
+			if !existed_before {
+				remove_cloned_plugin_dir(plugin_path, plugins_dir)
+			}
+
+			print_error_simple("%s", problem)
+			wayu_exit(EXIT_IOERR)
+		}
+
 		print_success("Cloned plugin repository")
 
 		// Refuse a plugin that would load nothing: the loader would only

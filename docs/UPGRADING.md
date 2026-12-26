@@ -8,6 +8,11 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **Plugin file order and permissions.** Glob matches now load in filename
+  order within each directory. Rename files if they need a specific order.
+  Plugin checkouts and their Git metadata must belong to you. Fish skips
+  symlinked `conf.d` and `functions` directories. New checkouts are private.
+
 - **`wayu toml validate` and `wayu doctor` report a value of the wrong type
   in `wayu.toml`.** For a value such as `lazy_compinit = "true"` (a string
   where a boolean is read), `toml validate` now exits 65 and `doctor` reports

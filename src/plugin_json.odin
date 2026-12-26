@@ -451,7 +451,7 @@ plugin_installed_path_problem :: proc(path: string, plugins_dir: string) -> stri
 	   clean_path[:strings.last_index_byte(clean_path, '/')] != clean_root {
 		return fmt.tprintf("'%s' is outside the plugins directory %s", path, clean_root)
 	}
-	return ""
+	return plugin_owner_problem(clean_path)
 }
 
 // Git operations

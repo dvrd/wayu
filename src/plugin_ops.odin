@@ -6,6 +6,46 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:sys/posix"
+
+// git --git-dir bypasses git's repository discovery and its ownership
+// check. Require both the checkout and its metadata to belong to this
+// user. A missing checkout may still be restored, and a source-only
+// plugin need not have a .git directory.
+plugin_owner_problem :: proc(dir: string) -> string {
+	if dir == "" {
+		return ""
+	}
+
+	for path in ([?]string{dir, fmt.tprintf("%s/.git", dir)}) {
+		cpath := strings.clone_to_cstring(path, context.temp_allocator)
+		st: posix.stat_t
+		if posix.lstat(cpath, &st) != .OK {
+			if posix.errno() == .ENOENT {
+				return ""
+			}
+
+			return fmt.tprintf("cannot check ownership of %s", path)
+		}
+
+		if st.st_uid != posix.getuid() {
+			return fmt.tprintf("%s is owned by another user", path)
+		}
+
+		if posix.S_ISLNK(st.st_mode) {
+			if path != dir {
+				return fmt.tprintf("%s is a symlink", path)
+			}
+
+			if posix.stat(cpath, &st) != .OK || st.st_uid != posix.getuid() {
+				return fmt.tprintf("cannot verify ownership of the target of %s", path)
+			}
+		}
+	}
+
+	return ""
+}
+
 // ── Network git ─────────────────────────────────────────────────────────
 // Every git command that talks to a remote (clone, fetch, ls-remote) goes
 // through run_git_network: no terminal (new session, stdin /dev/null, no

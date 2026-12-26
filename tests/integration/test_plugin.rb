@@ -120,6 +120,7 @@ class PluginIntegrationTest
       test_update_ignores_git_dir_in_environment
       test_update_refuses_checkout_without_git_dir
       test_update_refuses_entry_without_checkout
+      test_private_plugin_directories
     ensure
       teardown_test_env
     end
@@ -1685,6 +1686,22 @@ class PluginIntegrationTest
   def reset_plugins
     seed_plugins([])
     FileUtils.rm_rf(Dir.glob("#{@plugins_dir}/*"))
+  end
+
+  def test_private_plugin_directories
+    print "Plugin directories stay private with a permissive umask... "
+    reset_plugins
+    fixture_repo("private")
+    File.chmod(0o775, @plugins_dir)
+    previous = File.umask(0o002)
+    begin
+      out, st = run_wayu("plugin add #{fixture_url('private')}")
+    ensure
+      File.umask(previous)
+    end
+    paths = [@plugins_dir, "#{@plugins_dir}/private"]
+    ok = st.success? && paths.all? { |p| File.stat(p).mode & 0o777 == 0o700 }
+    check("private plugin directories", ok, out, st)
   end
 
   def test_offline_add_clones_and_loads

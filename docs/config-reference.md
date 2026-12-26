@@ -1134,7 +1134,11 @@ Auto-detected entry file (no `use`): the first that exists of
 `<name>.plugin.<ext>`, `<name>.<ext>`, `<name>-init.<ext>`, `init.<ext>`,
 `plugin.<ext>`, then `<name>.zsh-theme` (zsh) and `<name>.plugin.sh`,
 `<name>.sh` (zsh, bash); otherwise every top-level `*.<ext>` (zsh: then
-`*.zsh-theme`). fish also loads `conf.d/*.fish` and `functions/*.fish`.
+`*.zsh-theme`). fish also loads `conf.d/*.fish` and `functions/*.fish`
+from real directories. Matches within each directory load in filename order,
+including files selected with `--use`. The checkout and its `.git` must
+belong to the current user. Wayu creates the plugins directory and new
+checkouts with mode 0700.
 
 ### extra.\<ext\> and tools.\<ext\>
 
