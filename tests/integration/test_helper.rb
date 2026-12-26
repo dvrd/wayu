@@ -18,6 +18,16 @@ module WayuTestHelper
     end
   end
 
+  # Intel CI cross-compiles the test executables on an arm64 builder.
+  # Refuse a release binary here, since it would ignore the fake keychain.
+  def prebuilt_keystore_test_bin
+    path = File.expand_path('wayu-keystore', ENV.fetch('WAYU_TEST_PREBUILT_DIR'))
+    unless File.executable?(path) && File.binread(path).include?('WAYU_TEST_SECURITY_BIN')
+      raise "missing keystore test build at #{path}"
+    end
+    path
+  end
+
   # Call once in initialize
   def setup_test_env
     @passed = 0

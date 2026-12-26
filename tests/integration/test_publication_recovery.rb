@@ -11,7 +11,11 @@ end.parse!
 WayuFixture.with_directory('wayu-replay') do |workspace|
   instrumented = PublicationPhases.build(workspace)
   build_hash = Digest::SHA256.file(instrumented).hexdigest
-  compiler = `odin version`.strip
+  compiler = if (prebuilt = ENV['WAYU_TEST_PREBUILT_DIR'])
+               File.read(File.join(prebuilt, 'compiler.txt')).strip
+             else
+               `odin version`.strip
+             end
   # The phase controls exist only in the instrumented build.
   candidate = File.expand_path(ENV.fetch('WAYU_BIN', 'bin/wayu'))
   raise 'the instrumented build has no phase controls' unless File.binread(instrumented).include?('WAYU_TEST_PHASE')

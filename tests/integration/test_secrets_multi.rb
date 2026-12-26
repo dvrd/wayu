@@ -657,6 +657,7 @@ class SecretsMultiIntegrationTest
   end
 
   def keystore_test_bin
+    return prebuilt_keystore_test_bin if ENV['WAYU_TEST_PREBUILT_DIR']
     return nil if `command -v odin 2>/dev/null`.strip.empty?
     out = "#{@tmp_home}/wayu-keystore-test"
     root = File.expand_path('../..', __dir__)
