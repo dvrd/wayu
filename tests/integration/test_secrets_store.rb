@@ -655,6 +655,7 @@ class SecretsStoreIntegrationTest
   # program from WAYU_TEST_SECURITY_BIN (release builds only run
   # /usr/bin/security and never read that variable). nil without odin.
   def keystore_test_bin
+    return prebuilt_keystore_test_bin if ENV['WAYU_TEST_PREBUILT_DIR']
     return @keystore_test_bin if defined?(@keystore_test_bin)
     @keystore_test_bin = nil
     return nil if `command -v odin 2>/dev/null`.strip.empty?
