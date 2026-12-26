@@ -118,17 +118,18 @@ Capture_Notice :: enum u8 {
 	None,
 	Overflow,
 	Interrupted,
+	Suspended,
 }
 
 capture_interrupt_fd: posix.FD
 capture_interrupt_group: posix.pid_t
 
-native_capture_interrupt :: proc "c" (_: posix.Signal) {
+native_capture_interrupt :: proc "c" (sig: posix.Signal) {
 	// The interrupted code reads errno after this returns.
 	saved_errno := posix.errno()
 	defer posix.errno(saved_errno)
 
-	token := Capture_Notice.Interrupted
+	token := Capture_Notice.Suspended if sig == .SIGTSTP else Capture_Notice.Interrupted
 	_ = posix.write(capture_interrupt_fd, auto_cast &token, 1)
 	_ = posix.kill(-capture_interrupt_group, .SIGKILL)
 }
@@ -313,7 +314,9 @@ native_capture_chunks_destroy :: proc(c: ^Native_Capture_Chunks) {
 }
 
 native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder) -> bool {
-	root := s.capture_bytes > 0 && s.capture_group == 0
+	// Even an unlimited capture needs a cancellation group. Nested captures
+	// share the outer group so a single interruption reaches the whole tree.
+	root := s.capture_group == 0
 	notice: [2]posix.FD
 	if root {
 		if posix.pipe(&notice) != .OK {
@@ -343,7 +346,14 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 		return false
 	}
 
-	foreground := root && posix.tcgetpgrp(0) == posix.getpgrp()
+	// Do not take the terminal from a pipeline's other stages. Only the
+	// session or a standalone foreground script may hand off the terminal.
+	tty := s.tty if s.terminal else posix.STDIN_FILENO
+	foreground :=
+		root &&
+		!s.pipeline_child &&
+		(s.terminal || posix.getpid() == posix.getpgrp()) &&
+		posix.tcgetpgrp(tty) == posix.getpgrp()
 	native_spawned = true
 	pid := posix.fork()
 	if pid == 0 {
@@ -358,9 +368,18 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 			s.capture_group = posix.getpgrp()
 			capture_interrupt_fd, capture_interrupt_group = notice[1], s.capture_group
 			posix.signal(.SIGINT, native_capture_interrupt)
+			// A suspended producer would keep the output pipe open forever.
+			// The collector cancels this ephemeral job and returns to the caller.
+			posix.signal(.SIGTSTP, native_capture_interrupt)
+			if !foreground {
+				// A read attempted from a background capture must fail instead
+				// of suspending it while its parent waits on a pipe.
+				posix.signal(.SIGTTIN, auto_cast posix.SIG_IGN)
+			}
+
 			if foreground {
 				posix.signal(.SIGTTOU, auto_cast posix.SIG_IGN)
-				if posix.tcsetpgrp(0, s.capture_group) != .OK {
+				if posix.tcsetpgrp(tty, s.capture_group) != .OK {
 					posix._exit(EXIT_OSERR)
 				}
 			}
@@ -398,7 +417,11 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 	}
 	defer if foreground {
 		previous := posix.signal(.SIGTTOU, auto_cast posix.SIG_IGN)
-		_ = posix.tcsetpgrp(0, posix.getpgrp())
+		_ = posix.tcsetpgrp(tty, posix.getpgrp())
+		if s.terminal {
+			_ = posix.tcsetattr(tty, .TCSANOW, &s.modes)
+		}
+
 		posix.signal(.SIGTTOU, previous)
 	}
 
@@ -491,8 +514,11 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 		}
 	}
 
-	if reason == .Interrupted {
-		s.expansion_failure = 130
+	if reason == .Interrupted || reason == .Suspended {
+		sig := posix.Signal.SIGTSTP if reason == .Suspended else posix.Signal.SIGINT
+		// A substitution in an if or || must interrupt the enclosing list too.
+		native_interrupt(sig)
+		s.expansion_failure = 128 + int(sig)
 		return false
 	}
 

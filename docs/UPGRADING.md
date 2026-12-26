@@ -120,6 +120,10 @@ releases, so they are listed here too.
   A function or sourced file can launch a program while reading from a file.
   Successful `stty` changes persist, and a child that leaves standard input
   nonblocking no longer ends the session.
+- **Ctrl+C and Ctrl+Z cancel a running native command substitution.**
+  They stop the whole submission, even inside an `if` test or loop. A
+  substitution inside a pipeline stage no longer takes control of the
+  terminal from other stages.
 
 ## 16.0.0
 

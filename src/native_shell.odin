@@ -12,14 +12,20 @@ import "core:time"
 import "core:unicode/utf8"
 
 native_interrupted: bool
+native_interrupt_signal: posix.Signal
 
-native_interrupt :: proc "c" (_: posix.Signal) {
+native_interrupt :: proc "c" (sig: posix.Signal) {
+	intrinsics.volatile_store(&native_interrupt_signal, sig)
 	intrinsics.volatile_store(&native_interrupted, true)
 }
 
 native_stop_list :: proc(s: ^Native_Session) -> bool {
-	if s.terminal && intrinsics.volatile_load(&native_interrupted) {
-		s.status = 130
+	if intrinsics.volatile_load(&native_interrupted) {
+		s.status = 128 + int(intrinsics.volatile_load(&native_interrupt_signal))
+		if !s.terminal {
+			s.exiting = true
+		}
+
 		return true
 	}
 
