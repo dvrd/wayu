@@ -31,6 +31,7 @@ class WriteIntegrityIntegrationTest
       initialize_wayu
 
       test_path_order_preserved_across_add_rm_clean
+      test_path_clean_keeps_what_it_cannot_check
       test_rich_values_survive_edits
       test_malformed_store_aborts_without_writing
       test_mode_and_symlink_preserved
@@ -43,7 +44,9 @@ class WriteIntegrityIntegrationTest
       test_reader_parity_across_commands
       test_quoted_keys_listed_and_removed
       test_validate_names_the_line
+      test_validate_reports_wrong_types
       test_symlinked_init_stays_symlink
+      test_fifo_config_is_refused_without_waiting
     ensure
       teardown_test_env
     end
@@ -88,6 +91,29 @@ class WriteIntegrityIntegrationTest
     end
   end
 
+  # run_wayu with a time limit, for a command that may wait forever. Returns
+  # [output, status, timed_out]; the process is killed by its pid on timeout.
+  def run_wayu_limited(args, limit: 20)
+    env = ENV.to_h.merge('HOME' => @tmp_home)
+    log = "#{@tmp_home}/limited.log"
+    pid = Process.spawn(env, @wayu_bin, *args, in: File::NULL, %i[out err] => [log, 'w'])
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + limit
+    timed_out = false
+    status = nil
+    loop do
+      _, status = Process.wait2(pid, Process::WNOHANG)
+      break if status
+      if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        timed_out = true
+        Process.kill('KILL', pid)
+        _, status = Process.wait2(pid)
+        break
+      end
+      sleep 0.05
+    end
+    [File.read(log).force_encoding('UTF-8'), status, timed_out]
+  end
+
   def store_keys(section)
     store_map(section).keys
   end
@@ -111,6 +137,34 @@ class WriteIntegrityIntegrationTest
     keys = store_keys('paths')
     check("Test 2: path rm keeps remaining order", s3.success? && keys == %w[zz_brew mm_new],
           "keys=#{keys.inspect}")
+  end
+
+  def test_path_clean_keeps_what_it_cannot_check
+    name = 'Test 2b: path clean keeps and names what it cannot check'
+    if Process.uid == 0
+      puts "#{name}... skipped: running as root"
+      return
+    end
+    vault = "#{@tmp_home}/vault"
+    locked = "#{vault}/inner/bin"
+    here = "#{@tmp_home}/unchecked_here"
+    FileUtils.mkdir_p([locked, here])
+    File.chmod(0, vault)
+    begin
+      write_entries(paths: { 'locked' => locked, 'gone' => "#{@tmp_home}/never_there", 'here' => here })
+      out1, s1 = run_wayu('--yes path clean')
+      keys1 = store_keys('paths')
+      out2, s2 = run_wayu('path clean --yes')
+      keys2 = store_keys('paths')
+    ensure
+      File.chmod(0o700, vault)
+    end
+    named = ->(out) { out.lines.any? { |l| l.include?('Could not check locked') } }
+    check(name,
+          s1.success? && named.(out1) && keys1 == %w[locked here] &&
+            s2.success? && named.(out2) && out2.include?('No missing directories found in PATH') &&
+            keys2 == %w[locked here],
+          "keys=#{keys1.inspect} #{keys2.inspect}\n#{out1}\n#{out2}")
   end
 
   RICH_ENV = { 'CERT' => "\n-----BEGIN-----\nabc=\n-----END-----", 'QUOTES' => %q(a "b" 'c' \\ $d), 'N' => '42' }.freeze
@@ -341,6 +395,25 @@ class WriteIntegrityIntegrationTest
           "validate=#{out_v}\nlist=#{out_l}")
   end
 
+  # A value of the wrong type is ignored by its reader; validate and doctor
+  # are what say so.
+  def test_validate_reports_wrong_types
+    write_toml("version = 2\n\n[shell]\ntype = 5\n\n[settings]\nlazy_compinit = \"true\"\n" \
+               "defer_plugins = \"yes\"\nauto_optimize = 1\n")
+    out_all, s_all = run_wayu('toml validate')
+    write_toml("[shell]\ntype = \"zsh\"\n\n[settings]\nlazy_compinit = \"true\"\n")
+    out_one, s_one = run_wayu('toml validate')
+    out_doc, s_doc = run_wayu('doctor --json')
+    out_build, s_build = run_wayu('build')
+    message = 'settings.lazy_compinit must be true or false'
+    check("Test 15: validate and doctor report a value of the wrong type; build still runs",
+          s_all.exitstatus == 65 && out_all.include?('line 1') && out_all.include?('version must be a string') &&
+            s_one.exitstatus == 65 && out_one.include?('line 5') && out_one.include?(message) &&
+            s_doc.exitstatus == 78 && out_doc.include?(message) && s_build.success?,
+          "all=#{s_all.exitstatus} #{out_all}\none=#{s_one.exitstatus} #{out_one}\n" \
+          "doctor=#{s_doc.exitstatus} #{out_doc}\nbuild=#{s_build.exitstatus} #{out_build}")
+  end
+
   # OKAMI-247 follow-up: a stow-style symlinked init.zsh that wayu upgrades
   # (temp file + rename) must keep its link; the target is rewritten.
   def test_symlinked_init_stays_symlink
@@ -358,6 +431,60 @@ class WriteIntegrityIntegrationTest
           status.success? && File.symlink?(init) && body != old &&
             body.include?('source "$WAYU_DATA_DIR/core.zsh"'),
           "symlink=#{File.symlink?(init)} upgraded=#{body != old}")
+  end
+
+  # A config file that is a FIFO is refused like an unreadable one; wayu used
+  # to wait forever for a writer.
+  def test_fifo_config_is_refused_without_waiting
+    hooks = "#{@config_dir}/hooks.conf"
+    write_toml("[shell]\ntype = \"zsh\"\n")
+    write_entries(aliases: { 'll' => 'ls -la' })
+    is_root = Process.uid == 0
+    puts 'mode-000 comparisons skipped: running as root' if is_root
+    toml_commands = { 'build' => ['build'], 'doctor' => ['doctor', '--json'], 'command' => ['-c', 'echo hi'] }
+
+    saved_toml = File.read(@toml_file)
+    saved_hooks = File.exist?(hooks) ? File.read(hooks) : nil
+    denied = {}
+    fifo = {}
+    begin
+      unless is_root
+        File.chmod(0, @toml_file)
+        toml_commands.each { |k, args| denied[k] = run_wayu_limited(args) }
+        File.chmod(0o600, @toml_file)
+      end
+      FileUtils.rm_f(@toml_file)
+      File.mkfifo(@toml_file)
+      toml_commands.each { |k, args| fifo[k] = run_wayu_limited(args) }
+      FileUtils.rm_f(@toml_file)
+      File.write(@toml_file, saved_toml)
+
+      FileUtils.rm_f(hooks)
+      File.mkfifo(hooks)
+      fifo['hooks'] = run_wayu_limited(['alias', 'add', 'fifo1', 'one'])
+    ensure
+      FileUtils.rm_f(@toml_file)
+      File.write(@toml_file, saved_toml)
+      FileUtils.rm_f(hooks)
+      File.write(hooks, saved_hooks) if saved_hooks
+    end
+
+    toml_commands.each_key do |k|
+      out, status, timed_out = fifo[k]
+      same = is_root || status.exitstatus == denied[k][1].exitstatus
+      extra = case k
+              when 'build' then out.include?('not a regular file')
+              when 'command' then out.lines.map(&:chomp).include?('hi')
+              else true
+              end
+      check("Test 15: FIFO wayu.toml, #{toml_commands[k].first} ends", !timed_out && same && extra,
+            "timed_out=#{timed_out} exit=#{status.exitstatus.inspect} " \
+            "mode000=#{denied[k] && denied[k][1].exitstatus.inspect}\n#{out}")
+    end
+    out, status, timed_out = fifo['hooks']
+    check('Test 16: FIFO hooks.conf, alias add ends',
+          !timed_out && status.exitstatus == 0 && store_map('aliases')['fifo1'] == 'one',
+          "timed_out=#{timed_out} exit=#{status.exitstatus.inspect}\n#{out}")
   end
 end
 

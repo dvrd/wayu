@@ -52,7 +52,7 @@ plugin_restore :: proc() -> (int, string) {
 				)
 			}
 			origin := capture_command(
-				git_argv("-C", p.installed_path, "config", "--get", "remote.origin.url"),
+				git_repo_argv(p.installed_path, "config", "--get", "remote.origin.url"),
 			)
 			matches := origin == p.url
 			delete(origin)
@@ -138,7 +138,7 @@ plugin_restore :: proc() -> (int, string) {
 		// Preserve branch/tag/pin and every user setting. Store the full SHA
 		// so the next reconstruction can select the same revision exactly.
 		delete(p.git.commit)
-		p.git.commit = capture_command(git_argv("-C", p.installed_path, "rev-parse", "HEAD"))
+		p.git.commit = capture_command(git_repo_argv(p.installed_path, "rev-parse", "HEAD"))
 		print_success("Restored plugin '%s'", p.name)
 	}
 	if err := plugin_config_save(&config); err != "" do return EXIT_CANTCREAT, err

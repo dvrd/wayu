@@ -102,7 +102,7 @@ Manage PATH entries (stored in `<data>/entries.json`, see
 | `remove`, `rm` | `<dir-or-key>` | Remove an entry by directory or key |
 | `list`, `ls` | | List entries (`--json`, `--full`, `--source`) |
 | `get` | `<dir>` | Print the entry (exact directory) |
-| `clean` | | Remove entries whose directory no longer exists (`--yes`) |
+| `clean` | | Remove entries whose directory no longer exists (`--yes`). An entry whose directory cannot be checked (for example under a directory you may not read) stays and is named |
 | `dedup` | | Remove duplicate entries (`--yes`) |
 | `help` | | |
 
@@ -235,7 +235,10 @@ after `--`, the command. Run `generate` again after upgrading wayu.
 ### `wayu backup`
 
 Default action: `list`. wayu backs a file up before changing it (once per
-command) and keeps the newest 5 per file in `backup/`.
+command) and keeps the newest 5 per file in `backup/`. A backup equal to the
+newest one is not repeated, so a command that changes nothing does not push
+older backups out. For `plugins.json` the check times and remote commits are
+not compared; for `entries.json` the copy of `secrets.json` counts too.
 
 | Action | Arguments | |
 |---|---|---|
@@ -249,7 +252,8 @@ and `constants` also name entries.json, so a restore reverts all PATH
 entries, aliases and constants together. A shell startup file (zsh, bash or
 fish; what `wayu optimize` rewrites) is named as `backup list` shows it
 (`.zshrc`, `~/.config/zsh/.zshrc`) or by its path. The current file is backed
-up first.
+up first, unless the newest backup already holds it. Restoring a backup the
+file already equals does nothing (`… nothing to restore`, exit 0).
 
 Each entries.json backup keeps a copy of `secrets.json` (ciphertext only) as
 it was at that moment, in `backup/secrets/`; restoring entries.json restores
@@ -303,7 +307,9 @@ generation fails, it exits `74`; the restored checkouts are kept for
 `wayu build` to retry. `--dry-run` does not clone or save anything.
 
 `plugin add` exits `66` when the named plugin is registered but its checkout
-is missing, and names `wayu plugin restore` as the recovery command.
+is missing, and names `wayu plugin restore` as the recovery command. So
+does `plugin update NAME`; `plugin update --all` lists such a plugin as
+failed, updates the others and exits `74`.
 
 `plugin get` also attempts to copy the URL to the clipboard. Each clipboard
 helper has a five-second deadline (Linux may try xclip, then xsel). An early
@@ -316,15 +322,22 @@ supported, including ones that consume input after the foreground helper exits.
 
 `wayu init [--template <name>]`: create the config dir
 (`~/.config/wayu`) and the data dir (`${XDG_DATA_HOME:-~/.local/share}/wayu`),
-a `wayu.toml` scaffold and `init.<ext>`, generate the init files, and offer
-to add this line to your rc file (only when stdin is a terminal; otherwise it
-prints the line):
+a `wayu.toml` scaffold and `init.<ext>`, and generate the init files. Then
+look for a line that loads wayu in every startup file of the shell (zsh:
+`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, under `$ZDOTDIR` when set; bash:
+`.bash_profile`, `.bash_login`, `.profile`, `.bashrc`; fish: `config.fish` and
+`conf.d/*.fish`, under `$XDG_CONFIG_HOME/fish` when set), and only when none
+has it offer to add this line to your rc file (only when stdin is a terminal;
+otherwise it prints the line). `y`, `yes` or Enter accept:
 
 ```sh
 source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"
 ```
- Safe to re-run: existing files are kept and an
+
+Safe to re-run: existing files are kept and an
 unmodified `init.<ext>` from the previous release is updated. `--shell` picks the shell.
+An rc file that cannot be read exits `66`; one that cannot be backed up or
+written exits `74`.
 
 | Flag | |
 |---|---|
@@ -398,7 +411,7 @@ check reports an error (warnings don't), so it can gate CI. Supports `--json`.
 
 | Flag | |
 |---|---|
-| `--fix` | Remove missing / duplicate PATH entries, run `wayu optimize`, remove group/other write from wayu dirs (`--yes`, or `--dry-run` to preview) |
+| `--fix` | Remove missing / duplicate PATH entries (an entry whose directory cannot be checked, for example under a directory you may not read, stays and is counted), run `wayu optimize`, remove group/other write from wayu dirs (`--yes`, or `--dry-run` to preview) |
 | `--profile` | Write a zsh startup profiler script to `<data>/startup_profile.zsh` (see also `wayu build profile`); exits `64` with `--json` or `--fix` |
 | `--optimize` | Removed; prints a pointer to `wayu build` / `wayu export` and exits `64` |
 
@@ -474,7 +487,8 @@ PATH at that moment (`#!/opt/homebrew/bin/python3`); when it is missing
 an editor.
 
 Build commands: a source in any language may declare how it is built in a
-comment line (`//`, `#`, `--`, `;`, `/*`, `*`) among its first 20 lines:
+comment line (`//`, `#`, `--`, `;`, `/*`, `*`). The whole line must be within
+the file's first 20 lines and first 4096 bytes; one further down is ignored:
 
 ```c
 // wayu: build = cc -O2 -o {out} {src}
@@ -680,17 +694,49 @@ append to your shell startup files into wayu, and remove them from the file.
 Scanned, in load order, for the current shell (or `--shell`): zsh
 `~/.zshenv` and `$ZDOTDIR` (else `~`) `.zshenv`, `.zprofile`, `.zshrc`,
 `.zlogin`; bash `.bash_profile`, `.bash_login`, `.profile`, `.bashrc`; fish
-`conf.d/*.fish`, `config.fish`. Only lines **after** the line that loads
-wayu, and only top-level statements: anything inside `if`/`for`/`while`/
-`case`/function bodies, here-documents, compound lines and values wayu can't
-reproduce exactly stays untouched.
+`conf.d/*.fish`, `config.fish`.
+
+A line moves only when it still runs in the same shells afterwards:
+
+- It comes **after** the first line that loads wayu, and that line loads it
+  unconditionally: `source FILE`, `. FILE` or `eval "$(wayu export --eval)"`
+  (also after `builtin` or `command`), `[ -f FILE ] && source FILE` for the
+  same file (also `[[ … ]]` or `test`, and `-r`, `-e` or `-s`), or the line
+  `wayu init` writes. After any other loader, such as
+  `[[ -n "$X" ]] && source …`, one inside an `if`, or `zsh-defer source …`,
+  nothing moves from any file.
+- It is in a file read only by shells that have loaded wayu: the file with
+  the loader line itself; every file in fish; in zsh, every later file when
+  `.zshenv` loads wayu, and `.zlogin` when `.zprofile` does. So with the
+  loader in `.zshrc` the lines of `.zlogin` stay, and with the loader in
+  `.bash_profile` those of `.bashrc` stay. With the loader in `.zshenv`, a
+  line moved from `.zshrc` also applies to zsh shells that are not
+  interactive, as everything wayu manages does there.
+
+A line that appends a directory (`PATH="$PATH:dir"`, `path+=(dir)`,
+`fpath+=(dir)`, fish `fish_add_path --append dir`) stays, also when it
+prepends another one: wayu puts its directories in front.
+
+Only top-level statements move: anything inside `if`/`for`/`while`/
+`case`/function bodies, a line continued from the previous one (`&&`, `||`,
+`|`), here-documents, compound lines, values wayu can't reproduce exactly and
+a line whose entry wayu would refuse (for example an alias named after a
+reserved word, `alias time=…`) stays untouched.
+
+When lines stay because of the loader line or their file, `wayu optimize` (in
+every mode but `--notify`) says so, for example:
+
+```
+~/.zshrc:3 loads wayu, but not as a plain 'source' line: the lines after it are not moved
+~/.bashrc: 2 lines stay: wayu is loaded from ~/.bash_profile, which not every shell that reads ~/.bashrc reads
+```
 
 | Line | Becomes |
 |---|---|
 | `source <(tool completion zsh)`, `. <(…)`, `eval "$(tool init zsh)"`; fish `tool init fish \| source` | A cached generator (entries.json `generators`): `core.<ext>` runs `_wayu_evalcache tool …` (output cached, regenerated when the binary changes; `wayu build clean` clears it). Only from the interactive file (`.zshrc`, `.bashrc`; fish: any), only for a plain command on PATH whose arguments name an `init`, `completion(s)`, `hook`, `shellenv` or `activate` subcommand; zsh/bash run it in interactive shells only |
-| `fpath=(dir $fpath)`, `fpath+=(dir)`, `FPATH=dir:$FPATH` (zsh) | entries.json `fpath` (see `wayu completions fpath`): on `fpath` before wayu's `compinit` |
+| `fpath=(dir $fpath)`, `FPATH=dir:$FPATH` (zsh) | entries.json `fpath` (see `wayu completions fpath`): on `fpath` before wayu's `compinit` |
 | `compinit`, `autoload -Uz compinit && compinit -C …` (zsh) | Removed: wayu already runs `compinit` |
-| `export PATH=dir:$PATH`, `PATH="$PATH:dir"`, `path=(dir $path)`; fish `set -gx PATH dir $PATH`, `fish_add_path dir` | PATH entries, prepends in front of the list (a later line further in front), appends at its end (a dir already listed stays where it is) |
+| `export PATH=dir:$PATH`, `path=(dir $path)`; fish `set -gx PATH dir $PATH`, `fish_add_path dir` | PATH entries, in front of the list (a later line further in front) |
 | `alias name=value` (fish also `alias name value`) | An alias; the value must not expand when defined (`alias x="cd $HOME"` stays) |
 | `export NAME=value`; fish `set -gx NAME value` | A constant; a secret-looking name or value is stored encrypted (`const add --secret`). Values may use `$HOME`, `$USER`, `~/` and constants wayu already has |
 

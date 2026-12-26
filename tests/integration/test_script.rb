@@ -50,6 +50,9 @@ class ScriptIntegrationTest
       test_no_write_through_symlinks
       test_build_runs_in_scripts_dir
       test_import_build_header_needs_allow
+      test_import_build_header_past_head
+      test_import_build_header_crlf_window
+      test_import_skips_large_binary_by_its_head
     ensure
       teardown_test_env
     end
@@ -548,6 +551,80 @@ class ScriptIntegrationTest
           run_out.strip == 'm',
           "dry=#{dry} st=#{st.exitstatus} out=#{out} ran=#{ran_without} imp=#{imported_without} " \
           "pre=#{pre_st.exitstatus} #{pre_out} ok=#{ok_st.exitstatus} #{ok_out} run=#{run_out}")
+  end
+
+  # A header after the first 4096 bytes is no header: neither the import nor
+  # a later build runs it, and --dry-run shows no command.
+  def test_import_build_header_past_head
+    marker = "#{@scratch}/late-ran"
+    FileUtils.rm_f(marker)
+    File.write("#{@fakebin}/markcc", "#!/bin/sh\ntouch '#{marker}'\nprintf '#!/bin/sh\\necho m\\n' > \"$2\"; chmod +x \"$2\"\n")
+    FileUtils.chmod(0o755, "#{@fakebin}/markcc")
+    dir = "#{@scratch}/imp-late"
+    FileUtils.mkdir_p(dir)
+    File.write("#{dir}/late.sh", "#!/bin/sh\n#" + 'x' * 5000 + "\n# wayu: build = markcc -o {out} {src}\necho late\n")
+    dry, dst = run_s("--dry-run script import --copy #{dir}/late.sh")
+    out, st = run_s("script import --copy #{dir}/late.sh")
+    ran_import = File.exist?(marker)
+    run_out = File.exist?("#{bin_dir}/late") ? Open3.capture2e("#{bin_dir}/late").first : 'no bin/late'
+    build_out, build_st = run_s('script build late')
+    ran_build = File.exist?(marker)
+    run_s('script rm late --yes')
+    check('import: a build header after the first 4096 bytes is ignored (never run)',
+          dst.success? && !dry.include?('[build:') && st.success? && !ran_import &&
+          run_out.strip == 'late' && build_st.success? && !ran_build,
+          "dry=#{dst.exitstatus} #{dry} st=#{st.exitstatus} out=#{out} ran_import=#{ran_import} run=#{run_out} " \
+          "build=#{build_st.exitstatus} #{build_out} ran_build=#{ran_build}")
+  end
+
+  # The check is made on the bytes that are stored: a header the 4096-byte
+  # limit cuts in a CRLF file is whole in the LF copy.
+  def test_import_build_header_crlf_window
+    marker = "#{@scratch}/crlfhdr-ran"
+    FileUtils.rm_f(marker)
+    File.write("#{@fakebin}/m", "#!/bin/sh\ntouch '#{marker}'\nprintf '#!/bin/sh\\necho m\\n' > \"$1\"; chmod +x \"$1\"\n")
+    FileUtils.chmod(0o755, "#{@fakebin}/m")
+    dir = "#{@scratch}/imp-crlfhdr"
+    FileUtils.mkdir_p(dir)
+    pad = ->(n) { '#' + 'x' * (n - 1) }
+    lines = ['#!/bin/sh'] + [pad.(224)] * 17 + [pad.(235)] + ['#wayu:build=m {out}', 'echo crlf']
+    body = lines.map { |l| l + "\r\n" }.join
+    raise 'fixture' unless body.index('#wayu:build=') == 4090
+    File.binwrite("#{dir}/crlfhdr.sh", body)
+    dry, dst = run_s("--dry-run script import --copy #{dir}/crlfhdr.sh")
+    out, st = run_s("script import --copy #{dir}/crlfhdr.sh")
+    ran_without = File.exist?(marker)
+    imported_without = Dir.children(scripts_dir).any? { |f| f.include?('crlfhdr') }
+    run_s('script rm crlfhdr --yes') if imported_without
+    ok_out, ok_st = run_s("script import --copy --allow-build #{dir}/crlfhdr.sh")
+    ran_with = File.exist?(marker)
+    run_s('script rm crlfhdr --yes')
+    check('import: the build header check reads a CRLF file as it is stored (LF)',
+          dst.success? && dry.include?('[build: m {out}] (refused without --allow-build)') &&
+          st.exitstatus == 64 && out.include?('--allow-build') && out.include?('m {out}') &&
+          !ran_without && !imported_without &&
+          ok_st.success? && ok_out.include?('[build: m {out}]') && ran_with,
+          "dry=#{dst.exitstatus} #{dry} st=#{st.exitstatus} out=#{out} ran=#{ran_without} imp=#{imported_without} " \
+          "ok=#{ok_st.exitstatus} #{ok_out} ran_with=#{ran_with}")
+  end
+
+  # A file that is not a script is skipped on its first bytes: a binary over
+  # the 64 MiB read limit is a "binary file", not "unreadable".
+  def test_import_skips_large_binary_by_its_head
+    dir = "#{@scratch}/imp-large"
+    FileUtils.mkdir_p(dir)
+    path = "#{dir}/bigtool"
+    File.open(path, 'wb') { |f| f.write("\x7fELF".b); f.truncate(65 * 1024 * 1024) }
+    before = Dir.children(scripts_dir).sort
+    dry, dst = run_s("--dry-run script import --copy #{path}")
+    out, st = run_s("script import --copy #{path}")
+    after = Dir.children(scripts_dir).sort
+    FileUtils.rm_f(path)
+    check('import: a binary over the read limit is skipped as a binary file',
+          dst.success? && dry.include?('binary file') && !dry.include?('unreadable') &&
+          st.exitstatus == 65 && out.include?('binary file') && !out.include?('unreadable') &&
+          after == before && !File.exist?("#{bin_dir}/bigtool"),
+          "dry=#{dst.exitstatus} #{dry} st=#{st.exitstatus} out=#{out} before=#{before} after=#{after}")
   end
 
   # new / import / function add never write through a symlink (dangling or

@@ -37,6 +37,8 @@ class StartupTest
       test_prompt_renders_without_forks
       test_prompt_at_a_real_prompt
       test_vi_replace_symbol
+      test_prompt_styles_render
+      test_prompt_contexts_stable
       test_defer_plugins
       test_lazy_compinit
       test_settings_are_known_keys
@@ -320,14 +322,57 @@ class StartupTest
   end
 
   # The same at a real prompt: an interactive zsh reading commands from a
-  # pipe draws its prompt (on stderr) after the precmd hooks.
+  # pipe draws its prompt (on stderr) after the precmd hooks. It starts in a
+  # new session: with a controlling terminal, zsh reads that, not the pipe.
   def test_prompt_at_a_real_prompt
     print "Test: real prompt shows the last exit status... "
     _, _, env = setup_home('prompt_real', prompt: PROMPT_TOML.sub("vi_mode = true\n", ''))
-    _, err, = zsh(env, '-i', stdin_data: "false\ntrue\nexit\n")
+    _, err, = Open3.capture3(env, RbConfig.ruby, '-e', 'Process.setsid; exec(*ARGV)', 'zsh', '-i',
+                             stdin_data: "false\ntrue\nexit\n")
     prompts = err.scan(/(OK>|ERR>)/).flatten
     check('real prompt', prompts.first(3) == %w[OK> ERR> OK>] && !err.include?('_wayu_prompt'),
           "prompts=#{prompts.inspect} err=#{err.inspect[0, 400]}")
+  end
+
+  # Style words render as styles (not the host name) and end with their text.
+  def test_prompt_styles_render
+    print "Test: prompt styles render and end with their text... "
+    toml = <<~'T'
+      format = "{dir}"
+
+      [prompt.dir]
+      format = "[D](italic)[E](dim)[F](underline bold)G"
+    T
+    _, _, env = setup_home('styles', prompt: toml)
+    script = <<~'SH'
+      source "$HOME/.local/share/wayu/init.zsh"
+      _wayu_prompt_master
+      p=${PROMPT#$'\n'}; print -rP -- "$p"
+    SH
+    out, err, = zsh(env, '-f', '-i', '-c', script)
+    plain = out.gsub(/\e\[[0-9;]*m|\e\(B/, '').strip
+    between = out[/F(.*)G/m, 1].to_s
+    ok = plain == 'DEFG' && out.include?("\e[3m") && out.include?("\e[2m") &&
+         between.match?(/\e\[(0|22)?m/) && between.match?(/\e\[(0|24)?m/) && err.strip.empty?
+    check('styles', ok, "out=#{out.inspect[0, 500]} err=#{err.strip[0, 300]}")
+  end
+
+  # [prompt.contexts] are written in file order: every build generates the
+  # same core.zsh and a fresh turbo export passes --check.
+  def test_prompt_contexts_stable
+    print "Test: [prompt.contexts] generate the same core.zsh on every build... "
+    toml = +"format = \"{language_context}{character} \"\n\n[prompt.contexts]\n"
+    (1..8).each { |i| toml << "c#{i} = { format = \"c#{i} \", detect = [\"c#{i}.txt\"] }\n" }
+    _, data, env = setup_home('ctx', prompt: toml)
+    builds = 4.times.map do
+      _, _, st = Open3.capture3(env, @wayu_bin, 'build')
+      st.success? ? File.read("#{data}/core.zsh") : nil
+    end
+    _, xerr, xst = Open3.capture3(env, @wayu_bin, 'export', '--turbo')
+    cout, cerr, cst = Open3.capture3(env, @wayu_bin, 'export', '--check')
+    check('contexts', builds.none?(&:nil?) && builds.uniq.size == 1 && xst.success? && cst.success?,
+          "distinct=#{builds.uniq.size} export=#{xst.exitstatus} #{xerr.strip[0, 200]} " \
+          "check=#{cst.exitstatus} #{(cout + cerr).strip[0, 300]}")
   end
 
   # Run an interactive zsh in a pty, type `lines` once the first prompt is

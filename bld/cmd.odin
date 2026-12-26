@@ -6,6 +6,7 @@ package bld
 import "core:mem"
 import "core:os"
 import "core:strings"
+import "core:time"
 
 // A command to be executed. Dynamic array of string arguments.
 Cmd :: struct {
@@ -110,6 +111,9 @@ Cmd_Run_Opt :: struct {
 	stdout_path: string,
 	// Redirect stderr to this file path.
 	stderr_path: string,
+	// Stop the command when it has run this long (synchronous runs only;
+	// 0 = no limit). cmd_run logs the limit and returns false.
+	timeout:     time.Duration,
 }
 
 // Run a command with default options (synchronous, resets after).
@@ -217,7 +221,25 @@ cmd_run :: proc(cmd: ^Cmd, opt: Cmd_Run_Opt = {}) -> bool {
 		return false
 	}
 
-	state, wait_err := os.process_wait(process)
+	wait_limit := opt.timeout if opt.timeout > 0 else os.TIMEOUT_INFINITE
+	state, wait_err := os.process_wait(process, wait_limit)
+	if wait_err == os.General_Error.Timeout {
+		log_error(
+			"Command '%s' did not finish in %v; stopped it (its own child processes may still be running)",
+			cmd.items[0],
+			opt.timeout,
+		)
+		if kill_err := os.process_kill(process); kill_err != nil {
+			log_error("Could not stop process '%s': %v", cmd.items[0], kill_err)
+		} else if _, reap_err := os.process_wait(process); reap_err != nil {
+			log_error("Could not wait for process '%s': %v", cmd.items[0], reap_err)
+		}
+
+		_close_redirect_files(stdin_file, stdout_file, stderr_file)
+		if !opt.dont_reset do cmd_reset(cmd)
+		return false
+	}
+
 	_close_redirect_files(stdin_file, stdout_file, stderr_file)
 
 	if wait_err != nil {

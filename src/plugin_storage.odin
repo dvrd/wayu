@@ -178,7 +178,7 @@ plugin_pinned_commit_problem :: proc(plugin: ^PluginMetadata) -> string {
 	if len(want) == 0 || len(plugin.installed_path) == 0 {
 		return ""
 	}
-	head := capture_command(git_argv("-C", plugin.installed_path, "rev-parse", "HEAD"))
+	head := capture_command(git_repo_argv(plugin.installed_path, "rev-parse", "HEAD"))
 	defer delete(head)
 	if len(head) == 0 {
 		return fmt.tprintf(
@@ -248,6 +248,12 @@ plugin_config_save :: proc(config: ^PluginConfigJSON) -> string {
 PluginUpdateFailure :: struct {
 	name: string,
 	err:  string,
+}
+
+// Whether the plugin's recorded path is an existing directory (a symlink to
+// one counts). An empty installed_path means "not installed".
+plugin_has_checkout :: proc(plugin: ^PluginMetadata) -> bool {
+	return plugin.installed_path != "" && os.is_dir(plugin.installed_path)
 }
 
 // Update one plugin checkout and refresh its metadata, adding its row
@@ -367,6 +373,15 @@ handle_plugin_update :: proc(args: []string) {
 	plugin_ptr: ^PluginMetadata
 	if !update_all {
 		plugin_ptr = find_plugin_or_exit(&config, args[0])
+		// A pinned plugin is never updated, so it is reported as pinned below.
+		pinned, _ := plugin_pinned_ref(plugin_ptr)
+		if !pinned && !plugin_has_checkout(plugin_ptr) {
+			print_error_simple(
+				"Plugin '%s' has no checkout; run: wayu plugin restore",
+				plugin_ptr.name,
+			)
+			wayu_exit(EXIT_NOINPUT)
+		}
 	}
 
 	// Display header
@@ -434,6 +449,15 @@ handle_plugin_update :: proc(args: []string) {
 				continue
 			}
 
+			if !plugin_has_checkout(&plugin) {
+				table_add_row(
+					&table,
+					[]string{plugin.name, "✗ Failed", "no checkout; run: wayu plugin restore"},
+				)
+				failed_count += 1
+				continue
+			}
+
 			if wayu.dry_run {
 				table_add_row(&table, []string{plugin.name, "Would update", "dry run"})
 				would_update += 1
@@ -454,6 +478,11 @@ handle_plugin_update :: proc(args: []string) {
 		if wayu.dry_run {
 			fmt.println()
 			print_info("[DRY RUN] Would update %d plugin(s); nothing was changed", would_update)
+			if failed_count > 0 {
+				print_error_simple("%d plugin(s) cannot be updated", failed_count)
+				wayu_exit(EXIT_IOERR)
+			}
+
 			return
 		}
 	}
@@ -952,7 +981,7 @@ handle_plugin_add :: proc(args: []string) {
 		// Record the pin: check/update skip the plugin and `plugin check`
 		// verifies the checkout is still on this exact commit.
 		git_info.ref_type = .Commit
-		full_sha := capture_command(git_argv("-C", plugin_path, "rev-parse", "HEAD"))
+		full_sha := capture_command(git_repo_argv(plugin_path, "rev-parse", "HEAD"))
 		if len(full_sha) > 0 {
 			git_info.pinned_ref = full_sha
 		} else {

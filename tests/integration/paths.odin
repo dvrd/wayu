@@ -68,6 +68,45 @@ path_entries :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(out, "Examples") && strings.contains(out, "wayu path"))
 }
 
+// A relative argument is resolved against the working directory, which can hold
+// a ':' the argument doesn't show. The store cannot hold it: the command fails
+// and the store stays readable.
+@(test)
+path_add_refuses_a_directory_the_store_cannot_hold :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	checked_cli(t, cli, "init", "--shell", "zsh")
+	parent := fmt.tprintf("%s/we:ird", cli.home)
+	testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/bin", parent)), nil)
+
+	state, stdout, stderr, err := os.process_exec(
+		{command = {cli.binary, "path", "add", "bin"}, env = cli.env, working_dir = parent},
+		context.temp_allocator,
+	)
+	if err != nil {
+		testing.fail_now(t, fmt.tprintf("path add bin: %v", err))
+	}
+
+	testing.expectf(
+		t,
+		state.exit_code == 65,
+		"path add bin: expected 65, got %d: %s%s",
+		state.exit_code,
+		string(stdout),
+		string(stderr),
+	)
+	testing.expect(
+		t,
+		strings.contains(string(stderr), "a PATH entry cannot contain ':'"),
+		string(stderr),
+	)
+	for kind in ([]string{"path", "alias"}) {
+		out, errout, code := cli_streams(t, cli, kind, "list")
+		testing.expectf(t, code == 0, "%s list: exit %d: %s%s", kind, code, out, errout)
+	}
+}
+
 @(test)
 path_resolution :: proc(t: ^testing.T) {
 	cli := new_cli(t)

@@ -7,7 +7,8 @@
 // optional build preset (swift). script.odin never switches on a language.
 //
 // Build commands (OKAMI-369): any source may declare its own in a header
-// comment, scriptisto-style, in its first SCRIPT_BUILD_HEADER_LINES lines:
+// comment, scriptisto-style, in its first 20 lines and first 4096 bytes
+// (SCRIPT_BUILD_HEADER_LINES, SCRIPT_HEAD_BYTES):
 //   // wayu: build = cc -O2 -o {out} {src}
 //   #  wayu: build = go build -o {out} {src}
 // `{src}` is the source, `{out}` the file the command must write (it then
@@ -21,6 +22,10 @@ import "core:strings"
 
 // First lines of a source searched for a `wayu: build = ...` header.
 SCRIPT_BUILD_HEADER_LINES :: 20
+
+// Bytes of a source that are read to identify it: its shebang, the binary
+// check and the build header.
+SCRIPT_HEAD_BYTES :: 4096
 
 ScriptLang :: struct {
 	name:          string, // `--lang` value and `[scripts] default_lang`
@@ -255,15 +260,23 @@ script_shebang_has_cr :: proc(content: string) -> bool {
 
 // The build command a source declares in a header comment (see the top of
 // the file): the text after `wayu: build =` on a comment line (`//`, `#`,
-// `--`, `;`, `/*`, `*`) among the first SCRIPT_BUILD_HEADER_LINES lines,
-// trimmed (a trailing `*/` dropped). "" when there is none.
+// `--`, `;`, `/*`, `*`) in its first 20 lines and first 4096 bytes
+// (SCRIPT_BUILD_HEADER_LINES, SCRIPT_HEAD_BYTES), trimmed (a trailing `*/`
+// dropped). "" when there is none. A line the byte limit cuts, or whose
+// newline is not within it, is not a header: the answer is the same for a
+// whole file and for its first SCRIPT_HEAD_BYTES bytes.
 script_build_header :: proc(content: string) -> string {
-	rest := content
+	at_limit := len(content) >= SCRIPT_HEAD_BYTES
+	rest := content[:SCRIPT_HEAD_BYTES] if at_limit else content
 	for _ in 0 ..< SCRIPT_BUILD_HEADER_LINES {
 		if len(rest) == 0 {
 			break
 		}
 		nl := strings.index_byte(rest, '\n')
+		if nl < 0 && at_limit {
+			break
+		}
+
 		line := rest if nl < 0 else rest[:nl]
 		rest = "" if nl < 0 else rest[nl + 1:]
 		l := strings.trim_space(line)

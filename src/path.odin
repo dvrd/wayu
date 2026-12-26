@@ -11,6 +11,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:sys/posix"
 
 // Outcome of a PATH entry mutation. Lets the CLI handler tell a real change
 // apart from a no-op (duplicate add) and pick the right exit code.
@@ -145,10 +146,23 @@ handle_path_command :: proc(action: Action, args: []string, portable := false) {
 	}
 }
 
+// Why the store cannot hold `dir` as a PATH entry, "" when it can (caller
+// deletes). The argument as typed can be fine and its expansion not: a
+// relative path in a directory whose path contains ':', or a $VAR.
+@(private = "file")
+path_store_refusal :: proc(dir: string) -> string {
+	if is_path_entry_safe(dir) {
+		return ""
+	}
+
+	return fmt.aprintf("Cannot add %s: a PATH entry cannot contain ':' or a line break", dir)
+}
+
 // The checks `wayu path add` applies to its path argument before writing,
 // shared with templates: valid format, resolvable to an
-// absolute path ($VAR set, relative paths against the working directory), and
-// an existing directory (missing: EXIT_NOINPUT; another file: EXIT_DATAERR).
+// absolute path ($VAR set, relative paths against the working directory)
+// without ':' or a line break, and an existing directory (missing:
+// EXIT_NOINPUT; another file: EXIT_DATAERR).
 // On success `expanded` is the resolved path (caller deletes) and code is
 // EXIT_SUCCESS; otherwise `err` (caller deletes) says why and `code` is the
 // CLI exit code (EXIT_DATAERR / EXIT_NOINPUT).
@@ -165,6 +179,12 @@ path_add_check :: proc(raw_path: string) -> (expanded: string, err: string, code
 			fmt.aprintf("Could not resolve path to an absolute path: %s", raw_path),
 			EXIT_DATAERR
 	}
+
+	if refusal := path_store_refusal(expanded); len(refusal) > 0 {
+		delete(expanded)
+		return "", refusal, EXIT_DATAERR
+	}
+
 	if !os.exists(expanded) {
 		delete(expanded)
 		return "", fmt.aprintf("Path does not exist: %s", raw_path), EXIT_NOINPUT
@@ -304,19 +324,71 @@ mutate_path_entries :: proc(spec: PathMutationSpec, entries: []StorePath, drop: 
 	print_success(spec.success_fmt, count)
 }
 
-// Which PATH entries `path clean` drops: those whose directory is missing
-// after expanding the env constants, the environment and `~` the way the
-// generated init does (doctor_expand_path). An entry using a variable set in
-// neither is unresolved — its directory is unknown, so it is kept.
-// Caller deletes the result.
+// What wayu can tell about a directory a PATH entry names.
+Dir_Presence :: enum {
+	Present, // stat succeeded
+	Missing, // the system says so: no such name (ENOENT), or a parent is not a directory (ENOTDIR)
+	Unknown, // any other failure: a parent that cannot be searched, a symlink loop, an I/O error
+}
+
+// Look `dir` up, following symlinks as the shell does. `why` is the system's
+// text for the failure (temp-allocated), empty unless the result is Unknown.
+dir_presence :: proc(dir: string) -> (presence: Dir_Presence, why: string) {
+	st: posix.stat_t
+	if posix.stat(strings.clone_to_cstring(dir, context.temp_allocator), &st) == .OK {
+		return .Present, ""
+	}
+
+	err := posix.errno()
+	if err == .ENOENT || err == .ENOTDIR {
+		return .Missing, ""
+	}
+
+	return .Unknown, strings.clone_from_cstring(posix.strerror(err), context.temp_allocator)
+}
+
+// Which PATH entries `path clean` drops: those whose directory is confirmed
+// missing (dir_presence) after expanding the env constants, the environment
+// and `~` the way the generated init does (doctor_expand_path). An entry that
+// cannot be checked stays, and so does one using a variable set in neither:
+// its directory is unknown. Caller deletes the result.
 path_clean_drop_mask :: proc(entries: []StorePath, consts: []ConfigEntry) -> []bool {
 	drop := make([]bool, len(entries))
 	for e, i in entries {
 		expanded := doctor_expand_path(e.dir, consts)
 		defer delete(expanded)
-		drop[i] = len(expanded) > 0 && !os.exists(expanded)
+		if len(expanded) == 0 {
+			continue
+		}
+
+		presence, _ := dir_presence(expanded)
+		drop[i] = presence == .Missing
 	}
+
 	return drop
+}
+
+// One warning per entry whose directory could not be checked.
+@(private = "file")
+path_warn_unchecked :: proc(entries: []StorePath, consts: []ConfigEntry) {
+	for e in entries {
+		expanded := doctor_expand_path(e.dir, consts)
+		defer delete(expanded)
+
+		if len(expanded) == 0 {
+			continue
+		}
+
+		presence, why := dir_presence(expanded)
+		if presence == .Unknown {
+			print_warning(
+				"Could not check %s = %s: %s (the entry stays)",
+				term_safe(e.key),
+				term_safe(e.dir),
+				why,
+			)
+		}
+	}
 }
 
 // Which PATH entries `path dedup` drops: later entries resolving (same
@@ -351,6 +423,7 @@ path_dedup_drop_mask :: proc(entries: []StorePath, consts: []ConfigEntry) -> []b
 path_prune :: proc(
 	spec: PathMutationSpec,
 	mask: proc(entries: []StorePath, consts: []ConfigEntry) -> []bool,
+	report: proc(entries: []StorePath, consts: []ConfigEntry) = nil,
 ) {
 	if !check_wayu_initialized() {
 		wayu_exit(EXIT_CONFIG)
@@ -365,11 +438,16 @@ path_prune :: proc(
 	drop := mask(store.paths[:], consts)
 	defer delete(drop)
 
+	if report != nil {
+		report(store.paths[:], consts)
+	}
+
 	mutate_path_entries(spec, store.paths[:], drop)
 }
 
 // Clean missing paths - remove PATH entries whose directory no longer
-// exists (see path_clean_drop_mask; unset variables are never "missing").
+// exists (see path_clean_drop_mask; unset variables are never "missing"),
+// naming first the ones that could not be checked.
 clean_missing_paths :: proc() {
 	path_prune(
 		PathMutationSpec {
@@ -381,6 +459,7 @@ clean_missing_paths :: proc() {
 			success_fmt = "Removed %d missing directories from PATH",
 		},
 		path_clean_drop_mask,
+		path_warn_unchecked,
 	)
 }
 
@@ -960,6 +1039,12 @@ path_add_result :: proc(
 			print_error("--portable requires a directory inside HOME")
 			return .INVALID
 		}
+	}
+
+	if refusal := path_store_refusal(stored_path); len(refusal) > 0 {
+		print_error("%s", refusal)
+		delete(refusal)
+		return .INVALID
 	}
 
 	if !config_lock_acquire() {

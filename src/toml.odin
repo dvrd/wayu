@@ -445,6 +445,112 @@ toml_key_known :: proc(p: []string) -> bool {
 	return false
 }
 
+// What wayu's readers take for a key: a value of another type is ignored
+// by them, so the schema check reports it.
+@(private = "file")
+TomlWant :: enum {
+	Any, // checked elsewhere, or no single type
+	Bool,
+	String,
+	Strings, // array whose elements are all strings
+	Table,
+}
+
+// The type the reader of key path `p` takes (see toml_key_known).
+@(private = "file")
+toml_key_want :: proc(p: []string) -> TomlWant {
+	if !toml_key_known(p) {
+		return .Any
+	}
+
+	switch p[0] {
+	case "version", "shell":
+		return .String
+	case "settings":
+		if len(p) != 2 {
+			return .Any
+		}
+
+		switch p[1] {
+		case "auto_optimize", "compinit_guard", "defer_plugins", "lazy_compinit":
+			return .Bool
+		case "autosuggestions_accept_keys":
+			return .Strings
+		}
+	case "tools":
+		if len(p) == 2 {
+			return .Table
+		}
+
+		switch p[2] {
+		case "kind", "args", "init_script":
+			return .String
+		case "eager", "login_only":
+			return .Bool
+		case "hook_commands":
+			return .Strings
+		}
+	case "prompt":
+		if len(p) == 3 && p[1] == "contexts" {
+			return .Table
+		}
+
+		switch p[len(p) - 1] {
+		case "enabled",
+		     "vi_mode",
+		     "show_always",
+		     "toggle_enabled",
+		     "transient_enabled",
+		     "vi_mode_indicator",
+		     "context_aware",
+		     "async_rprompt":
+			return .Bool
+		case "detect":
+			return .Strings
+		case:
+			// The formats, symbols and the toggle key.
+			return .String
+		}
+	}
+
+	return .Any
+}
+
+// "<key> must be ..." when `v` is not what `want` asks for, else "".
+// Temp-allocated.
+@(private = "file")
+toml_type_issue :: proc(p: []string, v: ^TomlValue, want: TomlWant) -> string {
+	ok := false
+	expected := ""
+	switch want {
+	case .Any:
+		return ""
+	case .Bool:
+		ok = v != nil && v.type == .BOOLEAN
+		expected = "true or false"
+	case .String:
+		ok = v != nil && v.type == .STRING
+		expected = "a string"
+	case .Strings:
+		ok = v != nil && v.type == .ARRAY
+		if ok {
+			for el in v.arr_val {
+				ok &&= el != nil && el.type == .STRING
+			}
+		}
+		expected = "an array of strings"
+	case .Table:
+		ok = v != nil && v.type == .TABLE
+		expected = "a table"
+	}
+
+	if ok {
+		return ""
+	}
+
+	return fmt.tprintf("%s must be %s", strings.join(p, ".", context.temp_allocator), expected)
+}
+
 // Is `[p]` a table header wayu reads?
 @(private = "file")
 toml_table_known :: proc(p: []string) -> bool {
@@ -457,6 +563,9 @@ toml_table_known :: proc(p: []string) -> bool {
 			(p[0] == "prompt" && slice.contains(TOML_PROMPT_TABLES, p[1])) ||
 			(p[0] == "settings" && p[1] == "highlight_styles") \
 		)
+	case 3:
+		// [prompt.contexts.<name>]
+		return p[0] == "prompt" && p[1] == "contexts"
 	}
 	return false
 }
@@ -668,6 +777,10 @@ toml_schema_issues :: proc(doc: ^TomlDoc) -> [dynamic]TomlSchemaIssue {
 			)
 			continue
 		}
+		if msg := toml_type_issue(p, e.value, toml_key_want(p)); len(msg) > 0 {
+			append(&issues, TomlSchemaIssue{line, msg, true})
+			continue
+		}
 		// Inline tables of [tools] / [prompt.contexts]: check their keys.
 		inline :=
 			(len(p) == 2 && p[0] == "tools") ||
@@ -689,6 +802,12 @@ toml_schema_issues :: proc(doc: ^TomlDoc) -> [dynamic]TomlSchemaIssue {
 							false,
 						},
 					)
+				} else if msg := toml_type_issue(
+					sub[:],
+					e.value.table_val[k],
+					toml_key_want(sub[:]),
+				); len(msg) > 0 {
+					append(&issues, TomlSchemaIssue{line, msg, true})
 				}
 			}
 		}

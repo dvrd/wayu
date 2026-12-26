@@ -117,6 +117,9 @@ class PluginIntegrationTest
       test_interrupted_add_kills_git_and_cleans_up
       test_plugin_check_takes_backup
       test_remove_keeps_dir_when_config_write_fails
+      test_update_ignores_git_dir_in_environment
+      test_update_refuses_checkout_without_git_dir
+      test_update_refuses_entry_without_checkout
     ensure
       teardown_test_env
     end
@@ -2120,6 +2123,115 @@ class PluginIntegrationTest
 
     ok = status.exitstatus != 0 && Dir.exist?(dir) && plugin_names_in_config == ["origin"]
     check("checkout deleted or config changed", ok, output, status)
+  end
+
+  # Run wayu with the working directory `chdir` and extra environment.
+  def run_wayu_in(chdir, *args, env: {})
+    full = ENV.to_h.merge('HOME' => @tmp_home).merge(env)
+    out, status = Open3.capture2e(full, @wayu_bin, *args, chdir: chdir)
+    [out.force_encoding('UTF-8'), status]
+  end
+
+  def head_of(repo)
+    git!("-C", repo, "rev-parse", "HEAD")
+  end
+
+  # A clone of fixture `name` (at `dir`) that is one commit behind its origin.
+  def clone_one_behind(name, dir)
+    repo = fixture_repo(name)
+    FileUtils.rm_rf(dir)
+    git!("clone", "-q", "file://#{repo}", dir)
+    fixture_commit(repo, "#{name}.plugin.zsh", "# #{name} v2\n")
+    dir
+  end
+
+  # Inside a git hook or `git rebase --exec`, GIT_DIR names another
+  # repository: the update must not fast-forward that one.
+  def test_update_ignores_git_dir_in_environment
+    print "Test 67: update acts on the plugin, not on the repository in GIT_DIR... "
+    reset_plugins
+    repo = fixture_repo("gdir")
+    out, st = run_wayu("plugin add #{fixture_url('gdir')}")
+    failures = []
+    failures << "add: #{out}" unless st.exitstatus == 0
+    fixture_commit(repo, "gdir.plugin.zsh", "# gdir v2\n")
+    victim = clone_one_behind("victim", "#{@tmp_home}/victim")
+    before = head_of(victim)
+
+    out, st = run_wayu_in(@tmp_home, "plugin", "update", "gdir",
+                          env: { "GIT_DIR" => "#{victim}/.git", "GIT_WORK_TREE" => victim })
+    dir = "#{@plugins_dir}/gdir"
+    failures << "update exit #{st.exitstatus}: #{out}" unless st.exitstatus == 0
+    failures << "plugin not updated: #{out}" unless head_of(dir) == head_of(repo)
+    failures << "the other repository moved" unless head_of(victim) == before
+    failures << "file of the other repository in the plugin" if File.exist?("#{dir}/victim.plugin.zsh")
+    check("GIT_DIR redirected the update", failures.empty?, failures.join("\n  "), st)
+  end
+
+  # A checkout that lost its .git, below a directory kept in git: git must
+  # not find and fast-forward the parent repository.
+  def test_update_refuses_checkout_without_git_dir
+    print "Test 68: update of a checkout without .git leaves a parent repository alone... "
+    reset_plugins
+    fixture_repo("nogit")
+    out, st = run_wayu("plugin add #{fixture_url('nogit')}")
+    failures = []
+    failures << "add: #{out}" unless st.exitstatus == 0
+    FileUtils.rm_rf("#{@plugins_dir}/nogit/.git")
+
+    parent = fixture_repo("parent")
+    begin
+      git!("init", "-q", "-b", "main", @data_dir)
+      git!("-C", @data_dir, "remote", "add", "origin", "file://#{parent}")
+      git!("-C", @data_dir, "fetch", "-q", "origin")
+      git!("-C", @data_dir, "reset", "-q", "--hard", "origin/main")
+      fixture_commit(parent, "parent.plugin.zsh", "# parent v2\n")
+      before = head_of(@data_dir)
+
+      out, st = run_wayu_in(@data_dir, "plugin", "update", "nogit")
+      failures << "update exited 0: #{out}" if st.exitstatus == 0
+      failures << "the parent repository moved: #{out}" unless head_of(@data_dir) == before
+      failures << "reported as updated: #{out}" if out.include?("✓ Updated")
+    ensure
+      FileUtils.rm_rf(["#{@data_dir}/.git", "#{@data_dir}/parent.plugin.zsh"])
+    end
+    check("update used the parent repository", failures.empty?, failures.join("\n  "), st)
+  end
+
+  # installed_path "" is "not installed": no git runs (it would run in the
+  # current directory), the named update exits 66 and --all goes on.
+  def test_update_refuses_entry_without_checkout
+    print "Test 69: update of an entry without a checkout exits 66 and runs no git... "
+    reset_plugins
+    fixture_repo("nopath")
+    present = fixture_repo("present")
+    failures = []
+    %w[nopath present].each do |name|
+      out, st = run_wayu("plugin add #{fixture_url(name)}")
+      failures << "add #{name}: #{out}" unless st.exitstatus == 0
+    end
+    config = JSON.parse(File.read("#{@data_dir}/plugins.json"))
+    config["plugins"].find { |p| p["name"] == "nopath" }["installed_path"] = ""
+    File.write("#{@data_dir}/plugins.json", JSON.pretty_generate(config))
+    fixture_commit(present, "present.plugin.zsh", "# present v2\n")
+    cwd = clone_one_behind("bystander", "#{@tmp_home}/bystander")
+    before = head_of(cwd)
+
+    [%w[plugin update nopath], %w[--dry-run plugin update nopath]].each do |args|
+      out, st = run_wayu_in(cwd, *args)
+      failures << "#{args.join(' ')} exit #{st.exitstatus}: #{out}" unless st.exitstatus == 66 &&
+        out.include?("has no checkout; run: wayu plugin restore") && !out.include?("Updating Plugin")
+    end
+
+    [%w[--dry-run plugin update --all], %w[plugin update --all]].each do |args|
+      out, st = run_wayu_in(cwd, *args)
+      failures << "#{args.join(' ')} exit #{st.exitstatus}: #{out}" unless st.exitstatus == 74 &&
+        out.include?("✗ Failed") && out.include?("no checkout; run: wayu plugin restore")
+    end
+
+    failures << "--all did not update the other plugin" unless head_of("#{@plugins_dir}/present") == head_of(present)
+    failures << "the repository in the current directory moved" unless head_of(cwd) == before
+    check("entry without a checkout", failures.empty?, failures.join("\n  "), nil)
   end
 end
 

@@ -39,6 +39,19 @@ git_argv :: proc(args: ..string) -> []string {
 	return out
 }
 
+// argv of a git command in the checkout `dir`: git_argv plus the options
+// that name the repository, so git neither searches the parent directories
+// for one nor takes it from the environment. Temp-allocated.
+git_repo_argv :: proc(dir: string, args: ..string) -> []string {
+	repo_args := make([]string, 4 + len(args), context.temp_allocator)
+	repo_args[0] = fmt.tprintf("--git-dir=%s/.git", dir)
+	repo_args[1] = fmt.tprintf("--work-tree=%s", dir)
+	repo_args[2] = "-C"
+	repo_args[3] = dir
+	copy(repo_args[4:], args)
+	return git_argv(..repo_args)
+}
+
 // Overall deadline for a network git command: WAYU_GIT_TIMEOUT (whole
 // seconds, > 0) when set and valid, else `default_ms`.
 git_network_timeout_ms :: proc(default_ms: int) -> int {
@@ -71,7 +84,7 @@ git_network_env :: proc(repo_dir: string) -> []Env_Default {
 			configured = capture_command(git_argv("-C", "/", "config", "--get", "core.sshCommand"))
 		} else {
 			configured = capture_command(
-				git_argv("-C", repo_dir, "config", "--get", "core.sshCommand"),
+				git_repo_argv(repo_dir, "config", "--get", "core.sshCommand"),
 			)
 		}
 		defer delete(configured)
@@ -186,14 +199,14 @@ git_clone_at_commit :: proc(
 	delete(cloned.stderr)
 
 	checked_out, co_err := run_command_capture_stderr(
-		git_argv("-C", dest, "checkout", "--quiet", "--detach", commit),
+		git_repo_argv(dest, "checkout", "--quiet", "--detach", commit),
 	)
 	if !checked_out {
 		return false, co_err
 	}
 	delete(co_err)
 
-	head := capture_command(git_argv("-C", dest, "rev-parse", "HEAD"))
+	head := capture_command(git_repo_argv(dest, "rev-parse", "HEAD"))
 	defer delete(head)
 	if !strings.has_prefix(head, strings.to_lower(commit, context.temp_allocator)) {
 		return false, fmt.aprintf("checked out %s, expected %s", head, commit)
@@ -221,7 +234,7 @@ plugin_clone_for_restore :: proc(p: ^PluginMetadata) -> (bool, string) {
 		if !r.ok do return false, r.stderr
 		delete(r.stderr)
 		ok, err := run_command_capture_stderr(
-			git_argv("-C", p.installed_path, "checkout", "--quiet", "--detach", revision),
+			git_repo_argv(p.installed_path, "checkout", "--quiet", "--detach", revision),
 		)
 		if !ok do return false, err
 		delete(err)
@@ -231,7 +244,7 @@ plugin_clone_for_restore :: proc(p: ^PluginMetadata) -> (bool, string) {
 	   p.git.branch != "" &&
 	   p.git.branch != "HEAD" {
 		return run_command_capture_stderr(
-			git_argv("-C", p.installed_path, "checkout", "--quiet", "-B", p.git.branch, "HEAD"),
+			git_repo_argv(p.installed_path, "checkout", "--quiet", "-B", p.git.branch, "HEAD"),
 		)
 	}
 	return true, strings.clone("")
@@ -307,11 +320,11 @@ git_update :: proc(
 	tracking :=
 		ref == "HEAD" ? "refs/remotes/origin/HEAD" : fmt.tprintf("refs/remotes/origin/%s", ref)
 	head_on_remote := run_command(
-		git_argv("-C", plugin_dir, "merge-base", "--is-ancestor", "HEAD", tracking),
+		git_repo_argv(plugin_dir, "merge-base", "--is-ancestor", "HEAD", tracking),
 	)
 
 	fetched := run_git_network(
-		git_argv("-C", plugin_dir, "fetch", "--quiet", "origin", ref),
+		git_repo_argv(plugin_dir, "fetch", "--quiet", "origin", ref),
 		GIT_CLONE_TIMEOUT_MS,
 		plugin_dir,
 	)
@@ -322,7 +335,7 @@ git_update :: proc(
 	delete(fetched.stderr)
 
 	merged, merge_err := run_command_capture_stderr(
-		git_argv("-C", plugin_dir, "merge", "--ff-only", "--quiet", "FETCH_HEAD"),
+		git_repo_argv(plugin_dir, "merge", "--ff-only", "--quiet", "FETCH_HEAD"),
 	)
 	if merged {
 		delete(merge_err)
@@ -336,7 +349,7 @@ git_update :: proc(
 		)
 	}
 	dirty := capture_command(
-		git_argv("-C", plugin_dir, "status", "--porcelain", "--untracked-files=no"),
+		git_repo_argv(plugin_dir, "status", "--porcelain", "--untracked-files=no"),
 	)
 	defer delete(dirty)
 	if len(dirty) > 0 {
@@ -351,7 +364,7 @@ git_update :: proc(
 	}
 
 	reset, reset_err := run_command_capture_stderr(
-		git_argv("-C", plugin_dir, "reset", "--hard", "--quiet", "FETCH_HEAD"),
+		git_repo_argv(plugin_dir, "reset", "--hard", "--quiet", "FETCH_HEAD"),
 	)
 	if !reset {
 		return .Failed, reset_err

@@ -3,6 +3,7 @@
 
 require 'open3'
 require 'fileutils'
+require 'pty'
 require_relative 'test_helper'
 
 class InitIntegrationTest
@@ -44,6 +45,12 @@ class InitIntegrationTest
       test_hand_edits_reach_open_shells
       test_rewrite_drops_stale_zwc
       test_prompt_opt_in_and_escaping
+      test_init_twice_without_terminal
+      test_init_twice_in_a_terminal
+      test_init_line_in_another_startup_file
+      test_init_prompt_answers
+      test_init_rc_failures_exit_nonzero
+      test_init_fish_follows_xdg_config_home
     ensure
       teardown_test_env
     end
@@ -787,6 +794,110 @@ class InitIntegrationTest
     else
       puts "✗"; puts "  core.zsh written under dry-run: #{out}"; @failed += 1
     end
+  end
+
+  ZSH_LINE = 'source "${WAYU_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wayu}/init.zsh"'
+  FISH_LINE = 'if test -n "$WAYU_DATA_DIR"; source $WAYU_DATA_DIR/init.fish; else if test -n "$XDG_DATA_HOME"; ' \
+              'source $XDG_DATA_HOME/wayu/init.fish; else; source ~/.local/share/wayu/init.fish; end'
+
+  # A fresh HOME holding `files` (relative path => content).
+  def rc_home(name, files)
+    home = "#{@tmp_home}/#{name}"
+    FileUtils.rm_rf(home)
+    FileUtils.mkdir_p(home)
+    files.each do |rel, content|
+      FileUtils.mkdir_p(File.dirname("#{home}/#{rel}"))
+      File.write("#{home}/#{rel}", content)
+    end
+    home
+  end
+
+  # Run `wayu --shell zsh init` on a terminal, sending `answer` if it asks.
+  # Returns [output, asked].
+  def init_in_terminal(home, answer)
+    out = +''
+    asked = false
+    PTY.spawn({ 'HOME' => home }, @wayu_bin, '--no-color', '--shell', 'zsh', 'init') do |r, w, pid|
+      deadline = Time.now + 30
+      while Time.now < deadline
+        next unless IO.select([r], nil, nil, 0.05)
+        begin
+          out << r.readpartial(65_536)
+        rescue EOFError, Errno::EIO
+          break
+        end
+        if !asked && out.include?('[Y/n]')
+          asked = true
+          w.write("#{answer}\n")
+        end
+      end
+      Process.kill('KILL', pid) if Time.now >= deadline
+      Process.wait(pid)
+    end
+    [out.force_encoding('UTF-8'), asked]
+  end
+
+  def test_init_twice_without_terminal
+    print "Test: init recognizes its own zsh line (no terminal)... "
+    rc = "# rc\n#{ZSH_LINE}\n"
+    home = rc_home('twice_noterm', '.zshrc' => rc)
+    out, st = run_wayu_with_env('--no-color --shell zsh init', 'HOME' => home)
+    dry, = run_wayu_with_env('--no-color --dry-run --shell zsh init', 'HOME' => home)
+    ok = st.exitstatus == 0 && out.include?('already loaded') && !out.include?('Next steps') &&
+         File.read("#{home}/.zshrc") == rc && !dry.include?('Would offer to append')
+    check_result(ok, "exit=#{st.exitstatus}\n#{out}\n#{dry}")
+  end
+
+  def test_init_twice_in_a_terminal
+    print "Test: init does not append its line twice (terminal)... "
+    home = rc_home('twice_term', '.zshrc' => "# rc\n#{ZSH_LINE}\n")
+    out, asked = init_in_terminal(home, '')
+    count = File.read("#{home}/.zshrc").lines.count { |l| l.include?('init.zsh') }
+    check_result(!asked && count == 1, "asked=#{asked} lines=#{count}\n#{out}")
+  end
+
+  def test_init_line_in_another_startup_file
+    print "Test: init finds the line in another startup file... "
+    home = rc_home('other_file', '.zshrc' => "# rc\n", '.zshenv' => "#{ZSH_LINE}\n")
+    out, st = run_wayu_with_env('--no-color --shell zsh init', 'HOME' => home)
+    ok = st.exitstatus == 0 && out.include?('already loaded by ~/.zshenv') && !out.include?('Next steps')
+    check_result(ok, "exit=#{st.exitstatus}\n#{out}")
+  end
+
+  def test_init_prompt_answers
+    print "Test: init prompt accepts yes and declines n... "
+    home = rc_home('answer_yes', '.zshrc' => "# rc\n")
+    out, asked = init_in_terminal(home, 'yes')
+    added = File.read("#{home}/.zshrc").scan(ZSH_LINE).size
+    no_home = rc_home('answer_no', '.zshrc' => "# rc\n")
+    no_out, no_asked = init_in_terminal(no_home, 'n')
+    ok = asked && added == 1 && no_asked && File.read("#{no_home}/.zshrc") == "# rc\n" &&
+         no_out.include?(ZSH_LINE)
+    check_result(ok, "asked=#{asked} added=#{added} no_asked=#{no_asked}\n#{out}\n#{no_out}")
+  end
+
+  def test_init_rc_failures_exit_nonzero
+    print "Test: init exits 66 when the rc file cannot be read... "
+    if Process.uid == 0
+      puts "skipped (running as root)"; return
+    end
+    home = rc_home('unreadable', '.zshrc' => "# rc\n")
+    File.chmod(0o000, "#{home}/.zshrc")
+    out, st = run_wayu_with_env('--no-color --shell zsh init', 'HOME' => home)
+    File.chmod(0o600, "#{home}/.zshrc")
+    check_result(st.exitstatus == 66 && out.include?("#{home}/.zshrc"), "exit=#{st.exitstatus}\n#{out}")
+  end
+
+  def test_init_fish_follows_xdg_config_home
+    print "Test: init reads fish's config under XDG_CONFIG_HOME... "
+    home = rc_home('fish_xdg', 'xdg/fish/config.fish' => "#{FISH_LINE}\n")
+    env = { 'HOME' => home, 'XDG_CONFIG_HOME' => "#{home}/xdg" }
+    out, st = run_wayu_with_env('--no-color --shell fish init', env)
+    File.write("#{home}/xdg/fish/config.fish", "# rc\n")
+    dry, = run_wayu_with_env('--no-color --dry-run --shell fish init', env)
+    ok = st.exitstatus == 0 && out.include?('already loaded') &&
+         dry.include?('Would offer to append') && dry.include?('~/xdg/fish/config.fish')
+    check_result(ok, "exit=#{st.exitstatus}\n#{out}\n#{dry}")
   end
 
 end

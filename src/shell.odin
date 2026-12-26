@@ -85,7 +85,7 @@ get_rc_file_path :: proc(shell: ShellType) -> string {
 		// zsh reads its rc files from $ZDOTDIR when set.
 		return fmt.aprintf("%s/.zshrc", zsh_dotdir(home))
 	case .FISH:
-		return fmt.aprintf("%s/.config/fish/config.fish", home)
+		return fmt.aprintf("%s/config.fish", fish_config_dir(home))
 	case .UNKNOWN:
 		return fmt.aprintf("%s/.profile", home)
 	}
@@ -96,6 +96,16 @@ get_rc_file_path :: proc(shell: ShellType) -> string {
 zsh_dotdir :: proc(home: string) -> string {
 	zdot := os.get_env("ZDOTDIR", context.temp_allocator)
 	return len(zdot) > 0 ? zdot : home
+}
+
+// $XDG_CONFIG_HOME/fish when set and non-empty, else `home`/.config/fish.
+// Temp-allocated.
+fish_config_dir :: proc(home: string) -> string {
+	xdg := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
+	if len(xdg) > 0 {
+		return fmt.tprintf("%s/fish", xdg)
+	}
+	return fmt.tprintf("%s/.config/fish", home)
 }
 
 // Every startup file `shell` may read (login and interactive), in load
@@ -122,7 +132,7 @@ shell_startup_files :: proc(shell: ShellType, allocator := context.allocator) ->
 			append(&files, fmt.aprintf("%s/%s", home, name))
 		}
 	case .FISH:
-		fish_dir := fmt.aprintf("%s/.config/fish", home)
+		fish_dir := fish_config_dir(home)
 		append(&files, fmt.aprintf("%s/config.fish", fish_dir))
 		conf_d := fmt.aprintf("%s/conf.d", fish_dir)
 		if handle, err := os.open(conf_d); err == nil {

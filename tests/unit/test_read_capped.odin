@@ -2,6 +2,7 @@ package test_wayu
 
 import wayu "../../src"
 import "core:fmt"
+import "core:io"
 import "core:os"
 import "core:sys/posix"
 import "core:testing"
@@ -77,6 +78,41 @@ test_regular_file_within_root :: proc(t: ^testing.T) {
 	testing.expect(t, !wayu.regular_file_within(link_out, root))
 	testing.expect(t, !wayu.regular_file_within(link_dev, root))
 	testing.expect(t, !wayu.regular_file_within(fmt.tprintf("%s/missing.zsh", root), root))
+}
+
+@(test)
+test_safe_read_file_does_not_wait_for_a_fifo :: proc(t: ^testing.T) {
+	dir := test_tmp("safe-read-fifo")
+	testing.expect_value(t, os.make_directory_all(dir), nil)
+	fifo := fmt.tprintf("%s/wayu.toml", dir)
+	testing.expect_value(
+		t,
+		posix.mkfifo(fmt.ctprintf("%s", fifo), {.IRUSR, .IWUSR}),
+		posix.result.OK,
+	)
+
+	_, ok := wayu.safe_read_file(fifo)
+	testing.expect(t, !ok)
+}
+
+@(test)
+test_read_file_capped_reports_denied :: proc(t: ^testing.T) {
+	// Mode 000 does not stop root.
+	if posix.geteuid() == 0 {
+		return
+	}
+
+	dir := test_tmp("read-capped-denied")
+	testing.expect_value(t, os.make_directory_all(dir), nil)
+	file := fmt.tprintf("%s/config", dir)
+	testing.expect_value(t, os.write_entire_file(file, transmute([]u8)string("x")), nil)
+	testing.expect_value(t, posix.chmod(fmt.ctprintf("%s", file), {}), posix.result.OK)
+	defer posix.chmod(fmt.ctprintf("%s", file), {.IRUSR, .IWUSR})
+
+	_, err := wayu.read_file_capped(file, 5)
+	testing.expect_value(t, err, wayu.Read_Capped_Error.Denied)
+	_, os_err := wayu.read_entire_file_capped(file, context.temp_allocator)
+	testing.expect_value(t, os_err, os.Error(io.Error.Permission_Denied))
 }
 
 @(test)

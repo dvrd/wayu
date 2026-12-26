@@ -1139,6 +1139,7 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 	missing_count := 0
 	duplicate_count := 0
 	unresolved_count := 0
+	unchecked_count := 0
 	for s in scan {
 		if s.missing {
 			missing_count += 1
@@ -1149,25 +1150,45 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 		if s.unresolved {
 			unresolved_count += 1
 		}
+
+		if s.unchecked {
+			unchecked_count += 1
+		}
 	}
-	unresolved_note := ""
+
+	// Entries left alone: unresolved ones and ones that could not be checked.
+	notes := make([dynamic]string, allocator = arena_alloc)
 	if unresolved_count > 0 {
-		unresolved_note = fmt.aprintf(
-			"%d use%s unset variables or relative paths (left alone)",
-			unresolved_count,
-			unresolved_count == 1 ? "s" : "",
-			allocator = arena_alloc,
+		append(
+			&notes,
+			fmt.aprintf(
+				"%d use%s unset variables or relative paths (left alone)",
+				unresolved_count,
+				unresolved_count == 1 ? "s" : "",
+				allocator = arena_alloc,
+			),
+		)
+	}
+
+	if unchecked_count > 0 {
+		append(
+			&notes,
+			fmt.aprintf(
+				"%d could not be checked (left alone)",
+				unchecked_count,
+				allocator = arena_alloc,
+			),
 		)
 	}
 
 	if missing_count == 0 && duplicate_count == 0 {
 		msg := fmt.aprintf("%d PATH entries, all valid", len(scan), allocator = arena_alloc)
 		status := CheckStatus.OK
-		if unresolved_count > 0 {
+		if len(notes) > 0 {
 			msg = fmt.aprintf(
 				"%d PATH entries, %s",
 				len(scan),
-				unresolved_note,
+				strings.join(notes[:], ", ", allocator = arena_alloc),
 				allocator = arena_alloc,
 			)
 			status = .INFO
@@ -1192,9 +1213,7 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 				fmt.aprintf("%d duplicates", duplicate_count, allocator = arena_alloc),
 			)
 		}
-		if unresolved_count > 0 {
-			append(&msg_parts, unresolved_note)
-		}
+		append(&msg_parts, ..notes[:])
 
 		msg := fmt.aprintf(
 			"%d PATH entries, %s - run 'wayu doctor --fix --yes' (or 'wayu path clean' / 'wayu path dedup')",
@@ -1218,6 +1237,7 @@ check_path_entries :: proc(results: ^[dynamic]CheckResult) {
 DoctorPathScan :: struct {
 	entry:      StorePath,
 	missing:    bool, // directory doesn't exist (after $VAR / ~ expansion)
+	unchecked:  bool, // directory could not be checked (dir_presence .Unknown)
 	duplicate:  bool, // expands to the same dir as an earlier entry
 	unresolved: bool, // uses a variable set neither as a constant nor in the environment, or is relative (cwd-dependent)
 	expanded:   string, // the directory the shell would add ("" when unresolved)
@@ -1324,7 +1344,9 @@ doctor_scan_paths :: proc(
 			continue
 		}
 		s.expanded = expanded
-		s.missing = !os.exists(expanded)
+		presence, _ := dir_presence(expanded)
+		s.missing = presence == .Missing
+		s.unchecked = presence == .Unknown
 		if expanded in seen {
 			s.duplicate = true
 		}
@@ -1998,7 +2020,7 @@ check_sync_status :: proc(results: ^[dynamic]CheckResult) {
 		for dir in strings.split(env_path, ":", alloc) {active[dir] = true}
 		total, missing := 0, 0
 		for s in scan {
-			if s.missing || s.unresolved || s.duplicate {
+			if s.missing || s.unchecked || s.unresolved || s.duplicate {
 				continue
 			}
 			total += 1

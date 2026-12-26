@@ -2,6 +2,7 @@
 
 package wayu
 import "core:fmt"
+import "core:io"
 import "core:os"
 import "core:strings"
 import "core:unicode"
@@ -543,39 +544,24 @@ print_error_with_context :: proc(
 	fmt.eprintln()
 }
 
-// Check if file exists and is readable
-check_file_access :: proc(file_path: string) -> (ok: bool, error_type: ErrorType) {
-	if !os.exists(file_path) {
-		return false, .FILE_NOT_FOUND
-	}
-
-	// Try to open for reading
-	handle, err := os.open(file_path, os.O_RDONLY)
-	if err != nil {
-		return false, .PERMISSION_DENIED
-	}
-	os.close(handle)
-
-	return true, .FILE_NOT_FOUND // Won't be used when ok=true
-}
-
-// Safe file read with detailed error reporting
+// Safe file read with detailed error reporting. One open, through the capped
+// reader: a FIFO is refused instead of waited for.
 safe_read_file :: proc(file_path: string) -> (content: []byte, ok: bool) {
-	// Check access first
-	access_ok, error_type := check_file_access(file_path)
-	if !access_ok {
-		print_error_with_context(error_type, file_path)
-		return nil, false
-	}
-
-	// Attempt read
 	data, read_err := read_entire_file_capped(file_path, context.allocator)
-	if read_err != nil {
-		print_error_with_context(.FILE_READ_ERROR, file_path)
-		return nil, false
+	if read_err == nil {
+		return data, true
 	}
 
-	return data, true
+	switch read_err {
+	case os.General_Error.Not_Exist:
+		print_error_with_context(.FILE_NOT_FOUND, file_path)
+	case io.Error.Permission_Denied:
+		print_error_with_context(.PERMISSION_DENIED, file_path)
+	case:
+		print_error_with_context(.FILE_READ_ERROR, file_path, read_error_text(read_err))
+	}
+
+	return nil, false
 }
 
 // Safe file write with detailed error reporting. Atomic (temp + fsync +

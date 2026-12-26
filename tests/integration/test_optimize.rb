@@ -51,6 +51,13 @@ class OptimizeIntegrationTest
       build_project
       test_preview_requires_yes
       test_apply_equivalent_and_idempotent
+      test_refused_entry_stays_and_the_rest_moves
+      test_partial_statements_stay
+      test_conditional_loader_moves_nothing
+      test_lines_stay_in_files_other_shells_read
+      test_constants_that_stay_are_unknown_later
+      test_appended_dirs_stay
+      test_bash_function_body_stays
       test_backup_restore_undoes
       test_fish_apply_equivalent_and_restore
       test_bash_generator_and_alias
@@ -168,6 +175,154 @@ class OptimizeIntegrationTest
           "exit=#{st.exitstatus}/#{st2.exitstatus} out=#{out} #{out2}")
   end
 
+  # A line whose entry the store refuses (`time` is a reserved word) stays;
+  # it used to fail the whole run.
+  def test_refused_entry_stays_and_the_rest_moves
+    home, env = make_home('refused')
+    refused = "alias time=\"command time -p\"\n"
+    File.write("#{home}/.zshrc", "#{refused}alias ok1=ls\n")
+    out, st = wayu(env, 'optimize', '--shell', 'zsh', '--yes')
+    check('Test 7b: a line the store refuses stays, the rest moves (exit 0)',
+          st.exitstatus == 0 && File.read("#{home}/.zshrc") == refused,
+          "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{File.read("#{home}/.zshrc")}")
+    list, lst = wayu(env, 'alias', 'list')
+    out, st = wayu(env, 'optimize', '--shell', 'zsh', '--check')
+    check('Test 7c: the store is readable, has the moved alias, and nothing is left to move',
+          lst.exitstatus == 0 && list.include?('ok1') && st.exitstatus == 0,
+          "list exit=#{lst.exitstatus} #{list[0, 400]}\ncheck exit=#{st.exitstatus} #{out[0, 400]}")
+  end
+
+  # Lines that are only a part of a statement stay where they are.
+  def test_partial_statements_stay
+    home, env = make_home('partial')
+    partial = <<~'RC'
+      [[ -d /nonexistent-dir-zz ]] &&
+        export ONLY_IF_DIR=yes
+      f() {
+        echo "}"
+        export INSIDE_FUNCTION=1
+      }
+      g()
+        export BODY_OF_G=1
+    RC
+    File.write("#{home}/.zshrc", "#{partial}alias keepme2=ls\n")
+    out, st = wayu(env, 'optimize', '--shell', 'zsh', '--yes')
+    ef = "#{home}/.local/share/wayu/entries.json"
+    store = File.exist?(ef) ? File.read(ef) : ''
+    check('Test 7d: continued lines and function bodies stay byte for byte, a whole line moves',
+          st.exitstatus == 0 && File.read("#{home}/.zshrc") == partial && store.include?('keepme2') &&
+            %w[ONLY_IF_DIR INSIDE_FUNCTION BODY_OF_G].none? { |n| store.include?(n) },
+          "exit=#{st.exitstatus} out=#{out[0, 500]} rc=#{File.read("#{home}/.zshrc")} store=#{store}")
+  end
+
+  # A new shell's output, started with nothing of this process's environment.
+  def shell_probe(env, *cmd)
+    clean = { 'HOME' => env['HOME'], 'TERM' => 'xterm', 'PATH' => '/usr/bin:/bin' }
+    out, = Open3.capture3(clean, *cmd, stdin_data: '', unsetenv_others: true)
+    out
+  end
+
+  # Writes `files` (name => content) in a new HOME, runs --check and --yes,
+  # and checks that nothing moved: exit codes, the files' bytes, and what
+  # `probes` print in new shells (`expected`) before and after. Returns the
+  # output of --check.
+  def expect_nothing_moves(label, name, shell, files, probes, expected)
+    home, env = make_home(name, shell: shell)
+    yield home if block_given?
+    %w[.zshenv .zshrc .zlogin .bash_profile .bashrc].each { |f| FileUtils.rm_f("#{home}/#{f}") }
+    files.each { |f, content| File.write("#{home}/#{f}", content) }
+    before = probes.map { |p| shell_probe(env, *p) }
+    list, lst = wayu(env, 'optimize', '--shell', shell, '--check')
+    out, st = wayu(env, 'optimize', '--shell', shell, '--yes')
+    after = probes.map { |p| shell_probe(env, *p) }
+    same = files.all? { |f, content| File.binread("#{home}/#{f}") == content.b }
+    check(label, lst.exitstatus == 0 && st.exitstatus == 0 && same && before == expected && after == expected,
+          "check exit=#{lst.exitstatus} #{list[0, 400]}\n  yes exit=#{st.exitstatus} #{out[0, 400]}\n  " \
+          "files unchanged=#{same} before=#{before} after=#{after} expected=#{expected}")
+    list
+  end
+
+  def bash?
+    found = ENV['PATH'].split(':').any? { |d| File.executable?("#{d}/bash") }
+    puts 'skipped: no bash' unless found
+    found
+  end
+
+  BASH_LOADER = LOADER.sub('init.zsh', 'init.bash')
+
+  # The lines after a loader that runs only under a condition also run when
+  # wayu is not loaded.
+  def test_conditional_loader_moves_nothing
+    list = expect_nothing_moves(
+      'Test 7e: the lines after a conditional loader stay', 'conditional', 'zsh',
+      { '.zshrc' => "[[ -n \"$LOAD_WAYU\" ]] && #{LOADER}export AFTER_LOADER=1\n" },
+      [['zsh', '-i', '-c', 'echo ${AFTER_LOADER-unset}']], ["1\n"]
+    )
+    check('Test 7f: --check names the loader line and says why',
+          list.include?(".zshrc:1 loads wayu, but not as a plain 'source' line"), list)
+  end
+
+  # A line stays in a file that is also read by shells that don't load wayu.
+  def test_lines_stay_in_files_other_shells_read
+    list = expect_nothing_moves(
+      'Test 7g: zsh: .zlogin lines stay when .zshrc loads wayu', 'zlogin', 'zsh',
+      { '.zshrc' => LOADER, '.zlogin' => "export FROM_ZLOGIN=1\n" },
+      [['zsh', '-i', '-c', 'echo ${FROM_ZLOGIN-unset}'], ['zsh', '-l', '-c', 'echo ${FROM_ZLOGIN-unset}']],
+      ["unset\n", "1\n"]
+    )
+    check('Test 7h: --check names the file whose line stays and the one that loads wayu',
+          list.include?('.zlogin: 1 line') && list.include?('wayu is loaded from ~/.zshrc'), list)
+    return unless bash?
+
+    list = expect_nothing_moves(
+      'Test 7i: bash: .bashrc lines stay when .bash_profile loads wayu', 'bashrc', 'bash',
+      { '.bash_profile' => BASH_LOADER, '.bashrc' => "export FROM_BASHRC=1\n" },
+      [['bash', '-i', '-c', 'echo ${FROM_BASHRC-unset}']], ["1\n"]
+    )
+    check('Test 7j: --check names both bash files',
+          list.include?('.bashrc: 1 line') && list.include?('wayu is loaded from ~/.bash_profile'), list)
+  end
+
+  # A constant that stays in its file is not one wayu has: a line of a later
+  # file that uses it stays too.
+  def test_constants_that_stay_are_unknown_later
+    list = expect_nothing_moves(
+      'Test 7n: zsh: a .zlogin line stays when it uses a constant that stays in .zshrc', 'known', 'zsh',
+      { '.zprofile' => LOADER, '.zshrc' => "export BASE=/opt/x\n", '.zlogin' => "export PATH=\"$BASE/bin:$PATH\"\n" },
+      [['zsh', '-l', '-i', '-c', 'print -r -- $path[1]']], ["/opt/x/bin\n"]
+    )
+    check('Test 7o: --check names .zshrc only', list.include?('.zshrc: 1 line stays') && !list.include?('.zlogin'), list)
+  end
+
+  # An appended directory stays behind the ones the shell already had.
+  def test_appended_dirs_stay
+    expect_nothing_moves(
+      'Test 7k: a directory appended to PATH stays last', 'append_path', 'zsh',
+      { '.zshrc' => "#{LOADER}export PATH=\"$PATH:$HOME/fallback/bin\"\n" },
+      [['zsh', '-i', '-c', 'uname']], [`/usr/bin/uname`]
+    ) do |home|
+      FileUtils.mkdir_p("#{home}/fallback/bin")
+      File.write("#{home}/fallback/bin/uname", "#!/bin/sh\necho fallback\n")
+      File.chmod(0o755, "#{home}/fallback/bin/uname")
+    end
+    expect_nothing_moves(
+      'Test 7l: a directory appended to fpath stays last', 'append_fpath', 'zsh',
+      { '.zshrc' => "#{LOADER}fpath+=(~/fallback)\n" },
+      [['zsh', '-i', '-c', '[[ $fpath[-1] == ~/fallback && $fpath[1] != ~/fallback ]] && echo last']], ["last\n"]
+    ) { |home| FileUtils.mkdir_p("#{home}/fallback") }
+  end
+
+  # bash: the `}` of `echo }` does not end the function.
+  def test_bash_function_body_stays
+    return unless bash?
+
+    expect_nothing_moves(
+      'Test 7m: bash: a function body with an unquoted } argument stays', 'bash_brace', 'bash',
+      { '.bashrc' => "#{BASH_LOADER}f() {\n  echo }\n  export INSIDE_BASH_FN=1\n}\n" },
+      [['bash', '-i', '-c', 'echo ${INSIDE_BASH_FN-unset}; f >/dev/null; echo ${INSIDE_BASH_FN-unset}']], ["unset\n1\n"]
+    )
+  end
+
   def test_backup_restore_undoes
     home, env = make_home('restore')
     wayu(env, 'optimize', '--yes')
@@ -230,8 +385,9 @@ class OptimizeIntegrationTest
     left = File.read("#{home}/.bashrc")
     # bash 3.2 (macOS /bin/bash) can't `source <(...)`, so `before` may lack
     # the generator's effects; after the move it works in every bash.
-    check('Test 9: bash: generator, alias and appended PATH dir move into wayu',
-          st.success? && left == LOADER.sub('init.zsh', 'init.bash') && before.include?("alias ll='ls -la'") &&
+    check('Test 9: bash: generator and alias move into wayu, an appended PATH dir stays',
+          st.success? && left == "#{BASH_LOADER}export PATH=\"$PATH:$HOME/.grok/bin\"\n" &&
+            before[/^PATH=.*/] == after[/^PATH=.*/] && before.include?("alias ll='ls -la'") &&
             after.include?("alias ll='ls -la'") && after.include?('fakegen_comp=1') && after.include?("alias fgc='echo comp'") &&
             after.include?("#{home}/.grok/bin"),
           "exit=#{st.exitstatus} out=#{out[0, 400]}\nbefore=#{before}\nafter=#{after}\nrc=#{left}")

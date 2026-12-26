@@ -47,6 +47,7 @@ jobs:
     needs: [ci, startup-budget]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -293,6 +294,7 @@ jobs:
     needs: bump
     if: needs.bump.outputs.skip == 'false' && needs.bump.outputs.mode == 'bump'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
 
@@ -355,6 +357,7 @@ jobs:
     needs: [bump, build-release]
     if: needs.bump.outputs.skip == 'false'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write       # Sigstore signing certificate for the attestation
@@ -397,6 +400,7 @@ jobs:
     needs: [bump, build-release, attest]
     if: needs.bump.outputs.skip == 'false'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
 
@@ -442,6 +446,7 @@ jobs:
     needs: [bump, create-release]
     if: needs.bump.outputs.skip == 'false'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     # TAP_GITHUB_TOKEN belongs in this environment's secrets (a fine-grained
     # PAT: dvrd/homebrew-wayu only, Contents read/write). Until it is moved
     # there the repository secret of the same name still applies.

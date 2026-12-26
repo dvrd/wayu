@@ -832,7 +832,9 @@ fpath_entry_error :: proc(dir: string) -> string {
 
 // Persist `s` to entries.json: backup of the current file (once per CLI
 // run), atomic replace, mode 0600. Caller holds the config lock and has
-// handled --dry-run. Prints the reason and returns false on failure.
+// handled --dry-run. Prints the reason and returns false on failure. The text
+// goes through entries_parse first: a store the reader would refuse is never
+// written (and makes no backup or directory).
 entries_save :: proc(s: ^EntryStore) -> bool {
 	if bad := entries_invalid_utf8(s); len(bad) > 0 {
 		print_error("%q: value is not valid UTF-8; nothing was written", bad)
@@ -844,6 +846,17 @@ entries_save :: proc(s: ^EntryStore) -> bool {
 			return false
 		}
 	}
+
+	content := entries_serialize(s)
+	defer delete(content)
+
+	parsed, reason, valid := entries_parse(content)
+	if !valid {
+		print_error("%s was not saved: %s; nothing was written", ENTRIES_FILE, reason)
+		return false
+	}
+	entries_store_destroy(&parsed)
+
 	if !os.is_dir(wayu.data) {
 		if err := make_directory_all(wayu.data); err != nil {
 			print_error("Cannot create %s: %v", wayu.data, err)
@@ -854,8 +867,6 @@ entries_save :: proc(s: ^EntryStore) -> bool {
 	if !create_backup_cli(file) {
 		return false
 	}
-	content := entries_serialize(s)
-	defer delete(content)
 	if err := write_file_atomic(file, transmute([]byte)content); err != nil {
 		print_error("Failed to write %s: %v", file, err)
 		return false

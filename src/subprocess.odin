@@ -117,6 +117,54 @@ child_guard_end :: proc(active: bool) {
 	}
 }
 
+// Variables that point git at a repository or at its storage (compare
+// `git rev-parse --local-env-vars`). Inside a git hook or a `git rebase
+// --exec` they name the user's repository, not the plugin's. The ones that
+// carry configuration (GIT_CONFIG*) are left out: users set them on purpose.
+@(private = "file", rodata)
+GIT_REPO_ENV_VARS := [?]cstring {
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_COMMON_DIR",
+	"GIT_NAMESPACE",
+	"GIT_PREFIX",
+	"GIT_SHALLOW_FILE",
+	"GIT_GRAFT_FILE",
+	"GIT_IMPLICIT_WORK_TREE",
+}
+
+// True for a command line built by git_argv (plugin git). Any other git
+// command, such as the native prompt's, keeps the user's environment.
+@(private = "file")
+is_plugin_git_command :: proc(args: []string) -> bool {
+	if len(args) < 1 + len(GIT_SAFE_OPTS) || args[0] != "git" {
+		return false
+	}
+
+	for opt, i in GIT_SAFE_OPTS {
+		if args[1 + i] != opt {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Child side, between fork and exec: only posix calls, no allocation.
+@(private = "file")
+child_unset_git_repo_env :: proc "contextless" (plugin_git: bool) {
+	if !plugin_git {
+		return
+	}
+
+	for name in GIT_REPO_ENV_VARS {
+		posix.unsetenv(name)
+	}
+}
+
 // run_command runs a subprocess with the given arg array (no shell).
 // Returns true if the process exits with code 0, false otherwise.
 // Stdout and stderr are redirected to /dev/null.
@@ -142,6 +190,7 @@ run_command :: proc(args: []string) -> bool {
 	// Open /dev/null for redirecting stdout+stderr in child
 	devnull := posix.open("/dev/null", {.WRONLY})
 
+	plugin_git := is_plugin_git_command(args)
 	guarded := child_guard_begin(false)
 	pid := posix.fork()
 	if pid < 0 {
@@ -170,6 +219,7 @@ run_command :: proc(args: []string) -> bool {
 		// disable terminal prompting outright. Keeps `git clone`/`pull` from
 		// hanging on an unreachable or private remote.
 		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
+		child_unset_git_repo_env(plugin_git)
 		// Execute — execvp searches $PATH
 		posix.execvp(argv[0], raw_data(argv[:]))
 		// execvp only returns on failure — use _exit to avoid Odin atexit handlers
@@ -292,6 +342,7 @@ run_command_capture_stderr :: proc(args: []string) -> (ok: bool, stderr_text: st
 		return false, strings.clone("")
 	}
 
+	plugin_git := is_plugin_git_command(args)
 	guarded := child_guard_begin(true)
 	pid := posix.fork()
 	if pid < 0 {
@@ -312,6 +363,7 @@ run_command_capture_stderr :: proc(args: []string) -> (ok: bool, stderr_text: st
 			posix.close(devnull)
 		}
 		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
+		child_unset_git_repo_env(plugin_git)
 		posix.setsid()
 		posix.execvp(argv[0], raw_data(argv[:]))
 		posix._exit(127)
@@ -478,6 +530,7 @@ run_command_timeout :: proc(
 		return
 	}
 
+	plugin_git := is_plugin_git_command(args)
 	guarded := child_guard_begin(true)
 	pid := posix.fork()
 	if pid < 0 {
@@ -521,6 +574,7 @@ run_command_timeout :: proc(
 			}
 		}
 		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
+		child_unset_git_repo_env(plugin_git)
 		for i := 0; i < len(env_c); i += 2 {
 			posix.setenv(env_c[i], env_c[i + 1], false)
 		}

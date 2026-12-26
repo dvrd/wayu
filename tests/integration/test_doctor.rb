@@ -31,6 +31,7 @@ class DoctorIntegrationTest
       test_fix_dry_run_changes_nothing
       test_fix_keeps_variable_paths
       test_fix_keeps_relative_paths
+      test_fix_keeps_what_it_cannot_check
       test_fix_refuses_repeated_key
       test_toml_check_detects_malformed
       test_entries_check
@@ -172,6 +173,32 @@ class DoctorIntegrationTest
     ok = paths.keys == %w[nm bare] &&
          out.include?('1 missing') && out.include?('relative paths')
     check(ok, "#{out.lines.grep(/PATH|Removed|- /).join}\n#{paths}")
+  end
+
+  # A directory under a parent that cannot be searched is not "missing".
+  def test_fix_keeps_what_it_cannot_check
+    print "Test 5d: --fix keeps entries it cannot check... "
+    if Process.uid == 0
+      puts 'skipped: running as root'
+      return
+    end
+    vault = "#{@tmp_home}/vault"
+    locked = "#{vault}/inner/bin"
+    here = "#{@tmp_home}/unchecked_here"
+    FileUtils.mkdir_p([locked, here])
+    File.chmod(0, vault)
+    begin
+      write_entries(paths: { 'locked' => locked, 'gone' => '/nonexistent/wayu_doctor_test', 'here' => here })
+      seen, _ = run_wayu('doctor --no-color')
+      out, _ = run_wayu('doctor --fix --yes --no-color')
+      paths = store_map('paths')
+    ensure
+      File.chmod(0o700, vault)
+    end
+    row = seen.lines.grep(/PATH entries/).join
+    ok = row.include?('3 PATH entries') && row.include?('1 missing') &&
+         row.include?('1 could not be checked') && paths.keys == %w[locked here]
+    check(ok, "#{row}#{out.lines.grep(/PATH|Removed|- /).join}\n#{paths}")
   end
 
   # A repeated PATH key: the duplicate's deletion removed every entry of

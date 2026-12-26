@@ -140,10 +140,10 @@ script_lang_of :: proc(file_name: string, content: string) -> ^ScriptLang {
 	return nil
 }
 
-// Up to 4 KiB of the head of `path` (enough for a shebang and the binary
-// check). Temp-allocated; "" when unreadable.
+// The first SCRIPT_HEAD_BYTES bytes of `path` (enough for a shebang, the
+// binary check and the build header). Temp-allocated; "" when unreadable.
 @(private = "file")
-read_head :: proc(path: string, limit := 4096) -> string {
+read_head :: proc(path: string, limit := SCRIPT_HEAD_BYTES) -> string {
 	f, err := os.open(path)
 	if err != nil {
 		return ""
@@ -1062,6 +1062,9 @@ ScriptImportPlan :: struct {
 	// running an arbitrary command now and on every later build).
 	build_header: string,
 	needs_allow:  bool,
+	// The exact bytes `import` writes (converted, shebang added); every
+	// field above is decided from them. "" when skipped.
+	content:      string,
 }
 
 // Shebang paths that point inside a package manager's environment: the
@@ -1240,6 +1243,10 @@ script_is_console_scripts_stub :: proc(content: string) -> bool {
 }
 
 // Plan the import of `path` (filesystem checks + script_classify_content).
+// The head is read first only to skip what is not a script (a large binary is
+// never read whole). Everything about a file that is imported comes from the
+// one full read, as it will be stored: a new conversion belongs here, before
+// the build header is read.
 // `taken` holds names already used (existing scripts, earlier files).
 script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 	plan := ScriptImportPlan {
@@ -1258,7 +1265,26 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 		plan.reason = "not a regular file"
 		return plan
 	}
-	plan.name, plan.ext, plan.lang, plan.reason = script_classify_content(base, read_head(path))
+
+	_, _, _, plan.reason = script_classify_content(base, read_head(path))
+	if len(plan.reason) > 0 {
+		return plan
+	}
+
+	data, read_err := read_entire_file_capped(path, context.temp_allocator, SCRIPT_FILE_BYTES_MAX)
+	if read_err != nil {
+		plan.reason = "unreadable"
+		return plan
+	}
+
+	stored := string(data)
+	plan.crlf = script_shebang_has_cr(stored)
+	if plan.crlf {
+		stored, _ = strings.replace_all(stored, "\r\n", "\n", context.temp_allocator)
+	}
+
+	head := stored[:min(len(stored), SCRIPT_HEAD_BYTES)]
+	plan.name, plan.ext, plan.lang, plan.reason = script_classify_content(base, head)
 	if len(plan.reason) > 0 {
 		return plan
 	}
@@ -1273,14 +1299,14 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 		plan.reason = fmt.tprintf("a script named '%s' already exists", plan.name)
 		return plan
 	}
+
+	plan.build_header = script_build_header(stored)
+	plan.needs_allow = len(plan.build_header) > 0 && !script_build_is_preset(plan.build_header)
+
 	// No shebang (known extension only): an interpreted script needs one to
 	// run from bin/; use the interpreter on PATH.
-	head := read_head(path)
-	plan.build_header = script_build_header(head)
-	plan.needs_allow = len(plan.build_header) > 0 && !script_build_is_preset(plan.build_header)
-	plan.crlf = script_shebang_has_cr(head)
-	if !strings.has_prefix(head, "#!") {
-		if len(script_build_cmd(plan.lang, head)) == 0 {
+	if !strings.has_prefix(stored, "#!") {
+		if len(script_build_cmd(plan.lang, stored)) == 0 {
 			for cand in plan.lang.interpreters {
 				if p := script_find_on_path(cand); len(p) > 0 {
 					plan.add_shebang = p; break
@@ -1291,9 +1317,14 @@ script_plan_import :: proc(path: string, taken: []string) -> ScriptImportPlan {
 					"no shebang and no %s interpreter on PATH",
 					plan.lang.name,
 				)
+				return plan
 			}
+
+			stored = fmt.tprintf("#!%s\n%s", plan.add_shebang, stored)
 		}
 	}
+
+	plan.content = stored
 	return plan
 }
 
@@ -1445,22 +1476,18 @@ script_import_dest :: proc(plan: ScriptImportPlan) -> string {
 	return fmt.tprintf("%s/%s.%s", scripts_dir(), plan.name, plan.ext)
 }
 
-// Copy, build, then (unless keep_original) delete the original. Sets
-// plan.reason when anything fails; the original is then left untouched.
+// Write plan.content, build, then (unless keep_original) delete the
+// original. Sets plan.reason when anything fails; the original is then left
+// untouched.
 @(private = "file")
 script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
-	data, err := read_entire_file_capped(plan.path, context.temp_allocator, SCRIPT_FILE_BYTES_MAX)
-	if err != nil {
-		plan.reason = "unreadable"
+	// --allow-build was judged on plan.build_header: never store (and run)
+	// a file whose build command is another one.
+	if script_build_header(plan.content) != plan.build_header {
+		plan.reason = "internal error: build command changed after it was checked"
 		return
 	}
-	content := string(data)
-	if plan.crlf {
-		content, _ = strings.replace_all(content, "\r\n", "\n", context.temp_allocator)
-	}
-	if len(plan.add_shebang) > 0 {
-		content = fmt.tprintf("#!%s\n%s", plan.add_shebang, content)
-	}
+
 	dest := script_import_dest(plan^)
 	// lstat + O_EXCL|O_NOFOLLOW: a (dangling) symlink there is never
 	// written through.
@@ -1468,7 +1495,7 @@ script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
 		plan.reason = fmt.tprintf("%s already exists", dest)
 		return
 	}
-	if errno := create_file_exclusive(dest, content, 0o755); errno != .NONE {
+	if errno := create_file_exclusive(dest, plan.content, 0o755); errno != .NONE {
 		plan.reason = fmt.tprintf("cannot write %s (%s)", dest, create_file_error_text(errno))
 		return
 	}
@@ -1477,7 +1504,7 @@ script_import_one :: proc(plan: ^ScriptImportPlan, keep_original: bool) {
 		source = dest,
 		bin    = fmt.tprintf("%s/%s", scripts_bin_dir(), plan.name),
 		lang   = plan.lang,
-		build  = script_build_cmd(plan.lang, content),
+		build  = script_build_cmd(plan.lang, plan.content),
 	}
 	if !script_build(s, quiet = true) {
 		_ = os.remove(dest)

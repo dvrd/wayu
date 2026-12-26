@@ -77,6 +77,7 @@ jobs:
   test:
     name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +178,7 @@ jobs:
   sanitize:
     name: AddressSanitizer (integration)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
     - name: Checkout code
@@ -212,6 +214,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
     - name: Checkout code
@@ -228,6 +231,7 @@ jobs:
   release-check:
     name: Release Readiness
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
     - name: Checkout code
@@ -301,6 +305,7 @@ jobs:
   install-script:
     name: Install script on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     permissions:
       contents: read
       attestations: read   # gh attestation verify

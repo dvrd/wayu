@@ -541,24 +541,30 @@ test_restore_selects_backup :: proc(t: ^testing.T) {
 
 	testing.expect(t, wayu.restore_from_backup(target), "default restore")
 	testing.expect_value(t, read(target), "c\n")
-	// Second default restore: still c (skips the pre-restore copy of d).
+	// list now: pre-restore(d), c, b, a
+
+	// Second default restore: still c (skips the pre-restore copy of d). The
+	// file already holds it, so nothing changes, the list included.
 	testing.expect(t, wayu.restore_from_backup(target), "repeat restore")
 	testing.expect_value(t, read(target), "c\n")
+	testing.expect_value(t, backup_count(target), 4)
 
-	// list now: pre-restore(c), pre-restore(d), c, b, a  ->  #5 is "a".
-	testing.expect(t, wayu.restore_from_backup(target, "5"), "restore by index")
+	// #4 is "a".
+	testing.expect(t, wayu.restore_from_backup(target, "4"), "restore by index")
 	testing.expect_value(t, read(target), "a\n")
+	// list now: pre-restore(c), pre-restore(d), c, b, a
 
 	// Undo via the pre-restore snapshot (newest, #1).
 	testing.expect(t, wayu.restore_from_backup(target, "1"), "undo restore")
 	testing.expect_value(t, read(target), "c\n")
 
 	// Restores prune their own snapshots (OKAMI-273): still capped.
+	// list now: pre-restore(a), pre-restore(c), pre-restore(d), c, b
 	b := wayu.list_backups_for_file(target)
 	defer wayu.free_backup_infos(b)
 	testing.expect_value(t, len(b), wayu.BACKUP_KEEP_COUNT)
 
-	// By file name (the oldest kept: "c"), and a bad selector fails without writing.
+	// By file name (the oldest kept: "b"), and a bad selector fails without writing.
 	last := b[len(b) - 1]
 	_ = os.write_entire_file(target, transmute([]byte)string("e\n"))
 	testing.expect(
@@ -568,13 +574,13 @@ test_restore_selects_backup :: proc(t: ^testing.T) {
 			last.backup_file[strings.last_index(last.backup_file, "/") + 1:],
 		),
 	)
-	testing.expect_value(t, read(target), "c\n")
+	testing.expect_value(t, read(target), "b\n")
 	testing.expect(t, !wayu.restore_from_backup(target, "99"), "out of range")
 	testing.expect(t, !wayu.restore_from_backup(target, "nope"), "unknown file")
 	// Decimal digits only: "0x1" / "+1" are not #1.
 	testing.expect(t, !wayu.restore_from_backup(target, "0x1"), "hex index")
 	testing.expect(t, !wayu.restore_from_backup(target, "+1"), "signed index")
-	testing.expect_value(t, read(target), "c\n")
+	testing.expect_value(t, read(target), "b\n")
 }
 
 // OKAMI-273: repeated restores never exceed BACKUP_KEEP_COUNT, and neither
@@ -783,4 +789,297 @@ test_backup_dir_symlinks_and_mode :: proc(t: ^testing.T) {
 	wayu.backup_drop_secrets_companions()
 	testing.expect(t, os.exists(vfile), "the symlink target's files must survive")
 	testing.expect(t, !os.exists(wayu.backup_secrets_dir()), "the symlink itself is removed")
+}
+
+// Backups `file` has.
+@(private = "file")
+backup_count :: proc(file: string) -> int {
+	b := wayu.list_backups_for_file(file)
+	defer wayu.free_backup_infos(b)
+
+	return len(b)
+}
+
+// Contents of a file, "" when it cannot be read (temp-allocated).
+@(private = "file")
+file_text :: proc(path: string) -> string {
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	return string(data) if err == nil else ""
+}
+
+@(private = "file")
+put_text :: proc(path: string, text: string) {
+	_ = os.write_entire_file(path, transmute([]byte)text)
+}
+
+// What a separate wayu command does before it writes `file`.
+@(private = "file")
+backup_as_new_command :: proc(file: string) -> bool {
+	wayu.backup_run_reset()
+	return wayu.create_backup_cli(file)
+}
+
+// A command that changes nothing must not push older restore points out.
+@(test)
+test_backup_cli_skips_a_repeated_state :: proc(t: ^testing.T) {
+	dir := test_tmp("wayu-test-backup-repeat")
+	original_data := wayu.wayu.data
+	wayu.wayu.data = dir
+	os.remove_all(dir)
+	os.make_directory(dir)
+	defer {wayu.wayu.data = original_data; os.remove_all(dir)}
+
+	defer wayu.backup_run_reset()
+
+	target := fmt.tprintf("%s/file.txt", dir)
+
+	put_text(target, "v0\n")
+	testing.expect(t, backup_as_new_command(target))
+	testing.expect_value(t, backup_count(target), 1)
+	testing.expect(t, backup_as_new_command(target))
+	testing.expect_value(t, backup_count(target), 1)
+
+	put_text(target, "v1\n")
+	testing.expect(t, backup_as_new_command(target))
+	testing.expect_value(t, backup_count(target), 2)
+
+	// Back to v0: only the newest backup (v1) counts.
+	put_text(target, "v0\n")
+	testing.expect(t, backup_as_new_command(target))
+	testing.expect_value(t, backup_count(target), 3)
+	testing.expect(t, backup_as_new_command(target))
+	testing.expect_value(t, backup_count(target), 3)
+}
+
+// Backups stamped later than now (the clock was set back, or the data dir
+// came from another machine) must not get the new backup pruned at once.
+@(test)
+test_new_backup_survives_later_stamps :: proc(t: ^testing.T) {
+	dir := test_tmp("wayu-test-backup-later")
+	original_data := wayu.wayu.data
+	wayu.wayu.data = dir
+	os.remove_all(dir)
+	os.make_directory(dir)
+	defer {wayu.wayu.data = original_data; os.remove_all(dir)}
+
+	defer wayu.backup_run_reset()
+
+	target := fmt.tprintf("%s/file.txt", dir)
+
+	// Learn the name up to and including ".backup.".
+	put_text(target, "probe\n")
+	probe, ok := wayu.create_backup(target)
+	testing.expect(t, ok, "probe backup")
+	if !ok {
+		return
+	}
+	defer delete(probe)
+
+	MARK :: ".backup."
+	prefix := probe[:strings.last_index(probe, MARK) + len(MARK)]
+	os.remove(probe)
+
+	planted: [5]string
+	for &p, i in planted {
+		p = fmt.tprintf("%s2031-01-0%d_00-00-00.000000", prefix, i + 1)
+		put_text(p, fmt.tprintf("p%d\n", i + 1))
+	}
+	latest, _, stamp_ok := wayu.parse_backup_suffix("2031-01-05_00-00-00.000000")
+	testing.expect(t, stamp_ok)
+
+	put_text(target, "live\n")
+	testing.expect(t, backup_as_new_command(target))
+
+	b := wayu.list_backups_for_file(target)
+	defer wayu.free_backup_infos(b)
+
+	testing.expect_value(t, len(b), 5)
+	if len(b) > 0 {
+		testing.expect_value(t, file_text(b[0].backup_file), "live\n")
+		testing.expect(
+			t,
+			time.diff(latest, b[0].timestamp) > 0,
+			"stamped after every existing backup",
+		)
+	}
+	testing.expect(t, !os.exists(planted[0]), "the oldest backup is pruned")
+	for p in planted[1:] {
+		testing.expectf(t, os.exists(p), "%s must be kept", p)
+	}
+}
+
+@(test)
+test_restore_of_identical_backup_does_nothing :: proc(t: ^testing.T) {
+	dir := test_tmp("wayu-test-restore-same")
+	original_data := wayu.wayu.data
+	wayu.wayu.data = dir
+	os.remove_all(dir)
+	os.make_directory(dir)
+	defer {wayu.wayu.data = original_data; os.remove_all(dir)}
+
+	target := fmt.tprintf("%s/file.txt", dir)
+	for v in ([]string{"a\n", "b\n"}) {
+		put_text(target, v)
+		p, ok := wayu.create_backup(target)
+		testing.expect(t, ok)
+		delete(p)
+	}
+
+	testing.expect(t, wayu.restore_from_backup(target))
+	testing.expect_value(t, file_text(target), "b\n")
+
+	b := wayu.list_backups_for_file(target)
+	defer wayu.free_backup_infos(b)
+
+	testing.expect_value(t, len(b), 2)
+	for info in b {
+		testing.expect(t, !info.pre_restore, "no snapshot is taken")
+	}
+}
+
+@(test)
+test_restore_snapshot_only_for_a_new_state :: proc(t: ^testing.T) {
+	dir := test_tmp("wayu-test-restore-snapshot")
+	original_data := wayu.wayu.data
+	wayu.wayu.data = dir
+	os.remove_all(dir)
+	os.make_directory(dir)
+	defer {wayu.wayu.data = original_data; os.remove_all(dir)}
+
+	target := fmt.tprintf("%s/file.txt", dir)
+	for v in ([]string{"a\n", "b\n"}) {
+		put_text(target, v)
+		p, ok := wayu.create_backup(target)
+		testing.expect(t, ok)
+		delete(p)
+	}
+
+	// The newest backup already holds b: no snapshot.
+	testing.expect(t, wayu.restore_from_backup(target, "2"))
+	testing.expect_value(t, file_text(target), "a\n")
+	testing.expect_value(t, backup_count(target), 2)
+
+	// It does not hold a: snapshot first.
+	testing.expect(t, wayu.restore_from_backup(target, "1"))
+	testing.expect_value(t, file_text(target), "b\n")
+
+	b := wayu.list_backups_for_file(target)
+	defer wayu.free_backup_infos(b)
+
+	testing.expect_value(t, len(b), 3)
+	if len(b) > 0 {
+		testing.expect(t, b[0].pre_restore, "the newest is the snapshot")
+		testing.expect_value(t, file_text(b[0].backup_file), "a\n")
+	}
+}
+
+// plugins.json gets new check times on every plugin command: they alone are
+// not a new state. The rule is for that file only.
+@(test)
+test_backup_ignores_plugin_bookkeeping :: proc(t: ^testing.T) {
+	SAMPLE :: `{
+  "version": "1.0",
+  "last_updated": "2026-01-01T00:00:00Z",
+  "plugins": [
+    {
+      "name": "p",
+      "git": {
+        "commit": "aaaaaaa",
+        "last_checked": "2026-01-01T00:00:00Z",
+        "remote_commit": "aaaaaaa"
+      }
+    }
+  ]
+}
+`
+
+	dir := test_tmp("wayu-test-backup-plugins")
+	original_data := wayu.wayu.data
+	wayu.wayu.data = dir
+	os.remove_all(dir)
+	os.make_directory(dir)
+	defer {wayu.wayu.data = original_data; os.remove_all(dir)}
+
+	defer wayu.backup_run_reset()
+
+	checked, _ := strings.replace_all(
+		SAMPLE,
+		"2026-01-01T00:00:00Z",
+		"2026-02-02T00:00:00Z",
+		context.temp_allocator,
+	)
+	checked, _ = strings.replace_all(
+		checked,
+		`"remote_commit": "aaaaaaa"`,
+		`"remote_commit": "ccccccc"`,
+		context.temp_allocator,
+	)
+	updated, _ := strings.replace_all(
+		checked,
+		`"commit": "aaaaaaa"`,
+		`"commit": "bbbbbbb"`,
+		context.temp_allocator,
+	)
+
+	Case :: struct {
+		name: string,
+		want: [3]int,
+	}
+
+	for c in ([]Case{{"plugins.json", {1, 1, 2}}, {"other.json", {1, 2, 3}}}) {
+		file := fmt.tprintf("%s/%s", dir, c.name)
+		for text, i in ([]string{SAMPLE, checked, updated}) {
+			put_text(file, text)
+			testing.expect(t, backup_as_new_command(file))
+			n := backup_count(file)
+			testing.expectf(t, n == c.want[i], "%s step %d: %d backups", c.name, i + 1, n)
+		}
+	}
+}
+
+// entries.json and secrets.json are one state: a new secrets.json alone is a
+// new restore point.
+@(test)
+test_backup_of_entries_counts_the_secrets_copy :: proc(t: ^testing.T) {
+	dir := test_tmp("wayu-test-backup-entries-secrets")
+	original_data := wayu.wayu.data
+	wayu.wayu.data = dir
+	os.remove_all(dir)
+	os.make_directory(dir)
+	defer {wayu.wayu.data = original_data; os.remove_all(dir)}
+
+	defer wayu.backup_run_reset()
+
+	entries := wayu.entries_file_path()
+	secrets := fmt.tprintf("%s/secrets.json", dir)
+	put_text(entries, `{"version":1,"paths":[],"aliases":[],"env":[]}` + "\n")
+	put_text(secrets, "s1")
+
+	testing.expect(t, backup_as_new_command(entries))
+	testing.expect_value(t, backup_count(entries), 1)
+	testing.expect(t, backup_as_new_command(entries))
+	testing.expect_value(t, backup_count(entries), 1)
+
+	expect_companions :: proc(t: ^testing.T, entries: string, want: []string) {
+		b := wayu.list_backups_for_file(entries)
+		defer wayu.free_backup_infos(b)
+
+		testing.expect_value(t, len(b), len(want))
+		if len(b) != len(want) {
+			return
+		}
+		for info, i in b {
+			companion := wayu.backup_secrets_companion(info.backup_file)
+			testing.expect(t, os.exists(companion), "companion exists")
+			testing.expect_value(t, file_text(companion), want[i])
+		}
+	}
+
+	put_text(secrets, "s2")
+	testing.expect(t, backup_as_new_command(entries))
+	expect_companions(t, entries, {"s2", "s1"})
+
+	os.remove(secrets)
+	testing.expect(t, backup_as_new_command(entries))
+	expect_companions(t, entries, {"", "s2", "s1"})
 }

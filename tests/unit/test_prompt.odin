@@ -324,7 +324,7 @@ test_prompt_default_separators_and_username :: proc(t: ^testing.T) {
 		defer wayu.destroy_full_prompt_config(&cfg)
 		out := wayu.generate_full_prompt(cfg)
 		defer delete(out)
-		testing.expect(t, strings.contains(out, `%~%f "`), "dir followed by a space")
+		testing.expect(t, strings.contains(out, `%~%b%f "`), "dir followed by a space")
 		testing.expect(t, strings.contains(out, `result+="on %`), "git branch prefixed with 'on '")
 		testing.expect(
 			t,
@@ -673,4 +673,77 @@ toggle_key = "^X'; touch pwn"
 	defer delete(code2)
 	testing.expect(t, strings.contains(code2, `    bind \cg _wayu_toggle_prompt`), "^G -> \\cg")
 	testing.expect(t, !strings.contains(code2, "fish_vi_key_bindings"), "no vi mode by default")
+}
+
+// Each style word is started and ended around its own text only.
+@(test)
+test_prompt_zsh_styles_open_and_close :: proc(t: ^testing.T) {
+	cases := [][2]string {
+		{"[x](cyan)", "%F{6}x%f"},
+		{"[x](bold)", "%Bx%b"},
+		{"[x](cyan bold)", "%F{6}%Bx%b%f"},
+		{"[x](bold underline)", "%B%Ux%u%b"},
+		{"[x](italic)", "%{\x1b[3m%}x%{\x1b[23m%}"},
+		{"[x](dim red)", "%{\x1b[2m%}%F{1}x%f%{\x1b[22m%}"},
+		{"[x](242)", "%F{242}x%f"},
+		{"[x](nonsense)", "x"},
+		{"a[x](bold)b", "a%Bx%bb"},
+	}
+	for c in cases {
+		out := wayu.dsl_to_zsh_format(c[0])
+		defer delete(out)
+
+		testing.expect_value(t, out, c[1])
+	}
+
+	cfg := wayu.parse_full_prompt_config(
+		"[prompt]\nenabled = true\nformat = \"[{dir}](underline italic){character} \"\n",
+	)
+	defer wayu.destroy_full_prompt_config(&cfg)
+	out := wayu.generate_full_prompt(cfg)
+	defer delete(out)
+
+	testing.expect(t, !strings.contains(out, "%3m"), "no host name escape for italic")
+	testing.expect(t, !strings.contains(out, "%2m"), "no host name escape for dim")
+	testing.expect(
+		t,
+		strings.contains(out, "  result+=\"%{\x1b[23m%}%u\"\n"),
+		"token style ended in reverse order",
+	)
+}
+
+// The case arms of {language_context} follow the file order, so the
+// generated code is the same on every build.
+@(test)
+test_prompt_zsh_contexts_in_file_order :: proc(t: ^testing.T) {
+	cfg := wayu.parse_full_prompt_config(
+		`[prompt]
+enabled = true
+format = "{language_context}{character} "
+
+[prompt.contexts]
+c1 = { format = "c1 ", detect = ["c1.txt"] }
+c2 = { format = "c2 ", detect = ["c2.txt"] }
+c3 = { format = "c3 ", detect = ["c3.txt"] }
+c4 = { format = "c4 ", detect = ["c4.txt"] }
+c5 = { format = "c5 ", detect = ["c5.txt"] }
+c6 = { format = "c6 ", detect = ["c6.txt"] }
+c7 = { format = "c7 ", detect = ["c7.txt"] }
+c8 = { format = "c8 ", detect = ["c8.txt"] }
+`,
+	)
+	defer wayu.destroy_full_prompt_config(&cfg)
+	out := wayu.generate_full_prompt(cfg)
+	defer delete(out)
+
+	arms := [?]string{"c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"}
+	last := -1
+	for name in arms {
+		arm := strings.concatenate({"    ", name, ") result+="})
+		defer delete(arm)
+
+		at := strings.index(out, arm)
+		testing.expectf(t, at > last, "arm %s out of order (at %d, previous %d)", name, at, last)
+		last = at
+	}
 }

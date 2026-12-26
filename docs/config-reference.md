@@ -213,12 +213,14 @@ After parsing, `wayu toml validate` also checks:
 | `[shell] type` (case-insensitive) is zsh, bash or fish | `Invalid shell: unknown (must be zsh, bash, or fish)` |
 | No `[paths]`, `[aliases]` or `[env]` (in any form): those entries live in `entries.json` | `Validation failed: line 4: [env] is not read from wayu.toml: its entries are managed with 'wayu const add' (stored in <data>/entries.json); move them there and delete the table` |
 | `shell`, `settings`, `tools`, `prompt` are tables (`[tools]`, not `[[tools]]` or `tools = ...`) | `Validation failed: line 1: [[tools]]: tools must be a table ([tools]), not an array of tables` |
+| Every key wayu reads has the type its table in this document gives (boolean, string, array of strings, table) | `Validation failed: line 5: settings.lazy_compinit must be true or false` |
 
 Keys and tables wayu does not read are warnings, not errors (see [Keys wayu
 does not read](#keys-wayu-does-not-read)).
 
-It does not check `[tools]` args (`wayu build` does) or `[prompt]`. Exit
-status: `0` valid, `65` invalid, `78` before `wayu init`.
+The types of `[tools]` and `[prompt]` keys are checked too; `[tools]` args
+are checked by `wayu build`, and the content of prompt formats is not
+checked. Exit status: `0` valid, `65` invalid, `78` before `wayu init`.
 
 ### `[shell]`
 
@@ -520,7 +522,8 @@ styled (`[text](style)` is literal there); use module formats for that.
 words `bold`, `italic`, `underline`, `dim`, a color name (`black`, `red`,
 `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `orange`, `pink`,
 `purple`, `gray`/`grey`, `lime`, `teal`) or a 256-color number (`242`).
-Unknown words are ignored.
+Unknown words are ignored. A style applies to its own bracketed text only: it
+ends where the `]` text ends.
 
 **Module formats** use the `[text](style)` syntax plus the module's
 variables. Config text is always literal: `$(...)` in it never runs.
@@ -579,6 +582,9 @@ kotlin = { format = "kt ", detect = ["*.kt", "build.gradle.kts"] }
 ```
 
 One line per project type: `name = { format = "...", detect = [...] }`.
+
+A context may also be written as its own table,
+`[prompt.contexts.<name>]`, with `format` and `detect` keys.
 
 | Field | Meaning |
 |---|---|
@@ -883,7 +889,8 @@ into `core.<ext>`. They are not read from `wayu.toml`; a `[paths]`,
 - **Writes** are atomic (temp file + rename, symlinks kept), under the lock
   shared by concurrent wayu commands, owner-only (`0600`), pretty-printed with
   one entry per line, in stable order: a write changes only the entries it
-  touches. Each write is backed up first (`wayu backup restore entries`).
+  touches. The state before a write is backed up first, unless the newest
+  backup already holds it (`wayu backup restore entries`).
 - **Reading is strict.** A missing file is an empty store. Anything else
   must be exactly one JSON document (nothing after it, no trailing commas, no
   key twice in an object, valid UTF-8, no NUL character) that fits the table

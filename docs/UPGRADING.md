@@ -6,6 +6,103 @@ section after its version and publishes it as the GitHub release's
 `BREAKING CHANGE:` footers. 4.4.3 and 4.4.4 shipped behavior changes as patch
 releases, so they are listed here too.
 
+## Unreleased
+
+- **`wayu toml validate` and `wayu doctor` report a value of the wrong type
+  in `wayu.toml`.** For a value such as `lazy_compinit = "true"` (a string
+  where a boolean is read), `toml validate` now exits 65 and `doctor` reports
+  an error (exit 78). Set each value to the type shown in the diagnostic.
+- **wayu no longer saves an `entries.json` it would refuse to read.** A
+  command whose result breaks a rule of the file (a directory containing `:`,
+  a refused alias name, a duplicate) now fails with the reason and writes
+  nothing. `wayu path add bin` from a directory whose path contains `:` exits
+  65 with `Cannot add …: a PATH entry cannot contain ':' or a line break`.
+  Earlier versions saved the file, and every command then exited 78 until
+  `wayu backup restore entries`.
+- **A script's `wayu: build =` header counts only within the file's first
+  4096 bytes** (and first 20 lines, as before). `wayu script import` looked
+  for it in the whole file but checked only the first 4096 bytes, so a header
+  further down ran its command without `--allow-build`, and `--dry-run` did
+  not show it. Such a header is now ignored: move it to the top of the file.
+- **`wayu script import` checks a file as it will be stored**, after CRLF line
+  endings are converted to LF. A header that comes within the first 4096
+  bytes only through that conversion now makes `import` exit 64 without
+  `--allow-build`; review the command, then pass the flag.
+- **Plugin commands run git only in the plugin's own checkout.** `GIT_DIR`,
+  `GIT_WORK_TREE` and the related variables in the environment no longer
+  redirect them, and a checkout without its own `.git` fails instead of using
+  a repository in a parent directory. `wayu plugin update NAME` of an entry
+  without a checkout exits 66 with `Plugin 'NAME' has no checkout; run: wayu
+  plugin restore`; `--all` lists it as failed, updates the others and exits
+  74, also with `--dry-run`. In these cases earlier versions could
+  fast-forward or reset another repository and report `✓ Updated`.
+- **`wayu init` no longer adds its line again when a startup file already
+  loads wayu.** It prints `wayu is already loaded by <file>` instead. Earlier
+  versions appended a copy on every run in a terminal; remove the extra copies
+  by hand (one line is enough). The prompt now accepts `yes` too.
+- **`wayu init` exits non-zero when it fails on the rc file.** It exits 66
+  when the file cannot be read and 74 when it cannot be backed up or written,
+  instead of 0. A `--template` given with that run is then not applied.
+- **fish's config is read from `$XDG_CONFIG_HOME/fish` when that variable is
+  set.** `wayu init` and `wayu doctor` then use that directory instead of
+  `~/.config/fish`, as fish does.
+- **`wayu optimize` moves only whole statements wayu can hold.** It now
+  leaves in place a line that continues the previous line's `&&`, `||` or
+  `|` (and the line it continues); lines of a function body or loop it used
+  to misread (a quoted brace in the body, a body on the line after `name()`,
+  zsh `foreach … end`); and a line whose entry wayu refuses, such as
+  `alias time=…`, which used to fail the whole run with exit 74. A line an
+  earlier version moved by mistake is now an unconditional entry in wayu:
+  look for it with `wayu const list` and `wayu alias list`, and compare with
+  the startup file's backup (`wayu backup list`).
+- **`wayu optimize` moves a line only when it keeps its shells and its
+  priority.** It now leaves in place: every line when wayu is loaded under a
+  condition (`[[ … ]] && source …`, inside an `if`, `zsh-defer`); the lines
+  of a file that shells without wayu also read (`.bashrc` when
+  `.bash_profile` loads wayu, `.zlogin` when `.zshrc` does); a line that
+  appends a directory to `PATH` or `fpath`, which wayu would put in front;
+  and, in bash, lines of a function whose body has a `}` that is not a
+  closing brace (`echo }`). These lines keep working where they are, and
+  `wayu optimize` says why it leaves the first two kinds. A line an earlier
+  version moved in one of these situations is now in wayu and may apply in
+  other shells or with another priority than before: compare
+  `wayu path list`, `wayu const list`, `wayu alias list` and
+  `wayu completions fpath` with the startup file's backup
+  (`wayu backup list`).
+- **The 5 backups wayu keeps of a file are distinct restore points.** A
+  command that changes nothing (the same `wayu alias add` again,
+  `wayu plugin check` with nothing new) no longer adds a backup equal to the
+  newest one, which used to push the older ones out; `wayu backup list` can
+  show fewer backups than before. For `plugins.json` the check times and
+  remote commits are not compared; for `entries.json` the copy of
+  `secrets.json` counts too.
+- **A new backup is always the newest and is kept.** When existing backups
+  are stamped later than now (the clock was set back, or the data dir comes
+  from another machine), the new one is stamped one microsecond after the
+  newest of them. It used to be deleted by the command that made it.
+- **`wayu backup restore` does nothing when the file already equals the
+  backup.** It prints `… already matches backup …; nothing to restore` and
+  exits 0. It used to take a `pre-restore` snapshot each time. A restore also
+  takes no snapshot when the newest backup already holds the current file.
+- **The zsh prompt renders `italic` and `dim`, and ends every style with its
+  text.** `italic` and `dim` printed the host name. `bold` and `underline`
+  stayed on after their text, so text after a bold part, such as `on` in the
+  default prompt, is no longer bold. With `[prompt.contexts]`, every build now
+  writes the same `core.zsh`, so `wayu export --check` no longer reports a
+  current turbo file as outdated. Nothing to do; `wayu export` refreshes a
+  turbo file.
+- **`wayu path clean` and `wayu doctor --fix` remove a PATH entry only when
+  the system says its directory does not exist.** An entry they cannot check
+  (for example under a directory you may not read) stays and is reported
+  (`Could not check …`, `N could not be checked`). Earlier versions removed
+  it as missing; such an entry can be brought back with
+  `wayu backup restore path`.
+- **A config file that is not a regular file is reported instead of waited
+  for.** A `wayu.toml`, `hooks.conf` or other config file that is a FIFO, a
+  device or a directory is reported (`Failed to read file … not a regular
+  file`) and the command goes on as for an unreadable file. Earlier versions
+  waited forever on a FIFO.
+
 ## 16.0.0
 
 - **The native shell refuses a line whose aliases expand past a limit.** An

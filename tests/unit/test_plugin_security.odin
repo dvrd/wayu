@@ -9,6 +9,7 @@ import wayu "../../src"
 import "core:c/libc"
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -75,6 +76,26 @@ teardown_sandbox :: proc(root: string, old_config: string, old_data: string) {
 write_plugins_json :: proc(content: string) {
 	path := fmt.tprintf("%s/plugins.json", wayu.wayu.data)
 	_ = os.write_entire_file(path, transmute([]byte)content)
+}
+
+// A git command in a checkout names that repository, so git searches no
+// parent directory and takes none from the environment.
+@(test)
+test_git_repo_argv_names_the_repository :: proc(t: ^testing.T) {
+	argv := wayu.git_repo_argv("/d/p", "status")
+	want := [?]string {
+		"git",
+		"-c",
+		"core.fsmonitor=false",
+		"-c",
+		"core.hooksPath=/dev/null",
+		"--git-dir=/d/p/.git",
+		"--work-tree=/d/p",
+		"-C",
+		"/d/p",
+		"status",
+	}
+	testing.expect(t, slice.equal(argv, want[:]), fmt.tprintf("argv: %v", argv))
 }
 
 // --- OKAMI-226: removal never follows symlinks --------------------------

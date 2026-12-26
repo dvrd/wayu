@@ -6,41 +6,64 @@ import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
 // Convert a wayu style string (e.g. "bold green", "red italic", "242")
-// into zsh prompt escapes (e.g. "%B%F{2}", "%F{1}%3m", "%F{242}").
-style_to_zsh :: proc(style: string) -> string {
+// into the zsh prompt escapes that start it (e.g. "%B%F{2}") and end it, in
+// reverse order ("%f%b"). zsh has no escape for italic or dim: they are raw
+// sequences inside %{...%}. Unknown words are ignored. The caller frees both.
+style_to_zsh :: proc(style: string) -> (start: string, end: string) {
 	b: strings.Builder
 	strings.builder_init(&b)
 	defer strings.builder_destroy(&b)
+
+	ends := make([dynamic]string)
+	defer delete(ends)
+
 	tokens := strings.split(style, " ")
 	defer delete(tokens)
+
 	for token in tokens {
 		t := strings.trim_space(token)
 		if len(t) == 0 {
 			continue
 		}
+
 		switch t {
 		case "bold":
 			strings.write_string(&b, "%B")
+			append(&ends, "%b")
 		case "italic":
-			strings.write_string(&b, "%3m")
+			strings.write_string(&b, "%{\x1b[3m%}")
+			append(&ends, "%{\x1b[23m%}")
 		case "underline":
 			strings.write_string(&b, "%U")
+			append(&ends, "%u")
 		case "dim":
-			strings.write_string(&b, "%2m")
+			strings.write_string(&b, "%{\x1b[2m%}")
+			append(&ends, "%{\x1b[22m%}")
 		case:
 			num := color_name_to_num(t)
 			if num >= 0 {
 				strings.write_string(&b, "%F{")
 				strings.write_int(&b, num)
 				strings.write_string(&b, "}")
+				append(&ends, "%f")
 			} else if all_digits(t) {
 				strings.write_string(&b, "%F{")
 				strings.write_string(&b, t)
 				strings.write_string(&b, "}")
+				append(&ends, "%f")
 			}
 		}
 	}
-	return strings.clone(strings.to_string(b))
+
+	e: strings.Builder
+	strings.builder_init(&e)
+	defer strings.builder_destroy(&e)
+
+	#reverse for suffix in ends {
+		strings.write_string(&e, suffix)
+	}
+
+	return strings.clone(strings.to_string(b)), strings.clone(strings.to_string(e))
 }
 
 color_name_to_num :: proc(name: string) -> int {
@@ -118,11 +141,14 @@ dsl_to_zsh_format :: proc(format: string) -> string {
 		rparen += lparen
 		text := strings.trim_space(format[lbracket + 1:rbracket])
 		style_str := strings.trim_space(format[lparen + 1:rparen])
-		zsh := style_to_zsh(style_str)
-		defer delete(zsh)
-		strings.write_string(&b, zsh)
+		style_start, style_end := style_to_zsh(style_str)
+		defer delete(style_start)
+
+		defer delete(style_end)
+
+		strings.write_string(&b, style_start)
 		strings.write_string(&b, text)
-		strings.write_string(&b, "%f")
+		strings.write_string(&b, style_end)
 		i = rparen + 1
 	}
 	return strings.clone(strings.to_string(b))
@@ -464,7 +490,12 @@ generate_prompt_token :: proc(builder: ^strings.Builder, cfg: PromptConfigFull, 
 	} else if name == "language_context" || name == "context_icon" {
 		// Render per-language format from [prompt.contexts], fallback to shell name
 		fmt.sbprintln(builder, `  case "$_WAYU_CONTEXT" in`)
-		for lang, fmt_str in cfg.context_formats {
+		for lang in cfg.context_order {
+			fmt_str, has := cfg.context_formats[lang]
+			if !has {
+				continue
+			}
+
 			// $version -> async-fetched version string
 			rendered := prompt_render_module(fmt_str, {{`\$version`, PROMPT_CONTEXT_VER}})
 			strings.write_string(builder, `    `)
@@ -655,8 +686,11 @@ generate_full_prompt :: proc(cfg: PromptConfigFull) -> string {
 							style_str := strings.trim_space(part[close_bracket + 3:close_paren])
 
 							// Emit style start
-							token_style := style_to_zsh(style_str)
+							token_style, token_style_end := style_to_zsh(style_str)
 							defer delete(token_style)
+
+							defer delete(token_style_end)
+
 							fmt.sbprint(&builder, `  result+="`)
 							fmt.sbprint(&builder, token_style)
 							fmt.sbprintln(&builder, `"`)
@@ -665,7 +699,9 @@ generate_full_prompt :: proc(cfg: PromptConfigFull) -> string {
 							generate_prompt_token(&builder, cfg, token_name)
 
 							// Emit style end
-							fmt.sbprintln(&builder, `  result+="%f"`)
+							fmt.sbprint(&builder, `  result+="`)
+							fmt.sbprint(&builder, token_style_end)
+							fmt.sbprintln(&builder, `"`)
 
 							pos = close_paren + 1
 							continue

@@ -44,6 +44,7 @@ User docs: [README.md](README.md) (install, shell setup, upgrade), [docs/cli.md]
 ./build_it install      # Install to /usr/local/bin ($PREFIX/bin; copies through sudo when not writable); refuses if Homebrew manages wayu (--force)
 
 # Test
+# Each test command has a time limit (unit 20 min, Odin integration 30, each Ruby suite 15); WAYU_TEST_TIME_LIMIT=<seconds> overrides it
 ./build_it test         # Unit tests (runs tests/unit/; leaks/bad frees fail; output + failed names shown)
 ./build_it test test_wayu.test_x,test_wayu.test_y   # run only these tests
 

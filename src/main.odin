@@ -635,10 +635,10 @@ print_init_dry_run :: proc(shell: ShellType, ext: string) {
 	rc_file_path := get_rc_file_path(shell)
 	defer delete(rc_file_path)
 
-	if data, err := read_entire_file_capped(rc_file_path, context.allocator); err == nil {
-		defer delete(data)
+	if wayu_loading_startup_file(shell) == "" {
+		if data, err := read_entire_file_capped(rc_file_path, context.allocator); err == nil {
+			defer delete(data)
 
-		if !strings.contains(string(data), "wayu/init") {
 			append(
 				&notes,
 				fmt.tprintf(
@@ -713,7 +713,25 @@ print_init_next_step :: proc(comment: string, command: string) {
 	help_examples("Next steps", []Help_Example{{comment, command}})
 }
 
+// The first startup file of `shell` that already loads wayu, "" when none.
+// A file that cannot be read is skipped. Temp-allocated.
+wayu_loading_startup_file :: proc(shell: ShellType) -> string {
+	for path in shell_startup_files(shell, context.temp_allocator) {
+		data, err := read_entire_file_capped(path, context.temp_allocator)
+		if err == nil && rc_loads_wayu(string(data)) {
+			return path
+		}
+	}
+
+	return ""
+}
+
 update_shell_rc :: proc(shell: ShellType, ext: string) {
+	if loader := wayu_loading_startup_file(shell); loader != "" {
+		print_success("wayu is already loaded by %s", optimize_tilde(loader))
+		return
+	}
+
 	rc_file_path := get_rc_file_path(shell)
 	defer delete(rc_file_path)
 
@@ -734,17 +752,11 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 	data, read_err := read_entire_file_capped(rc_file_path, context.allocator)
 	if read_err != nil {
 		print_error_simple("Failed to read %s", rc_file_path)
-		return
+		wayu_exit(EXIT_NOINPUT)
 	}
 	defer delete(data)
 
 	content := string(data)
-
-	// Check if wayu is already sourced
-	if strings.contains(content, "wayu/init") {
-		print_success("Wayu is already initialized in your shell RC file")
-		return
-	}
 
 	// Ask user if they want to update (only if stdin is a TTY)
 	print_success("Wayu setup is complete!")
@@ -757,7 +769,7 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	fmt.printfln(" Would you like to add wayu to your %s? [Y/n]: ", rc_file_path)
 
-	input_buf: [10]byte
+	input_buf: [256]byte
 	n, err := os.read(os.stdin, input_buf[:])
 	if err != nil {
 		print_init_next_step(manual, source_line)
@@ -766,7 +778,7 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 
 	response := strings.trim_space(string(input_buf[:n]))
 
-	if response == "" || response == "y" || response == "Y" {
+	if response == "" || strings.equal_fold(response, "y") || strings.equal_fold(response, "yes") {
 		// Append to RC file
 		new_content := fmt.aprintf("%s\n# Wayu shell configuration\n%s\n", content, source_line)
 		defer delete(new_content)
@@ -775,13 +787,14 @@ update_shell_rc :: proc(shell: ShellType, ext: string) {
 		// restorable copy.
 		if !create_backup_cli(rc_file_path) {
 			print_init_next_step(manual, source_line)
-			return
+			wayu_exit(EXIT_IOERR)
 		}
 
 		write_err := write_file_atomic(rc_file_path, transmute([]byte)new_content)
 		if write_err != nil {
 			print_error_simple("Failed to write to %s", rc_file_path)
-			return
+			print_init_next_step(manual, source_line)
+			wayu_exit(EXIT_IOERR)
 		}
 
 		print_success("Successfully added wayu to %s", rc_file_path)
