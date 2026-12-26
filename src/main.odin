@@ -1160,12 +1160,18 @@ handle_build_command :: proc(action: Action) {
 		wayu_exit(EXIT_CONFIG)
 	}
 
+	from_prompt := os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1"
 	// [paths]/[aliases]/[env] left in wayu.toml are not read: say so on
 	// every build, or a hand edit there vanishes silently (OKAMI-333).
 	if content, rerr := read_entire_file_capped(toml_path, context.temp_allocator); rerr == nil {
-		for msg in toml_moved_table_warnings(string(content)) {
+		moved := toml_moved_table_warnings(string(content))
+		for msg in moved {
 			print_warning("%s", msg)
 		}
+
+		// Manual builds warn and continue. The prompt keeps the last good
+		// runtime and must not repeat the first warning during validation.
+		if from_prompt && len(moved) > 0 do wayu_exit(EXIT_CONFIG)
 	}
 
 	// Regenerate the files init.<ext> sources (core/path_sync/lazy/...) for
@@ -1178,7 +1184,6 @@ handle_build_command :: proc(action: Action) {
 	// the foreground: compiling there froze the prompt (a Swift script took
 	// ~10 s, OKAMI-308). It hands stale scripts to a background
 	// `wayu script build` instead.
-	from_prompt := os.get_env("WAYU_PROMPT_HOOK", context.temp_allocator) == "1"
 	if from_prompt {
 		scripts_build_stale_in_background()
 	} else {
