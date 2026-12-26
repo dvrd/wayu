@@ -61,6 +61,7 @@ class SecretsStoreIntegrationTest
       test_rekey
       test_rekey_symlink
       test_rekey_crash_recovery
+      test_restore_during_rekey
       test_rekey_recovery_waits_for_lock
       test_lock
       test_lock_every_cache_dir
@@ -520,6 +521,27 @@ class SecretsStoreIntegrationTest
     out_b, err_b, st_b = w('const get FAKE_TOKEN')
     b_ok = st_b.success? && out_b.chomp == TOKEN && !File.exist?(pending) && File.read(store) == s1
     check('rekey not recovered', st.success? && a_ok && b_ok, "#{err} a=#{a_ok} #{err_a} b=#{b_ok} #{err_b}")
+  end
+
+  def test_restore_during_rekey
+    print 'Restore refuses a companion invalidated by an interrupted rekey... '
+    w('alias add pending_rotation true')
+    entries = "#{@data_dir}/entries.json"
+    saved_entries = File.binread(entries)
+    backup = Dir.glob("#{@data_dir}/backup/entries.json.backup.*").max
+    companion = "#{@data_dir}/backup/secrets/#{File.basename(backup)}"
+    previous = File.binread(store)
+    _, err, st = w('secrets rekey')
+    current = File.binread(store)
+    FileUtils.mkdir_p(File.dirname(companion), mode: 0o700)
+    File.write(companion, previous, perm: 0o600)
+    File.write("#{store}.rekey", current, perm: 0o600)
+    File.binwrite(store, previous)
+    _, why, restore = w('backup restore entries 1 --yes')
+    ok = st.success? && !restore.success? && why.include?('interrupted rekey') &&
+         !File.exist?("#{store}.rekey") && File.binread(entries) == saved_entries &&
+         File.binread(store) == current && w('const get FAKE_TOKEN').first.chomp == TOKEN
+    check('stale companion restored', ok, "#{err} #{why}")
   end
 
   # Recovery only runs under the config lock (a running rekey holds it), so a
