@@ -46,6 +46,7 @@ native_stop_list :: proc(s: ^Native_Session) -> bool {
 }
 
 Native_Session :: struct {
+	sensitive:                                                 bool,
 	tty:                                                       posix.FD,
 	pid:                                                       posix.pid_t,
 	eval_depth:                                                int,
@@ -965,7 +966,7 @@ native_cd :: proc(s: ^Native_Session, directory: string) -> int {
 	native_forget(&s.locals, "OLDPWD")
 	_ = os.set_env("OLDPWD", old)
 	_ = os.set_env("PWD", new_dir)
-	if s.jump_hook == "pwd" && new_dir != old {
+	if s.terminal && s.jump_hook == "pwd" && new_dir != old {
 		native_jump_record(new_dir)
 	}
 
@@ -1137,6 +1138,10 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		if failed {
 			break
 		}
+		if s.terminal && native_history_sensitive_args(args[:]) {
+			s.sensitive = true
+		}
+
 		only := len(args) == 0
 		name := ""
 		if !only {
@@ -1656,13 +1661,14 @@ run_native_shell :: proc(
 				intrinsics.volatile_store(&native_interrupted, false)
 				// A change made while the prompt waited applies to this line.
 				native_reload_if_changed(&s)
+				s.sensitive = false
 				started := time.now()
 				native_eval_at(&s, line, {"", 1})
 				// Recorded once it has run, so the record carries its outcome,
 				// and written after the next prompt is drawn.
 				native_history_defer(
 					&history,
-					"" if native_history_is_sensitive(line) else line,
+					"" if s.sensitive || native_history_is_sensitive(line) else line,
 					{
 						time = time.to_unix_seconds(started),
 						duration_ms = i64(time.duration_milliseconds(time.since(started))),

@@ -1187,6 +1187,7 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 		fmt.tprintf("%s/wayu.toml", cfg),
 		"[secrets]\nbackend = \"file\"\n\n[autosuggest]\naccept_keybind = \"ctrl+m\"\n",
 	)
+	checked_cli(t, cli, "alias", "add", "save_demo", "wayu const add DEMO_TWO --secret")
 	history := fmt.tprintf("%s/history.jsonl", data)
 	fd, pid := start_native_pty(t, cli)
 	defer {
@@ -1197,8 +1198,15 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 	}
 
 	expect_text(t, fd, "wayu> ")
-	send(t, fd, "wayu const add DEMO_TOKEN plain-value-123 --secret\r")
-	expect_text(t, fd, "wayu> ")
+	for line in ([]string {
+			"wayu const add DEMO_TOKEN plain-value-123 --secret",
+			"save_demo plain-value-123",
+			"env X=1 wayu const add DEMO_THREE plain-value-123 --run-only",
+		}) {
+		send(t, fd, fmt.tprintf("%s\r", line))
+		expect_text(t, fd, "\x1b[?2004l")
+		expect_text(t, fd, "wayu> ")
+	}
 	send(t, fd, "echo after\r")
 	expect_text(t, fd, "after\r\n")
 	expect_text(t, fd, "wayu> ")

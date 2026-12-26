@@ -38,7 +38,10 @@ native_suggest_configure :: proc(cfg: ^Native_Suggest_Config, content: string) {
 		return
 	}
 
-	cfg.atuin = cfg.atuin || get_toml_value(&doc, "tools.atuin") != nil
+	if atuin := get_toml_value(&doc, "tools.atuin"); atuin != nil && atuin.type == .TABLE {
+		cfg.atuin = true
+	}
+
 	if CURRENT_COLOR_PROFILE != .ASCII {
 		style := AUTOSUGGEST_DEFAULT_STYLE
 		if v := autosuggest_style_value(&doc);

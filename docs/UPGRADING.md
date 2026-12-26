@@ -142,6 +142,9 @@ releases, so they are listed here too.
   with a tilde so a directory named `~` keeps its literal name.
 - **The native editor recognizes SS3 arrow keys, Home, End and Delete.**
   Ctrl+R now uses the editor's paste size and inactivity limits.
+- **Native history skips inline secret commands with aliases or prefixes.**
+  Only interactive sessions record directory visits. Native Atuin lookup
+  now requires a `tools.atuin` table or an active `ATUIN_SESSION`.
 
 ## 16.0.0
 

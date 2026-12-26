@@ -188,7 +188,8 @@ a terminal; one trailing newline is dropped), so it stays out of argv and
 shell history: `wayu const get OLD | wayu const add NEW --secret`. A value
 given as an argument is accepted with a warning on stderr (other local users
 can read argv with `ps`, and it lands in the history of zsh, bash and fish;
-wayu's own native shell does not record such a line in `history.jsonl`). Like
+wayu's native shell skips such lines in `history.jsonl`, including prefixed
+and aliased commands). Like
 `--dry-run`, a `--secret` at the end of the line is a flag, not part of the
 value. An existing plain constant is converted (its `entries.json` entry
 keeps its place, without the value). A plain `add` of a name that is a secret exits `65`; `--secret`
@@ -891,7 +892,8 @@ starts without the file's PATH entries, aliases and constants and loads them
 once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config
 directory. Use `source <file>` to run native commands in the current session.
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
-Wayu stores visits in `<data>/directories.json` across sessions. Keywords
+Interactive sessions store visits in `<data>/directories.json`. Native
+scripts, `-c` and piped input can search visits without updating them. Keywords
 match in order, ignoring case. The final keyword must end in the last path
 component, so `z wayu` can select `~/dev/wayu` without landing in its
 `tests` subdirectory. Visits gain rank. The last visit multiplies that rank
