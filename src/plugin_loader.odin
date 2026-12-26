@@ -100,8 +100,9 @@ generate_plugins_runtime_config :: proc(shell: ShellType) -> bool {
 
 	plugins_dir := get_plugins_dir()
 	defer delete(plugins_dir)
-	if !os.exists(plugins_dir) {
-		if err := os.make_directory(plugins_dir); err != nil {
+	if !wayu.dry_run {
+		if ok, problem := private_dir_ensure(plugins_dir); !ok {
+			print_error_simple("%s", problem)
 			return false
 		}
 	}
@@ -111,8 +112,9 @@ generate_plugins_runtime_config :: proc(shell: ShellType) -> bool {
 		if fd, err := os.open(plugins_dir); err == nil {
 			if entries, rerr := os.read_dir(fd, -1, context.temp_allocator); rerr == nil {
 				for e in entries {
-					if e.type == .Directory {
-						zcompile_plugin_sources(fmt.tprintf("%s/%s", plugins_dir, e.name))
+					path := fmt.tprintf("%s/%s", plugins_dir, e.name)
+					if e.type == .Directory && plugin_owner_problem(path) == "" {
+						zcompile_plugin_sources(path)
 					}
 				}
 			}
@@ -447,6 +449,10 @@ generate_plugins_file :: proc(shell: ShellType, report: ^Shell_Publication = nil
 // on shell start) and `functions/*.fish` (autoloaded by name). These are
 // collected in addition to any top-level `*.fish` entry file.
 get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> []string {
+	if plugin.installed_path == "" {
+		return nil
+	}
+
 	// If 'use' is specified, match globs
 	if len(plugin.use) > 0 {
 		return match_files_with_globs(plugin.installed_path, plugin.use[:])
@@ -460,7 +466,7 @@ get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> 
 	if shell == .FISH {
 		conf_d := fmt.aprintf("%s/conf.d", plugin.installed_path)
 		defer delete(conf_d)
-		if os.is_dir(conf_d) {
+		if os.is_dir(conf_d) && !is_symlink(conf_d) {
 			glob := []string{"*.fish"}
 			found := match_files_with_globs(conf_d, glob)
 			defer delete(found) // strings move into auto_files
@@ -469,7 +475,7 @@ get_plugin_files_to_source :: proc(plugin: PluginMetadata, shell: ShellType) -> 
 
 		funcs := fmt.aprintf("%s/functions", plugin.installed_path)
 		defer delete(funcs)
-		if os.is_dir(funcs) {
+		if os.is_dir(funcs) && !is_symlink(funcs) {
 			glob := []string{"*.fish"}
 			found := match_files_with_globs(funcs, glob)
 			defer delete(found) // strings move into auto_files
@@ -623,6 +629,7 @@ match_files_with_globs :: proc(dir: string, globs: []string) -> []string {
 		}
 	}
 
+	slice.sort(matches[:])
 	return matches[:]
 }
 

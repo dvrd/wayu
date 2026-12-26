@@ -41,6 +41,38 @@ releases, so they are listed here too.
   longer interrupt bash startup. A `${NAME/pattern/text}` with a single
   quote in `text` stays literal. Zsh now defines aliases like `+x`, and
   `wayu export --eval` keeps the entries after one it skips.
+- **Recovery confirmation.** Before relying on recovery, save the fingerprint
+  from `wayu secrets recipient list` on a trusted machine. Update that record
+  after each rotation. To install a new or different key, run
+  `wayu secrets recovery unlock FINGERPRINT --yes`. To replace an existing
+  passphrase, run `wayu secrets recovery rm --yes` to rotate the key, then
+  `wayu secrets recovery add`. The prompt leaves other writes unblocked.
+
+- **Multi-machine secrets.** `secrets recipient list` now reports the
+  fingerprint pinned locally, or an empty JSON `key_id` before adoption.
+  Wayu accepts up to 64 recipients per store and checks all stanzas before
+  adopting a key. Use `secrets recipient rm --yes -- -desk` for a name
+  starting with a dash. List commands no longer finish interrupted rekeys.
+
+- **Encrypted constants.** Hidden terminal input now rejects multiline
+  pastes. Pipe multiline values instead. New secret values and recovery
+  passphrases are limited to 1 MiB, and writes that would make
+  `secrets.json` exceed 16 MiB fail. Rekey preserves a symlinked store.
+  Converting a constant now removes only backups containing that name
+  and its old value, keeping unrelated restore points.
+
+- **Plugin registration and updates.** Adding a different URL with the same
+  plugin name now exits 65. Use `plugin add URL --adopt` to register an
+  existing checkout after reviewing its files. Unpinned plugins keep
+  following the configured branch. Wayu records full commit IDs, applies
+  `WAYU_GIT_TIMEOUT` to local Git commands too and exits 74 if it cannot
+  back up, save or regenerate plugin files.
+
+- **Plugin file order and permissions.** Glob matches now load in filename
+  order within each directory. Rename files if they need a specific order.
+  Plugin checkouts and their Git metadata must belong to you. Fish skips
+  symlinked `conf.d` and `functions` directories. New checkouts are private.
+
 - **`wayu toml validate` and `wayu doctor` report a value of the wrong type
   in `wayu.toml`.** For a value such as `lazy_compinit = "true"` (a string
   where a boolean is read), `toml validate` now exits 65 and `doctor` reports

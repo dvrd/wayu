@@ -41,6 +41,10 @@ import "core:sys/posix"
 import "core:time"
 
 SECRETS_STORE_FILE :: "secrets.json"
+// Bound memory while reading stdin, before encryption and base64 encoding.
+// The separately checked aggregate limit is shared with the store reader.
+SECRET_VALUE_BYTES_MAX :: 1024 * 1024
+SECRET_VALUE_TOO_LARGE :: "Secret input exceeds the 1 MiB limit"
 SECRETS_CIPHER :: "chacha20poly1305"
 SECRETS_VERSION :: 1 // one machine: the master key is the data key
 SECRETS_VERSION_MULTI :: 2 // + recipients (secrets_recipients.odin), opt-in
@@ -396,9 +400,9 @@ secrets_store_format :: proc(s: ^Secrets_Store, allocator := context.allocator) 
 
 // Read <data>/secrets.json. A missing file is an empty store; an unreadable
 // or malformed one is an error (never treated as empty).
-secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string) {
+secrets_store_load :: proc(recover := true) -> (store: Secrets_Store, exists: bool, err: string) {
 	path := secrets_store_path()
-	if os.exists(secrets_rekey_pending_path()) {
+	if recover && !wayu.dry_run && os.exists(secrets_rekey_pending_path()) {
 		secrets_rekey_recover()
 	}
 	if !os.exists(path) {
@@ -417,8 +421,8 @@ secrets_store_load :: proc() -> (store: Secrets_Store, exists: bool, err: string
 }
 
 // secrets_store_load, exiting EXIT_CONFIG on a malformed store.
-secrets_store_load_or_exit :: proc() -> (store: Secrets_Store, exists: bool) {
-	s, ex, err := secrets_store_load()
+secrets_store_load_or_exit :: proc(recover := true) -> (store: Secrets_Store, exists: bool) {
+	s, ex, err := secrets_store_load(recover)
 	if len(err) > 0 {
 		print_error_simple("%s", err)
 		wayu_exit(EXIT_CONFIG)
@@ -444,8 +448,20 @@ secrets_store_save :: proc(s: ^Secrets_Store) -> (ok: bool, err: string) {
 
 // Write the store text to `path` (atomic, 0600), creating the data dir.
 secrets_store_write_to :: proc(path: string, s: ^Secrets_Store) -> (ok: bool, err: string) {
+	if len(s.recipients) > SECRETS_MAX_RECIPIENTS {
+		return false, fmt.tprintf(
+			"secrets.json supports up to %d recipients",
+			SECRETS_MAX_RECIPIENTS,
+		)
+	}
+
 	text := secrets_store_format(s)
 	defer delete(text)
+
+	if len(text) > CONFIG_FILE_BYTES_MAX {
+		return false, "secrets.json would exceed the 16 MiB read limit"
+	}
+
 	// A data dir created here is 0700 (it holds secrets.json).
 	if dok, derr := private_dir_make(wayu.data); !dok {
 		return false, fmt.tprintf("I/O error: %s", derr)
@@ -502,6 +518,31 @@ secrets_store_file_opens_with :: proc(path: string, key: [SECRETS_KEY_SIZE]byte)
 	return len(perr) == 0 && secrets_store_opens_with(&s, key)
 }
 
+// The pending file always lives beside the data-dir link. If the real
+// target is elsewhere (even on a different volume), publish through the
+// regular atomic writer, then discard the recovery copy.
+@(private = "file")
+secrets_publish_pending :: proc(pending: string) -> os.Error {
+	path := secrets_store_path()
+	if !is_regular_file_nofollow(pending) {
+		return os.General_Error.Invalid_Path
+	}
+
+	if !is_symlink_nofollow(path) {
+		return os.rename(pending, path)
+	}
+
+	data, err := read_entire_file_capped(pending, context.allocator)
+	if err != nil {
+		return err
+	}
+	defer delete(data)
+
+	write_file_atomic(path, data) or_return
+	restrict_file_mode(path)
+	return os.remove(pending)
+}
+
 // An interrupted rekey left secrets.json.rekey: if its values decrypt with
 // the stored key, the key was already replaced, so the pending store is
 // moved into place; if secrets.json still decrypts with it, the key was not
@@ -536,21 +577,23 @@ secrets_rekey_recover :: proc() {
 	if status != .OK {
 		return
 	}
-	if secrets_store_opens_with(&ps, key) {
-		if os.rename(pending, secrets_store_path()) == nil {
-			secrets_cache_invalidate()
-		}
-		return
-	}
+	// Prefer the live store if a crash left two copies under the same
+	// key. The pending copy must never replace a later write.
 	if secrets_store_file_opens_with(secrets_store_path(), key) {
 		os.remove(pending)
+		return
+	}
+
+	if secrets_store_opens_with(&ps, key) && secrets_publish_pending(pending) == nil {
+		secrets_cache_invalidate()
+		backup_drop_secrets_companions()
 	}
 }
 
 // Names in the store (sorted, temp-allocated). Empty on a missing or
 // malformed store: callers that must report errors load the store.
 secrets_names :: proc() -> []string {
-	s, _, err := secrets_store_load()
+	s, _, err := secrets_store_load(recover = false)
 	if len(err) > 0 {
 		return {}
 	}
@@ -574,6 +617,7 @@ secrets_names :: proc() -> []string {
 // (keystore_decode_item; "" for a moved 6.0 key).
 secrets_key_load_item :: proc(
 	backend: Secrets_Backend,
+	migrate := true,
 ) -> (
 	key: [SECRETS_KEY_SIZE]byte,
 	state: string,
@@ -599,6 +643,10 @@ secrets_key_load_item :: proc(
 	if len(perr) > 0 || !secrets_store_opens_with(&s, old) {
 		return
 	}
+	if !migrate || wayu.dry_run {
+		return old, "", .OK, ""
+	}
+
 	if saved, serr := keystore_save(backend, old, false); !saved {
 		return key, "", .UNAVAILABLE, fmt.tprintf(
 			"could not move the wayu 6.0 master key to account %s: %s",
@@ -706,6 +754,10 @@ secrets_set :: proc(
 	ok: bool,
 	err: string,
 ) {
+	if len(value) > SECRET_VALUE_BYTES_MAX {
+		return false, false, SECRET_VALUE_TOO_LARGE
+	}
+
 	s, _, lerr := secrets_store_load()
 	if len(lerr) > 0 {
 		return false, false, lerr
@@ -1177,7 +1229,7 @@ secrets_session_count :: proc(s: ^Secrets_Store) -> (n: int) {
 // Does the store hold any value the shell exports? (Decides whether core
 // gets the loader; a store of only run-only secrets needs none.)
 secrets_store_nonempty :: proc() -> bool {
-	s, _, err := secrets_store_load()
+	s, _, err := secrets_store_load(recover = false)
 	if len(err) > 0 {
 		return false
 	}
@@ -1365,7 +1417,7 @@ env_store_mark_secret :: proc(
 		return converted, false, fmt.tprintf("I/O error: could not update %s", ENTRIES_FILE)
 	}
 	if len(plain) > 0 {
-		scrub_entries_backups(plain)
+		scrub_entries_backups(name, plain)
 	}
 	return converted, true, ""
 }
@@ -1374,7 +1426,7 @@ env_store_mark_secret :: proc(
 // constant to a secret must not leave its plaintext behind in the backups
 // taken before the conversion.
 @(private = "file")
-scrub_entries_backups :: proc(plain: string) {
+scrub_entries_backups :: proc(name, plain: string) {
 	backups := list_backups_for_file(entries_file_path())
 	defer free_backup_infos(backups)
 	for b in backups {
@@ -1382,7 +1434,7 @@ scrub_entries_backups :: proc(plain: string) {
 		if rerr != nil {
 			continue
 		}
-		hit := entries_text_holds(string(data), plain)
+		hit := entries_text_holds(string(data), name, plain)
 		crypto.zero_explicit(raw_data(data), len(data))
 		delete(data)
 		if hit {
@@ -1391,12 +1443,10 @@ scrub_entries_backups :: proc(plain: string) {
 	}
 }
 
-// Does entries.json text hold `plain` in any of its strings? The text is
-// parsed and every decoded string compared, so the escaping the backup was
-// written with does not matter (\uXXXX vs raw UTF-8, `\r` vs `\u000d`, raw
-// DEL). Text that does not parse is searched for `plain` raw and in both
-// JSON escapings wayu has written (json_escape, json.marshal).
-entries_text_holds :: proc(text, plain: string) -> bool {
+// Match the converted name and its complete old value in decoded env
+// entries. An equal string in another constant or a substring of an alias
+// is not evidence that this backup contains the converted constant.
+entries_text_holds :: proc(text, name, plain: string) -> bool {
 	if len(plain) == 0 {
 		return false
 	}
@@ -1413,29 +1463,25 @@ entries_text_holds :: proc(text, plain: string) -> bool {
 	}
 	scratch := virtual.arena_allocator(&arena)
 
-	holds :: proc(v: json.Value, plain: string) -> bool {
-		#partial switch x in v {
-		case json.String:
-			return strings.contains(x, plain)
-		case json.Array:
-			for item in x {
-				if holds(item, plain) {
+	if json_strict_check(text) == "" {
+		if doc, err := json.parse_string(text, .JSON, true, scratch); err == nil {
+			root, _ := doc.(json.Object)
+			env, _ := root["env"].(json.Array)
+			for item in env {
+				obj, _ := item.(json.Object)
+				key, _ := obj["name"].(json.String)
+				value, _ := obj["value"].(json.String)
+				if key == name && value == plain {
 					return true
 				}
 			}
-		case json.Object:
-			for k, item in x {
-				if strings.contains(k, plain) || holds(item, plain) {
-					return true
-				}
-			}
+
+			return false
 		}
-		return false
 	}
-	if doc, perr := json.parse_string(text, .JSON, true, scratch);
-	   perr == nil && holds(doc, plain) {
-		return true
-	}
+
+	// Damaged backups can no longer be decoded. Retain the conservative
+	// raw and escaped checks for those files.
 	if strings.contains(text, plain) {
 		return true
 	}
@@ -1465,53 +1511,115 @@ env_store_unmark_secret :: proc(name: string) -> (ok: bool, err: string) {
 // `wayu const add --secret`, get, remove
 // ---------------------------------------------------------------------------
 
-// Read a secret value from stdin: no echo on a terminal, else all of stdin
-// (one trailing newline removed). Caller wipes the result.
-// `prompt` replaces the "Value for NAME" prompt.
+// Pipe input may contain several lines. Interactive input is exactly one
+// line, without the kernel's canonical line-length limit. Finish cleanup
+// before printing an error or exiting, so terminal settings are restored.
 read_secret_value :: proc(name: string, prompt := "") -> (value: string, ok: bool) {
 	secrets_disable_core_dumps()
+	v, problem := read_secret_input(name, prompt)
+	if problem != "" {
+		print_error_simple("%s", problem)
+		wayu_exit(EXIT_DATAERR)
+	}
+
+	return v, len(v) > 0
+}
+
+@(private = "file")
+read_secret_input :: proc(name, prompt: string) -> (string, string) {
 	tty := bool(posix.isatty(posix.STDIN_FILENO))
+	if tty && !no_echo_mode_enable() {
+		return "", "Cannot hide terminal input. No value was read."
+	}
+
+	defer if tty {
+		disable_raw_mode()
+		fmt.eprintln()
+	}
+
 	if tty {
 		if len(prompt) > 0 {
 			fmt.eprint(prompt)
 		} else {
 			fmt.eprintf("Value for %s (input hidden): ", name)
 		}
-		// Echo off; Ctrl+C / Ctrl+Z / SIGTERM restore it (fuzzy.odin).
-		no_echo_mode_enable()
 	}
+
 	b: [dynamic]byte
 	defer secret_buf_destroy(&b)
+
 	buf: [512]byte
+	defer crypto.zero_explicit(&buf, size_of(buf))
+
 	for {
 		n := posix.read(posix.STDIN_FILENO, raw_data(buf[:]), len(buf))
 		if n < 0 && posix.errno() == .EINTR {
-			continue // stopped (Ctrl+Z) and continued
+			continue
 		}
-		if n <= 0 {
+
+		if n < 0 || (tty && n == 0) {
+			return "", "Could not read the entire hidden input"
+		}
+
+		if n == 0 {
 			break
 		}
-		secret_buf_append(&b, buf[:n])
-		if tty && slice.contains(b[:], '\n') {
-			break
+
+		if !tty {
+			// Leave room for an optional CRLF after a maximum-length value.
+			if len(b) + int(n) > SECRET_VALUE_BYTES_MAX + 2 {
+				return "", SECRET_VALUE_TOO_LARGE
+			}
+
+			secret_buf_append(&b, buf[:n])
+			continue
+		}
+
+		for ch, i in buf[:n] {
+			switch ch {
+			case '\n', '\r', 4:
+				// Enter or Ctrl-D
+				input := posix.pollfd {
+					fd     = posix.STDIN_FILENO,
+					events = {.IN},
+				}
+
+				// A paste can span multiple reads. Reject trailing input,
+				// then flush the queue before returning control to the shell.
+				if i + 1 < int(n) || (posix.poll(&input, 1, 30) > 0 && .IN in input.revents) {
+					return "", "Enter one line only. Pipe multiline values on stdin."
+				}
+
+				return strings.clone(string(b[:])), ""
+			case 8, 127:
+				// Backspace, one UTF-8 code point
+				for len(b) > 0 {
+					tail := b[len(b) - 1]
+					b[len(b) - 1] = 0
+					_ = pop(&b)
+					if tail & 0xc0 != 0x80 do break
+				}
+
+			case 21:
+				// Ctrl-U
+				if len(b) > 0 {
+					crypto.zero_explicit(raw_data(b), len(b))
+					clear(&b)
+				}
+
+			case:
+				if len(b) >= SECRET_VALUE_BYTES_MAX do return "", SECRET_VALUE_TOO_LARGE
+				secret_buf_append(&b, buf[i:i + 1])
+			}
 		}
 	}
-	crypto.zero_explicit(&buf, size_of(buf))
-	if tty {
-		disable_raw_mode()
-		fmt.eprintln()
+
+	s := strings.trim_suffix(strings.trim_suffix(string(b[:]), "\n"), "\r")
+	if len(s) > SECRET_VALUE_BYTES_MAX {
+		return "", SECRET_VALUE_TOO_LARGE
 	}
-	s := string(b[:])
-	if tty {
-		if i := strings.index_byte(s, '\n'); i >= 0 {
-			s = s[:i]
-		}
-	} else {
-		s = strings.trim_suffix(s, "\n")
-	}
-	s = strings.trim_suffix(s, "\r")
-	value = strings.clone(s)
-	return value, len(value) > 0
+
+	return strings.clone(s), ""
 }
 
 // Append to a buffer that holds plaintext. On growth the old block is wiped
@@ -1568,6 +1676,11 @@ const_add_secret :: proc(args: []string) {
 	}
 	defer if owned {
 		secrets_wipe(value)
+	}
+
+	if len(value) > SECRET_VALUE_BYTES_MAX {
+		print_error_simple(SECRET_VALUE_TOO_LARGE)
+		wayu_exit(EXIT_DATAERR)
 	}
 
 	v := validate_constant(name, value if len(value) > 0 else "x")
@@ -1818,7 +1931,7 @@ secrets_store_has_name :: proc(name: string) -> (is_secret: bool, err: string) {
 handle_secrets_command :: proc(action: Action, args: []string) {
 	#partial switch action {
 	case .LIST:
-		s, _ := secrets_store_load_or_exit()
+		s, _ := secrets_store_load_or_exit(recover = false)
 		defer secrets_store_destroy(&s)
 		if len(s.entries) == 0 {
 			if !wayu.plain_output {
@@ -1859,6 +1972,10 @@ handle_secrets_command :: proc(action: Action, args: []string) {
 		secrets_run_command(args)
 	case .IDENTITY, .RECIPIENT, .ADOPT, .RECOVERY:
 		for a in args {
+			if a == "--" {
+				break
+			}
+
 			if a == "-h" || a == "--help" || a == "help" {
 				print_secrets_help()
 				return
@@ -2002,6 +2119,10 @@ secrets_store_commit_new_key :: proc(
 	new_state := "",
 ) {
 	pending := strings.clone(secrets_rekey_pending_path(), context.temp_allocator)
+	if is_symlink_nofollow(pending) {
+		exit_with_secret_error("I/O error: refusing symlink at the pending rekey file")
+	}
+
 	if wok, werr := secrets_store_write_to(pending, s); !wok {
 		os.remove(pending)
 		exit_with_secret_error(werr)
@@ -2010,7 +2131,23 @@ secrets_store_commit_new_key :: proc(
 		os.remove(pending)
 		exit_with_secret_error(serr)
 	}
-	if rerr := os.rename(pending, secrets_store_path()); rerr != nil {
+	// Verify the backend write before replacing the live ciphertext. Keep
+	// both files on a transient read failure so recovery can choose later.
+	stored, local_state, status, _ := keystore_load_item(backend)
+	defer crypto.zero_explicit(&stored, size_of(stored))
+
+	expected := new_key
+	defer crypto.zero_explicit(&expected, size_of(expected))
+
+	if status != .OK ||
+	   crypto.compare_constant_time(stored[:], expected[:]) != 1 ||
+	   local_state != new_state {
+		exit_with_secret_error(
+			"I/O error: cannot verify the saved key, keeping both copies for recovery",
+		)
+	}
+
+	if rerr := secrets_publish_pending(pending); rerr != nil {
 		if secrets_store_file_opens_with(secrets_store_path(), new_key) {
 			// The rename took effect after all: the rekey is complete.
 			os.remove(pending)
@@ -2037,7 +2174,10 @@ print_secrets_help :: proc() {
 		"Encrypted secret constants: constants whose values are stored encrypted (ChaCha20-Poly1305) in <data>/secrets.json. The master key lives in the [secrets] backend.",
 	)
 	help_actions_panel(spec)
-	help_options_panel(spec, {{"--yes", "-y", "Confirm 'recipient rm' and 'adopt'"}})
+	help_options_panel(
+		spec,
+		{{"--yes", "-y", "Confirm recipient removal, adoption or recovery changes"}},
+	)
 	help_examples(
 		"Secret constants",
 		{
@@ -2075,7 +2215,12 @@ print_secrets_help :: proc() {
 			},
 			{"Rename a machine", "wayu secrets recipient rename OLD NEW"},
 			{"Accept the data key in this machine's stanza", "wayu secrets adopt --yes"},
-			{"Passphrase recovery (passphrase on stdin)", "wayu secrets recovery add|rm|unlock"},
+			{"Set a recovery passphrase (stdin)", "wayu secrets recovery add [--name NAME]"},
+			{"Remove recovery and rotate the key", "wayu secrets recovery rm --yes"},
+			{
+				"Recover with a trusted fingerprint",
+				"wayu secrets recovery unlock [FINGERPRINT --yes]",
+			},
 		},
 	)
 }
@@ -2109,7 +2254,7 @@ check_secrets :: proc(results: ^[dynamic]CheckResult) {
 		)
 		return
 	}
-	s, exists, err := secrets_store_load()
+	s, exists, err := secrets_store_load(recover = false)
 	defer secrets_store_destroy(&s)
 	if len(err) > 0 {
 		add(results, "secrets", .ERROR, err)
@@ -2174,7 +2319,7 @@ check_secrets :: proc(results: ^[dynamic]CheckResult) {
 		check_secrets_cache_dir(results, add)
 		return
 	}
-	key, local, status, msg := secrets_key_load_local(backend)
+	key, local, status, msg := secrets_key_load_local(backend, migrate = false)
 	defer crypto.zero_explicit(&key, size_of(key))
 	if status != .OK {
 		// A MISSING message already names the account.

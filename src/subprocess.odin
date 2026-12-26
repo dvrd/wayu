@@ -2,6 +2,7 @@ package wayu
 
 import "base:intrinsics"
 import "core:c"
+import "core:fmt"
 import "core:strings"
 import "core:sys/posix"
 import "core:time"
@@ -169,73 +170,11 @@ child_unset_git_repo_env :: proc "contextless" (plugin_git: bool) {
 // Returns true if the process exits with code 0, false otherwise.
 // Stdout and stderr are redirected to /dev/null.
 // IMPORTANT: args[0] is the program name (searched via $PATH by execvp).
-run_command :: proc(args: []string) -> bool {
-	if len(args) == 0 {
-		return false
-	}
+run_command :: proc(args: []string, timeout_ms := CAPTURE_COMMAND_TIMEOUT_MS) -> bool {
+	r := run_command_timeout(args, timeout_ms, capture_output = false)
+	defer command_result_destroy(&r)
 
-	// Build null-terminated argv for execvp
-	argv := make([dynamic]cstring, len(args) + 1)
-	defer {
-		for i in 0 ..< len(args) {
-			delete(argv[i])
-		}
-		delete(argv)
-	}
-	for arg, i in args {
-		argv[i] = strings.clone_to_cstring(arg)
-	}
-	argv[len(args)] = nil
-
-	// Open /dev/null for redirecting stdout+stderr in child
-	devnull := posix.open("/dev/null", {.WRONLY})
-
-	plugin_git := is_plugin_git_command(args)
-	guarded := child_guard_begin(false)
-	pid := posix.fork()
-	if pid < 0 {
-		child_guard_end(guarded)
-		// fork failed
-		if devnull >= 0 {
-			posix.close(devnull)
-		}
-		return false
-	}
-
-	if pid == 0 {
-		// Child process
-		// Redirect stdin (fd 0), stdout (fd 1), and stderr (fd 2) to /dev/null.
-		// Stdin must be redirected so git (and other tools) don't try to read
-		// credential prompts from the terminal — especially important when the
-		// parent is running in raw terminal mode (TUI).
-		if devnull >= 0 {
-			posix.dup2(devnull, posix.FD(0))
-			posix.dup2(devnull, posix.FD(1))
-			posix.dup2(devnull, posix.FD(2))
-			posix.close(devnull)
-		}
-		// Belt-and-suspenders with the stdin redirect above: git consults
-		// /dev/tty directly for credential prompts, bypassing stdin, so also
-		// disable terminal prompting outright. Keeps `git clone`/`pull` from
-		// hanging on an unreachable or private remote.
-		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
-		child_unset_git_repo_env(plugin_git)
-		// Execute — execvp searches $PATH
-		posix.execvp(argv[0], raw_data(argv[:]))
-		// execvp only returns on failure — use _exit to avoid Odin atexit handlers
-		posix._exit(1)
-	}
-	child_guard_set_pid(guarded, pid)
-
-	// Parent process
-	if devnull >= 0 {
-		posix.close(devnull)
-	}
-
-	status: c.int = 0
-	for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
-	child_guard_end(guarded)
-	return posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
+	return r.ok
 }
 
 // capture_command runs a subprocess and captures its stdout.
@@ -315,87 +254,23 @@ run_background_shell :: proc(cmd: string) {
 	posix._exit(1)
 }
 
-// run_command_capture_stderr runs a subprocess like run_command but returns
-// its stderr (trimmed, ALLOCATED — caller must delete) so a failure can be
-// explained to the user. Stdout goes to /dev/null; stdin is /dev/null and the
-// child gets a new session, so git can never prompt on (or read from) the
-// controlling terminal. At most 64 KiB of stderr is kept.
-run_command_capture_stderr :: proc(args: []string) -> (ok: bool, stderr_text: string) {
-	if len(args) == 0 {
-		return false, strings.clone("")
+// Discard stdout and return allocated stderr with the actual exit result.
+// Route local Git mutations through the same deadline as the read helpers.
+run_command_capture_stderr :: proc(
+	args: []string,
+	timeout_ms := CAPTURE_COMMAND_TIMEOUT_MS,
+) -> (
+	ok: bool,
+	stderr_text: string,
+) {
+	r := run_command_timeout(args, timeout_ms)
+	delete(r.stdout)
+	if r.timed_out {
+		delete(r.stderr)
+		return false, fmt.aprintf("command timed out after %ds", timeout_ms / 1000)
 	}
 
-	argv := make([dynamic]cstring, len(args) + 1)
-	defer {
-		for i in 0 ..< len(args) {
-			delete(argv[i])
-		}
-		delete(argv)
-	}
-	for arg, i in args {
-		argv[i] = strings.clone_to_cstring(arg)
-	}
-	argv[len(args)] = nil
-
-	pipefd: [2]posix.FD
-	if posix.pipe(&pipefd) != .OK {
-		return false, strings.clone("")
-	}
-
-	plugin_git := is_plugin_git_command(args)
-	guarded := child_guard_begin(true)
-	pid := posix.fork()
-	if pid < 0 {
-		child_guard_end(guarded)
-		posix.close(pipefd[0])
-		posix.close(pipefd[1])
-		return false, strings.clone("")
-	}
-
-	if pid == 0 {
-		posix.close(pipefd[0])
-		posix.dup2(pipefd[1], posix.FD(2)) // stderr → pipe write end
-		posix.close(pipefd[1])
-		devnull := posix.open("/dev/null", {.RDWR})
-		if devnull >= 0 {
-			posix.dup2(devnull, posix.FD(0))
-			posix.dup2(devnull, posix.FD(1))
-			posix.close(devnull)
-		}
-		posix.setenv("GIT_TERMINAL_PROMPT", "0", true)
-		child_unset_git_repo_env(plugin_git)
-		posix.setsid()
-		posix.execvp(argv[0], raw_data(argv[:]))
-		posix._exit(127)
-	}
-	child_guard_set_pid(guarded, pid)
-
-	posix.close(pipefd[1])
-
-	MAX_STDERR :: 64 * 1024
-	sb := strings.builder_make()
-	defer strings.builder_destroy(&sb)
-
-	buf: [4096]byte
-	for {
-		n := posix.read(pipefd[0], raw_data(buf[:]), len(buf))
-		if n <= 0 {
-			break
-		}
-		// Keep draining past the cap so the child never blocks on a full pipe.
-		if strings.builder_len(sb) < MAX_STDERR {
-			strings.write_bytes(&sb, buf[:min(int(n), MAX_STDERR - strings.builder_len(sb))])
-		}
-	}
-	posix.close(pipefd[0])
-
-	status: c.int = 0
-	for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
-	child_guard_end(guarded)
-
-	ok = posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
-	stderr_text = strings.clone(strings.trim_space(strings.to_string(sb)))
-	return
+	return r.ok, r.stderr
 }
 
 // An environment variable set in a child process only when the parent's

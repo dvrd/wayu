@@ -284,6 +284,7 @@ Default action: `list`. `<name>` must match an installed plugin exactly.
 |---|---|
 | `--all`, `-a` | `update`: every plugin |
 | `--category <c>`, `-c <c>`, `--category=<c>` | `search`: filter by category |
+| `--adopt` | `add`: register an existing checkout after reviewing its contents |
 | `--use <glob>`, `--use=<glob>` | `add`: file(s) to load from the repository root (repeatable) |
 
 `wayu plugin restore` is the replay step after copying `plugins.json` to a
@@ -299,12 +300,23 @@ Existing checkouts are kept, including local edits. A symlink, a non-Git
 destination, or a checkout with a different origin is an error (`78`);
 restore never resets or replaces it. Invalid metadata exits `78`, a clone
 or checkout failure exits `74`, and a plugin with nothing to load exits `65`.
-Before saving local paths, restore backs up plugins.json (failure: `73`).
+Before saving local paths, restore backs up plugins.json (failure exits `74`).
 A failure before that save removes only checkouts created by this run and
 keeps the original metadata. It then verifies the saved metadata and
 regenerates plugin loaders and initialized shells' runtime files. If loader
 generation fails, it exits `74`; the restored checkouts are kept for
 `wayu build` to retry. `--dry-run` does not clone or save anything.
+
+To register a local checkout under `<data>/plugins/<name>`, review its
+contents first, then run `wayu plugin add URL --adopt`. It must have a
+matching `origin` and be a real directory owned by you. Adoption keeps your
+local edits and loads those files in new shells. A name registered to
+another URL is an error (`65`). To unpin a detached checkout, set
+`git.ref_type` to `"Branch"`, `git.pinned_ref` to `""` and `git.branch`
+to the desired branch name in `plugins.json`. Plugin writers serialize on `.wayu.plugins.lock` in the
+data directory. They take the shared configuration lock only after Git
+has finished its network operations. Plugin backup, save and
+loader publication failures exit `74`.
 
 `plugin add` exits `66` when the named plugin is registered but its checkout
 is missing, and names `wayu plugin restore` as the recovery command. So
@@ -585,8 +597,14 @@ Service, or `secret.key` in the config dir). `const get` decrypts,
 | `identity` | `[--name NAME]` | (experimental) Print this machine's age recipient (`age1…`) on stdout, creating its identity the first time; stderr shows the `recipient add` command to run on a machine that reads the secrets (`--name`: the name in that command, default `hostname -s`; `NAME` when the hostname is empty or an IP address) |
 | `recipient` | `list` (`ls`) `[--json]` · `add <age1…> [--name NAME]` · `rm <NAME> --yes` · `rename <OLD> <NEW>` | (experimental) Machines that can read the secrets (see below) |
 | `adopt` | `--yes` | (experimental) Accept the data key in this machine's stanza without a rotation proof: a new machine's first step (prints the fingerprint to compare). Never a key this machine replaced. On a version 1 file this machine knew as version 2: back to one machine |
-| `recovery` | `add [--name NAME]` · `rm --yes` · `unlock` | (experimental) Recovery passphrase (read from stdin, never argv) |
+| `recovery` | `add [--name NAME]` · `rm --yes` · `unlock [FINGERPRINT --yes]` | (experimental) Recovery passphrase (read from stdin, never argv) |
 | `help` | | |
+
+The hidden input prompt reads one line. Use a pipe for multiline values.
+New values and passphrases are limited to 1 MiB (exit 65). The entire
+encrypted file must fit within the 16 MiB read limit. Rekey and recovery
+preserve a symlink to the store. When you convert a plain constant, wayu
+deletes backups containing that constant and its exact old value.
 
 **Run-only secrets.** `wayu const add NAME [VALUE] --run-only` stores a
 secret that shells never export: it is not in the session cache,
@@ -626,8 +644,8 @@ X25519 identity (`AGE-SECRET-KEY-1…`, kept by the `[secrets]` backend), and
 `secrets.json` version 2 wraps one data key to every machine's recipient
 (`age1…`); see [config-reference.md](config-reference.md#multi-machine-secrets-experimental).
 Experimental: these actions and the version 2 format may change in a minor
-release (a format change still migrates automatically). The first use prints
-a one-time notice on stderr.
+release (a format change still migrates automatically). The first command
+that can make changes prints a one-time notice on stderr.
 
 ```bash
 wayu secrets identity                              # on the new machine B: prints age1…
@@ -647,7 +665,10 @@ wayu secrets adopt --yes                           # prints the same fingerprint
   prints the data key's fingerprint (`data key fingerprint: …`) and, for
   another machine, the `adopt` step to run there. `65`: bad or reserved recipient
   (post-quantum `age1pq1…` is reserved, not supported), bad name, duplicate
-  name or recipient. `64`: missing `--name` for another machine.
+  name or recipient, or more than 64 recipients. `64`: missing `--name` for another machine.
+  For names like `-desk` or `help`, use `--name=-desk` when adding,
+  `recipient rename -- -desk help` to rename and
+  `recipient rm --yes -- help` to remove.
 - `recipient rm <NAME> --yes` drops the machine and always rotates: a new
   data key, every value re-encrypted, re-wrapped to the remaining recipients,
   a rotation proof appended, the session cache and backup copies of
@@ -661,8 +682,10 @@ wayu secrets adopt --yes                           # prints the same fingerprint
   machine or the last recipient is refused (`65`). Without `--yes`: `64`.
   An entry that fails the stanza check is dropped before the check runs on
   the rest, so the `rm` an error names always works.
-- `recipient rename <OLD> <NEW>`, `recipient list [--json]` (marks this
-  machine; also prints the data key's fingerprint).
+- `recipient rename <OLD> <NEW>` changes the name.
+  `recipient list [--json]` marks this machine and shows the fingerprint of
+  its locally pinned key. An unadopted machine has no pin. If the file names
+  another key, Wayu warns on stderr. Listing never adopts that key.
 - `rekey` on a version 2 store makes a new data key, wraps it to every
   recipient and appends a rotation proof.
 - Each machine caches the data key it verified in the backend's existing
@@ -689,13 +712,22 @@ wayu secrets adopt --yes                           # prints the same fingerprint
 - A machine that is not a recipient prints `wayu: secrets not loaded: this
   machine is not a recipient …; run 'wayu secrets identity' and add it from
   a machine that is` at shell start.
-- `recovery add` sets a passphrase stanza (argon2id; wayu-only, not an age
-  stanza): `recovery unlock` (passphrase on stdin) recovers the data key on
-  any machine with the file, caches it, and says how to add the machine.
-  `recovery rm --yes` drops it and rotates. A passphrase shorter than 12
-  characters, or a wrong one (or a modified salt: "wrong passphrase, or the
-  recovery entry was modified"): `65`. argon2id parameters other than the
-  ones wayu writes (64 MiB, 3 passes, 4 lanes): `78`, before any work.
+- `recovery add` creates a recovery entry and prints the data key
+  fingerprint. Save the passphrase offline and the fingerprint separately.
+  Update the saved fingerprint after every rotation. If a recovery entry
+  already exists, `add` exits 65. Use `recovery rm --yes` to remove the
+  passphrase and rotate the key before running `recovery add` again.
+- `recovery unlock FINGERPRINT --yes` installs the recovered key. Get the
+  16 lowercase hex digits from `secrets recipient list` on a trusted
+  machine or your offline record. The synced file alone cannot confirm a
+  new key. Missing confirmation on a new or changed key exits 64. A
+  mismatched fingerprint exits 65. When the key is already pinned,
+  `recovery unlock` alone verifies the passphrase. Input comes from stdin.
+  If the store or pin changes during the prompt, the command stops.
+- Recovery passphrases must be at least 12 bytes. A short or wrong
+  passphrase exits 65. Wayu accepts only the Argon2id parameters it writes
+  (64 MiB, 3 passes, 4 lanes) and rejects other parameters with exit 78
+  before prompting.
 - Every error exits non-zero and names the command that fixes it.
   `--dry-run` writes nothing (no identity, no key, no notice marker).
 
@@ -1068,7 +1100,7 @@ keys may be added, existing ones keep their meaning.
 | `plugin list` | `{"plugins": [{"name", "enabled": bool, "priority": int, "shell", "url", "commit", "installed_path", "conflicts": [{"kind", "name", "with"}]}], "count": int, "enabled": int}` |
 | `backup list` | `{"backups": [{"file", "count": int, "entries": [{"index": int, "timestamp", "size_bytes": int, "path", "pre_restore": bool}]}]}` |
 | `script list` | `{"scripts": [{"name", "lang", "source", "bin", "compiled": bool, "stale": bool}], "count": int}` |
-| `secrets recipient list` | `{"recipients": [{"name", "recipient", "this_machine": bool}], "key_id", "recovery": bool}` (experimental); a version 1 store has `"recipients": []` and `"key_id": ""` |
+| `secrets recipient list` | `{"recipients": [{"name", "recipient", "this_machine": bool}], "key_id", "recovery": bool}` (experimental). `key_id` is the local pin, empty on version 1 or before adoption. A version 1 store has `"recipients": []` |
 | `search QUERY` | `{"query", "results": [{"type", "name", "value", "match", "field", "score": int}], "count": int}`; `field` is always `name`; an encrypted constant adds `"secret": true` (its `value` is `""`) |
 | `doctor` | `{"checks": [{"name", "status", "message", "fixable": bool}], "summary": {"ok", "warnings", "errors", "info", "fixable"}}` |
 
@@ -1265,5 +1297,5 @@ Tested by `tests/integration/exit_codes.odin` and
 | `VISUAL`, `EDITOR` | Editor for `config edit|extend`, `hooks edit`, `function add`, `script new|edit` (may carry arguments, e.g. `code --wait`); default `vi` |
 | `COLUMNS` | Table width when not writing to a terminal |
 | `XDG_CACHE_HOME` | Base of the `[tools]` evalcache |
-| `WAYU_GIT_TIMEOUT` | Seconds before a plugin clone/fetch/check is killed |
+| `WAYU_GIT_TIMEOUT` | Seconds per plugin Git command (1–86400). Default 600 for clones and fetches, 60 for remote checks, 30 for local commands |
 | `ESCDELAY` | Warp editor: milliseconds that separate `Esc` from an Alt+key chord (default 100) |

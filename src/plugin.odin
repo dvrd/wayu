@@ -88,10 +88,10 @@ GitMetadata :: struct {
 	ref_type:      GitRefType, // Branch, Tag, or Commit
 	branch:        string, // Active branch name
 	tag:           string, // Tag if pinned to tag
-	commit:        string, // Current commit SHA (short form)
+	commit:        string, // Current commit SHA
 	pinned_ref:    string, // The actual pinned reference
 	last_checked:  string, // ISO 8601 timestamp
-	remote_commit: string, // Remote commit SHA (short form)
+	remote_commit: string, // Remote commit SHA
 }
 
 // Git reference types for version pinning
@@ -619,25 +619,26 @@ get_iso8601_timestamp :: proc() -> string {
 }
 
 // Get git information for an installed plugin
-get_git_info :: proc(plugin_dir: string) -> GitMetadata {
-	info := GitMetadata{}
-
-	if !os.exists(plugin_dir) {
-		return info
+get_git_info :: proc(plugin_dir: string) -> (GitMetadata, bool) {
+	branch, ok := git_value(plugin_dir, "rev-parse", "--abbrev-ref", "HEAD")
+	if !ok {
+		return {}, false
 	}
 
-	// Get current branch — no shell, args passed directly to git
-	info.branch = capture_command(git_repo_argv(plugin_dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	commit, verified := git_value(plugin_dir, "rev-parse", "HEAD")
+	if !verified || plugin_ref_problem(branch) != "" || !is_valid_commit_sha(commit) {
+		delete(branch)
+		delete(commit)
+		return {}, false
+	}
 
-	// Get local commit (short SHA)
-	info.commit = capture_command(git_repo_argv(plugin_dir, "rev-parse", "--short", "HEAD"))
-
-	// Remote commit will be fetched during check/update
-	// IMPORTANT: Must be a separate allocation (cleanup_plugin_metadata deletes both independently)
-	info.remote_commit = strings.clone(info.commit)
-	info.last_checked = get_iso8601_timestamp()
-
-	return info
+	return GitMetadata {
+			branch = branch,
+			commit = commit,
+			remote_commit = strings.clone(commit),
+			last_checked = get_iso8601_timestamp(),
+		},
+		true
 }
 
 // Cleanup helper for PluginMetadata
@@ -730,7 +731,7 @@ handle_plugin_command :: proc(action: Action, args: []string) {
 print_plugin_help :: proc() {
 	help_usage(
 		"wayu plugin <action> [arguments]",
-		"wayu plugin add <name-or-url> [--use <glob>]",
+		"wayu plugin add <name-or-url> [--use <glob>] [--adopt]",
 		"wayu plugin remove <name> --yes",
 		"wayu plugin list",
 		"wayu plugin enable <name>",
@@ -788,7 +789,7 @@ print_plugin_help :: proc() {
 }
 
 print_plugin_add_help :: proc() {
-	help_usage("wayu plugin add <name-or-url>[@<commit>]")
+	help_usage("wayu plugin add <name-or-url>[@<commit>] [--adopt]")
 	help_description("Install a plugin.")
 	help_notes(
 		"Notes",
@@ -801,6 +802,7 @@ print_plugin_add_help :: proc() {
 	help_panel(
 		"Options",
 		{
+			{"--adopt", "", "Register a reviewed local checkout with the same origin"},
 			{"--use", "<glob>", "File(s) at the repository root to load instead (repeatable)"},
 			{"--help", "-h", "Show this help"},
 		},

@@ -9,6 +9,7 @@ import wayu "../../src"
 import "base:runtime"
 import "core:encoding/base64"
 import "core:encoding/hex"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
@@ -235,7 +236,8 @@ test_secrets_v2_format_parse_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "reencrypt")
 	ok, _ = wayu.secrets_store_rewrap_rotate(&s, key, k1)
 	testing.expect(t, ok, "rewrap")
-	rec, rok := wayu.secrets_recovery_make(k1, "fake passphrase 1234", {64, 1, 1})
+	rec, rok := wayu.secrets_recovery_prepare("fake passphrase 1234", {64, 1, 1})
+	rok &&= wayu.secrets_recovery_finish(&rec, k1)
 	testing.expect(t, rok, "recovery")
 	s.recovery = rec
 
@@ -432,7 +434,8 @@ test_secrets_recipients_check_detects_injection :: proc(t: ^testing.T) {
 @(test)
 test_secrets_recovery_round_trip :: proc(t: ^testing.T) {
 	key := fill_key(11)
-	rec, ok := wayu.secrets_recovery_make(key, "fake recovery phrase", {64, 1, 1})
+	rec, ok := wayu.secrets_recovery_prepare("fake recovery phrase", {64, 1, 1})
+	ok &&= wayu.secrets_recovery_finish(&rec, key)
 	defer wayu.secrets_recovery_destroy(&rec)
 	if !testing.expect(t, ok, "make") {
 		return
@@ -766,4 +769,74 @@ test_secrets_recovery_params_fixed :: proc(t: ^testing.T) {
 		strings.contains(wayu.secrets_recovery_params_error(&r), "recovery rm --yes"),
 		"names the fix",
 	)
+}
+
+@(test)
+test_recipient_state_limits :: proc(t: ^testing.T) {
+	sb := pin_enter("recipient_limits")
+	defer pin_leave(&sb)
+
+	key := fill_key(1)
+	s := make_v2_store(key, fill_key(0))
+	defer wayu.secrets_store_destroy(&s)
+
+	for i in 1 ..< wayu.SECRETS_MAX_RECIPIENTS {
+		name := fmt.tprintf("%064d", i)
+		testing.expect(
+			t,
+			wayu.secrets_recipient_put(&s, key, name, recipient_of(fill_key(byte(i)))),
+		)
+	}
+
+	testing.expect(
+		t,
+		!wayu.secrets_recipient_put(&s, key, "overflow", recipient_of(fill_key(200))),
+	)
+	testing.expect_value(t, len(s.recipients), wayu.SECRETS_MAX_RECIPIENTS)
+
+	removed: [wayu.SECRETS_LOCAL_MAX]wayu.Local_Recipient
+	ids: [wayu.SECRETS_LOCAL_MAX]string
+	for &r, i in removed {
+		r = {fmt.tprintf("%064d", i), recipient_of(fill_key(byte(i + 100)))}
+
+		ids[i] = fmt.tprintf("%016d", i)
+	}
+
+	prev := wayu.secrets_local_next({}, &s, ids[:], removed[:])
+	text := wayu.secrets_local_encode(prev)
+	testing.expect(t, len(text) > 4096 && len(text) + 65 <= wayu.KEYSTORE_ITEM_MAX)
+	saved, err := wayu.secrets_key_pin(.FILE, key, prev, false)
+	testing.expectf(t, saved, "save: %s", err)
+	got, local, status, _ := wayu.secrets_key_load_local(.FILE)
+	testing.expect(t, status == .OK && got == key && wayu.secrets_local_encode(local) == text)
+
+	too_long := strings.repeat("a", wayu.KEYSTORE_ITEM_MAX, context.temp_allocator)
+	ok, _ := wayu.keystore_save_item(.FILE, key, fmt.tprintf(";r=%s", too_long), true)
+	testing.expect(t, !ok)
+	_, after, _, _ := wayu.secrets_key_load_local(.FILE)
+	testing.expect_value(t, wayu.secrets_local_encode(after), text)
+
+	// A stale same-key snapshot does not count as a verified removal.
+	small := make_v2_store(key, fill_key(0))
+	defer wayu.secrets_store_destroy(&small)
+
+	partial := wayu.secrets_local_next(wayu.secrets_local_next({}, &s, nil), &small, nil)
+	testing.expect_value(t, len(partial.removed), 0)
+
+	// Refuse oversized arrays before decoding any stanzas.
+	items := strings.repeat("{},", wayu.SECRETS_MAX_RECIPIENTS, context.temp_allocator)
+	bad := strings.concatenate(
+		{
+			`{"version":2,"cipher":"`,
+			wayu.SECRETS_CIPHER,
+			`","key_id":"0000000000000000","recipients":[`,
+			items,
+			`{}],"values":{}}`,
+		},
+		context.temp_allocator,
+	)
+	parsed, why := wayu.secrets_store_parse(bad)
+	defer wayu.secrets_store_destroy(&parsed)
+
+	testing.expect(t, strings.contains(why, "too many recipients"), why)
 }

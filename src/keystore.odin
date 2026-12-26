@@ -34,6 +34,8 @@ import "core:sys/posix"
 import "core:time"
 
 SECRETS_KEY_SIZE :: 32 // 256-bit master key
+// Includes the encoded key, local recipient history and trailing newline.
+KEYSTORE_ITEM_MAX :: 16 * 1024
 
 Secrets_Backend :: enum {
 	AUTO,
@@ -539,6 +541,10 @@ keystore_save_item :: proc(
 ) {
 	secrets_disable_core_dumps() // the key is in memory from here on
 	assert(len(state) == 0 || (state[0] == ';' && !strings.contains_any(state, " \t\r\n")))
+	if SECRETS_KEY_SIZE * 2 + len(state) + 1 > KEYSTORE_ITEM_MAX {
+		return false, "local key and recipient state would exceed the 16 KiB read limit"
+	}
+
 	hex_only := keystore_encode_hex(key)
 	key_hex := make([]byte, len(hex_only) + len(state), context.temp_allocator)
 	copy(key_hex, hex_only)
@@ -745,8 +751,11 @@ keystore_read_private_file :: proc(
 	if st.st_mode & (posix.S_IRWXG | posix.S_IRWXO) != {} {
 		return nil, .INVALID, fmt.tprintf("%s is readable by group/other: chmod 600 it", path)
 	}
-	// A key file holds one key: anything larger is not one.
-	d, err := read_entire_file_capped(path, context.allocator, 4096)
+	d, err := read_entire_file_capped(path, context.allocator, KEYSTORE_ITEM_MAX)
+	if err == os.Platform_Error(posix.Errno.EFBIG) {
+		return nil, .INVALID, fmt.tprintf("%s exceeds the 16 KiB key file limit", path)
+	}
+
 	if err != nil {
 		return nil, .UNAVAILABLE, fmt.tprintf("cannot read %s: %s", path, read_error_text(err))
 	}
@@ -782,6 +791,10 @@ keystore_write_private_file :: proc(
 	ok: bool,
 	msg: string,
 ) {
+	if len(line) > KEYSTORE_ITEM_MAX {
+		return false, fmt.tprintf("%s would exceed the 16 KiB key file limit", path)
+	}
+
 	if replace && os.exists(path) {
 		if err := write_file_atomic(path, line); err != nil {
 			return false, fmt.tprintf("cannot write %s: %v", path, err)

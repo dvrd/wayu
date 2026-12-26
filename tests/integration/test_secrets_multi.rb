@@ -38,6 +38,7 @@ class SecretsMultiIntegrationTest
       test_second_machine_reads
       test_shell_start_adopts_once
       test_recipient_list_json
+      test_list_pins_and_literal_names
       test_add_errors
       test_rename
       test_rekey_adopted_with_proof
@@ -45,6 +46,7 @@ class SecretsMultiIntegrationTest
       test_attacker_store_refused_then_adopt
       test_concurrent_rekey_doctor_error
       test_recovery_unlock
+      test_recovery_prompts_do_not_lock
       test_fixture_migration_and_restore_rewrap
       test_doctor_v2_rows
       test_doctor_git_and_conflict_warnings
@@ -266,10 +268,13 @@ class SecretsMultiIntegrationTest
   end
 
   def test_experimental_notice_once
-    print 'Test 3: experimental notice on the first multi-machine command only... '
-    _, e1, = w('D', 'secrets recipient list')
-    _, e2, = w('D', 'secrets recipient list')
-    ok = e1.include?('multi-machine secrets are experimental') && !e2.include?('experimental')
+    print 'Test 3: recipient list is read-only. First mutation shows the notice once... '
+    m = machine('Notice')
+    w('Notice', 'secrets recipient list')
+    no_marker = Dir.glob("#{m[:data]}/run/notice-*").empty?
+    _, e1, = w('Notice', 'secrets identity')
+    _, e2, = w('Notice', 'secrets identity')
+    ok = no_marker && e1.include?('multi-machine secrets are experimental') && !e2.include?('experimental')
     check('notice not once', ok, "#{e1.inspect} #{e2.inspect}")
   end
 
@@ -352,6 +357,30 @@ class SecretsMultiIntegrationTest
          j['key_id'] == doc('A')['key_id']
     text, = w('B', 'secrets recipient list')
     check('json shape wrong', ok && text.include?('this machine') && text.include?('data key:'), out)
+  end
+
+  def test_list_pins_and_literal_names
+    print 'Test 7b: pinned fingerprint on stale and unadopted machines, literal names and read-only lists... '
+    pair('L1', 'L2')
+    machine('L3')
+    w('L1', 'secrets rekey')
+    old_id = doc('L2')['key_id']
+    sync('L1', 'L2')
+    sync('L1', 'L3')
+    FileUtils.cp(store('L2'), pending('L2'))
+    before = snapshot('L2')
+    out, err, st = w('L2', 'secrets recipient list --json')
+    fresh, _, fst = w('L3', 'secrets recipient list --json')
+    text, = w('L2', 'secrets recipient list')
+    ['secrets list', 'const list --json', 'doctor --json', 'secrets rekey --dry-run'].each { |cmd| w('L2', cmd) }
+    read_only = snapshot('L2') == before
+    _, aerr, ast = w('L1', "secrets recipient add #{recipient('L3')} --name=--yes")
+    _, rerr, rst = w('L1', 'secrets recipient rename -- --yes --help')
+    _, derr, dst = w('L1', 'secrets recipient rm --yes -- --help')
+    ok = st.success? && JSON.parse(out)['key_id'] == old_id && text.include?(old_id) && err.include?('different data key') &&
+         fst.success? && JSON.parse(fresh)['key_id'] == '' && read_only && ast.success? && rst.success? && dst.success? &&
+         doc('L1')['recipients'].none? { |r| r['name'].start_with?('-') }
+    check('recipient list or literal names', ok, "#{err} | #{text} | #{read_only} | #{aerr} | #{rerr} | #{derr}")
   end
 
   def test_add_errors
@@ -476,19 +505,72 @@ class SecretsMultiIntegrationTest
   end
 
   def test_recovery_unlock
-    print 'Test 14: recovery: short 65; add; D (no identity) unlocks with stdin passphrase; wrong 65... '
-    _, serr, sst = w('A', 'secrets recovery add', stdin: "short\n")
-    _, err, st = w('A', 'secrets recovery add', stdin: "#{PASS}\n")
-    has = doc('A')['recovery'].is_a?(Hash)
+    print 'Test 14: recovery requires a trusted fingerprint and explicit consent for each new key... '
+    _, _, sst = w('A', 'secrets recovery add', stdin: "short\n")
+    added, err, st = w('A', 'secrets recovery add', stdin: "#{PASS}\n")
+    kid = fingerprint(added)
+    before = snapshot('A')
+    _, replace_err, replace_st = w('A', 'secrets recovery add', stdin: "#{PASS}2\n")
+    protected_key = snapshot('A') == before && replace_st.exitstatus == 65 &&
+                    replace_err.include?('recovery rm --yes')
     sync('A', 'D')
-    _, werr, wst = w('D', 'secrets recovery unlock', stdin: "wrong passphrase 0000\n")
-    _, uerr, ust = w('D', 'secrets recovery unlock', stdin: "#{PASS}\n")
-    out, gerr, gst = get('D', 'FAKE_A1')
-    _, rerr, rst = w('A', 'secrets recovery rm')
-    ok = sst.exitstatus == 65 && st.success? && has && wst.exitstatus == 65 && werr.include?('Wrong recovery passphrase, or the recovery entry was modified') &&
+    cmd = "secrets recovery unlock #{kid} --yes"
+    _, _, no_args = w('D', 'secrets recovery unlock', stdin: "#{PASS}\n")
+    _, _, no_fp = w('D', 'secrets recovery unlock --yes', stdin: "#{PASS}\n")
+    _, _, no_yes = w('D', "secrets recovery unlock #{kid}", stdin: "#{PASS}\n")
+    different = (kid.start_with?('0') ? '1' : '0') + kid[1..]
+    _, _, mismatch = w('D', "secrets recovery unlock #{different} --yes")
+    dry_out, _, dry = w('D', "#{cmd} --dry-run")
+    _, werr, wst = w('D', cmd, stdin: "wrong passphrase 0000\n")
+    no_writes = !File.exist?(keyfile('D'))
+    _, uerr, ust = w('D', cmd, stdin: "#{PASS}\n")
+    out, _, gst = get('D', 'FAKE_A1')
+    _, _, same = w('D', 'secrets recovery unlock', stdin: "#{PASS}\n")
+    _, _, rst = w('A', 'secrets recovery rm')
+    ok = sst.exitstatus == 65 && st.success? && kid == doc('A')['key_id'] && protected_key &&
+         [no_args, no_fp, no_yes].all? { |s| s.exitstatus == 64 } && mismatch.exitstatus == 65 &&
+         dry.success? && dry_out.include?('dry-run') && no_writes &&
+         wst.exitstatus == 65 && werr.include?('Wrong recovery passphrase, or the recovery entry was modified') &&
          ust.success? && uerr.include?('wayu secrets recipient add') && gst.success? && out == 'fake-a1-0001' &&
-         rst.exitstatus == 64 && !(err + uerr).include?(PASS)
-    check('recovery wrong', ok, "#{serr} | #{err} | #{werr} | #{uerr} | #{gerr} | #{rerr}")
+         same.success? && rst.exitstatus == 64 && !(err + uerr).include?(PASS)
+    check('recovery wrong', ok, "#{err} | #{replace_err} | #{werr} | #{uerr}")
+  end
+
+  def test_recovery_prompts_do_not_lock
+    print 'Test 14b: rotation proceeds during both recovery prompts, stale writes refused and new pins confirmed... '
+    require 'pty'
+    require 'timeout'
+    pair('RP1', 'RP2')
+    rotate_during = lambda do |action|
+      r, wr, pid = PTY.spawn(env_for('RP1'), @wayu_bin, 'secrets', 'recovery', action, unsetenv_others: true)
+      wait_for = lambda do |needle|
+        text = +''
+        Timeout.timeout(10) { text << r.readpartial(256) until text.include?(needle) }
+      end
+      wait_for.call('input hidden')
+      _, _, rotated = w('RP1', 'secrets rekey', extra: { 'WAYU_LOCK_WAIT' => '1' })
+      wr.write("#{PASS}\n")
+      if action == 'add'
+        wait_for.call('Repeat it')
+        wr.write("#{PASS}\n")
+      end
+      result = Timeout.timeout(10) { Process.wait2(pid).last }
+      rotated.success? && result.exitstatus == 78
+    ensure
+      r&.close
+      wr&.close
+    end
+    added = rotate_during.call('add') && !doc('RP1').key?('recovery')
+    w('RP1', 'secrets recovery add', stdin: "#{PASS}\n")
+    unlocked = rotate_during.call('unlock')
+    sync('RP1', 'RP2')
+    before = File.binread(keyfile('RP2'))
+    _, _, denied = w('RP2', 'secrets recovery unlock', stdin: "#{PASS}\n")
+    refused = denied.exitstatus == 64 && File.binread(keyfile('RP2')) == before
+    trusted = JSON.parse(w('RP1', 'secrets recipient list --json').first)['key_id']
+    _, _, accepted = w('RP2', "secrets recovery unlock #{trusted} --yes", stdin: "#{PASS}\n")
+    check('recovery lock or re-pin', added && unlocked && refused && accepted.success?,
+          "add #{added}, unlock #{unlocked}, refused #{refused}, accepted #{accepted.exitstatus}")
   end
 
   def test_fixture_migration_and_restore_rewrap

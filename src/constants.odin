@@ -179,7 +179,7 @@ list_toml_constants :: proc() {
 	entries := all_entries
 
 	// Encrypted constants: listed by name, value never shown.
-	secret_store, _ := secrets_store_load_or_exit()
+	secret_store, _ := secrets_store_load_or_exit(recover = false)
 	defer secrets_store_destroy(&secret_store)
 	secret_names := make([]string, len(secret_store.entries), context.temp_allocator)
 	for e, i in secret_store.entries {secret_names[i] = e.name}
