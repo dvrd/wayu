@@ -196,7 +196,8 @@ a terminal; one trailing newline is dropped), so it stays out of argv and
 shell history: `wayu const get OLD | wayu const add NEW --secret`. A value
 given as an argument is accepted with a warning on stderr (other local users
 can read argv with `ps`, and it lands in the history of zsh, bash and fish;
-wayu's own native shell does not record such a line in `history.jsonl`). Like
+wayu's native shell skips such lines in `history.jsonl`, including prefixed
+and aliased commands). Like
 `--dry-run`, a `--secret` at the end of the line is a flag, not part of the
 value. An existing plain constant is converted (its `entries.json` entry
 keeps its place, without the value). A plain `add` of a name that is a secret exits `65`; `--secret`
@@ -976,7 +977,8 @@ starts without the file's PATH entries, aliases and constants and loads them
 once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config
 directory. Use `source <file>` to run native commands in the current session.
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
-Wayu stores visits in `<data>/directories.json` across sessions. Keywords
+Interactive sessions store visits in `<data>/directories.json`. Native
+scripts, `-c` and piped input can search visits without updating them. Keywords
 match in order, ignoring case. The final keyword must end in the last path
 component, so `z wayu` can select `~/dev/wayu` without landing in its
 `tests` subdirectory. Visits gain rank. The last visit multiplies that rank
@@ -1038,11 +1040,15 @@ command and cursor position. Configure suggestion acceptance with
 
 At the prompt, Ctrl+N/P cycles history suggestions and Right accepts
 the displayed suffix. Ctrl+Y also accepts it by default. Suggestions include saved
-shell history and configured Atuin history, with command names as a fallback. Tab cycles matching commands and paths. When Fish is installed, Tab also
+shell history and configured Atuin history, with command names as a fallback. Tab cycles matching commands and paths. It can resolve session variables,
+including unexported ones, and quotes literal tildes. It skips command
+substitutions. When Fish is installed, Tab also
 loads command-specific argument and flag completions from Fish and from
 `<data>/completions/<command>.fish`. Simple aliases use the underlying
-command’s completions. Up/Down recall
-previous lines, and Ctrl+_ undoes an edit. Ctrl+R opens a history picker
+command’s completions. Up/Down recall previous lines. Home and End move to
+the start and end of the line, Delete removes the next character and Ctrl+_
+undoes an edit. The editor and history picker keep the first MiB of a
+bracketed paste and stop after 500 ms without input. Ctrl+R opens a history picker
 below the prompt, starting from the current line as the query. It lists each
 distinct command once, newest next to the query line: Wayu's history, then the
 launching shell's saved history, then Atuin's newest 10,000 records when Atuin

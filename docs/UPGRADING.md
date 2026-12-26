@@ -203,6 +203,13 @@ releases, so they are listed here too.
   on load. Command text stays literal.
 - **An interrupted script runs `defer` cleanup** on `SIGINT`, `SIGTERM`
   and `SIGHUP` before it exits with status 130, 143 or 129 respectively.
+- **Native Tab completion resolves session variables** and quotes filenames
+  with a tilde so a directory named `~` keeps its literal name.
+- **The native editor recognizes SS3 arrow keys, Home, End and Delete.**
+  Ctrl+R now uses the editor's paste size and inactivity limits.
+- **Native history skips inline secret commands with aliases or prefixes.**
+  Only interactive sessions record directory visits. Native Atuin lookup
+  now requires a `tools.atuin` table or an active `ATUIN_SESSION`.
 
 ## 16.0.0
 

@@ -386,6 +386,11 @@ test_native_history_is_sensitive :: proc(t: ^testing.T) {
 		{"echo hi; wayu const add K v --secret", true},
 		{"wayu const add K v", false},
 		{"echo --secret", false},
+		{"sudo wayu const add K v --secret", true},
+		{"env X=1 wayu const add K v --secret", true},
+		{"X=1 wayu const add K v --run-only", true},
+		{"w const add K v --secret", true},
+		{"x=$(wayu const add K v --secret)", true},
 		{"wayu const add K 'unterminated --secret", true},
 	}
 	for c in cases {

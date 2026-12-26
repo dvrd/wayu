@@ -1,6 +1,7 @@
 package integration
 
 import wayu "../../src"
+import "core:c"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
@@ -189,6 +190,7 @@ native_jump_tool_config :: proc(t: ^testing.T) {
 	sh.binary = "/bin/sh"
 	home := strings.trim_space(checked_cli(t, sh, "-c", `cd "$HOME" && pwd -P`))
 	physical_dest := fmt.tprintf("%s/project with spaces", home)
+	checked_cli(t, cli, "__warp_visit", physical_dest)
 	out := checked_cli(
 		t,
 		cli,
@@ -218,7 +220,15 @@ native_jump_without_zoxide :: proc(t: ^testing.T) {
 		"-c",
 		`cd "$HOME/alpha/project"; cd "$HOME/beta/project"; cd "$HOME/alpha/project"; cd "$HOME"`,
 	)
+	path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
+	testing.expect(t, !os.exists(path), "noninteractive cd wrote the visit store")
+	for dir in ([]string{"alpha", "beta", "alpha"}) {
+		checked_cli(t, cli, "__warp_visit", fmt.tprintf("%s/%s/project", cli.home, dir))
+	}
+
+	before := read_fixture(t, path)
 	out := checked_cli(t, cli, "-c", `z PROJECT && pwd; z beta proj && pwd`)
+	testing.expect_value(t, read_fixture(t, path), before)
 	lines := strings.split(strings.trim_space(out), "\n", context.temp_allocator)
 	testing.expect_value(t, len(lines), 2)
 	testing.expect(t, strings.has_suffix(lines[0], "/alpha/project"))
@@ -226,7 +236,6 @@ native_jump_without_zoxide :: proc(t: ^testing.T) {
 	expect_exit(t, cli, 1, "-c", "z absent-directory")
 
 	// Earlier releases persisted integer counts and nanosecond timestamps.
-	path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
 	now := time.to_unix_nanoseconds(time.now())
 	write_fixture(
 		t,
@@ -280,6 +289,20 @@ hold_data_lock :: proc(t: ^testing.T, cli: CLI, name: string) -> ^os.File {
 	return f
 }
 
+native_interactive_cd :: proc(t: ^testing.T, cli: CLI) {
+	fd, pid := start_native_pty(t, cli)
+	defer {
+		posix.close(fd)
+		posix.kill(pid, .SIGKILL)
+		status: c.int
+		for posix.waitpid(pid, &status, {}) < 0 && posix.errno() == .EINTR {}
+	}
+
+	expect_text(t, fd, "wayu> ")
+	send(t, fd, "cd \"$HOME/a\" && echo done\r")
+	expect_text(t, fd, "\x1b[?2004ldone\r\n")
+}
+
 @(test)
 native_cd_ignores_config_lock :: proc(t: ^testing.T) {
 	// A held config lock (plugin update, build) never delays a cd, and the
@@ -291,12 +314,11 @@ native_cd_ignores_config_lock :: proc(t: ^testing.T) {
 		testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/a", cli.home)), nil)
 		lock := hold_data_lock(t, cli, ".wayu.lock")
 		start := time.tick_now()
-		out := checked_cli(t, cli, "-c", `cd "$HOME/a"; echo done`)
+		native_interactive_cd(t, cli)
 		elapsed := time.tick_since(start)
 		_ = posix.lockf(posix.FD(os.fd(lock)), .ULOCK, 0)
 		os.close(lock)
 
-		testing.expect_value(t, out, "done\n")
 		testing.expectf(t, elapsed < 2 * time.Second, "cd took %v", elapsed)
 		path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
 		testing.expect(t, strings.contains(read_fixture(t, path), "/a\""))
@@ -309,8 +331,7 @@ native_cd_ignores_config_lock :: proc(t: ^testing.T) {
 
 		testing.expect_value(t, os.make_directory_all(fmt.tprintf("%s/a", cli.home)), nil)
 		testing.expect(t, !os.exists(fmt.tprintf("%s/.local/share/wayu", cli.home)))
-		out := checked_cli(t, cli, "-c", `cd "$HOME/a"; echo done`)
-		testing.expect_value(t, out, "done\n")
+		native_interactive_cd(t, cli)
 		path := fmt.tprintf("%s/.local/share/wayu/directories.json", cli.home)
 		testing.expect(t, os.exists(path))
 		testing.expect(t, strings.contains(read_fixture(t, path), "/a\""))
@@ -327,12 +348,11 @@ native_cd_ignores_config_lock :: proc(t: ^testing.T) {
 		before := `{"/elsewhere":{"count":1,"last_visit":1}}`
 		write_fixture(t, path, before)
 		start := time.tick_now()
-		out := checked_cli(t, cli, "-c", `cd "$HOME/a"; echo done`)
+		native_interactive_cd(t, cli)
 		elapsed := time.tick_since(start)
 		_ = posix.lockf(posix.FD(os.fd(lock)), .ULOCK, 0)
 		os.close(lock)
 
-		testing.expect_value(t, out, "done\n")
 		testing.expectf(t, elapsed < 2 * time.Second, "cd took %v", elapsed)
 		testing.expect_value(t, read_fixture(t, path), before)
 	}

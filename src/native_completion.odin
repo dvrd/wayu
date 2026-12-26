@@ -53,7 +53,7 @@ native_complete :: proc(s: ^Native_Session, e: ^Native_Editor, c: ^Native_Comple
 			   parts[0].tokens[0].kind != .Word {
 				return
 			}
-			expanded, ok := native_expand(parts[0].tokens[0].word, s.status)
+			expanded, ok := native_expand(parts[0].tokens[0].word, s.status, s = s, preview = true)
 			if !ok {
 				return
 			}
@@ -115,7 +115,7 @@ native_complete :: proc(s: ^Native_Session, e: ^Native_Editor, c: ^Native_Comple
 	c.index = (c.index + 1) % len(c.choices)
 	value := name
 	for ch in transmute([]u8)name {
-		if !is_env_var_char(ch) && strings.index_byte("./-+:~", ch) < 0 {
+		if !is_env_var_char(ch) && strings.index_byte("./-+:", ch) < 0 {
 			value = shell_quote(name, .ZSH)
 			break
 		}
@@ -194,7 +194,7 @@ complete -C (string join " " -- $input)`
 			return
 		}
 
-		value, ok := native_expand(token.word, s.status)
+		value, ok := native_expand(token.word, s.status, s = s, preview = true)
 		if !ok || strings.contains_any(value, "\r\n") {
 			return
 		}

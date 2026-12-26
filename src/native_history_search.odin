@@ -810,18 +810,12 @@ native_history_search :: proc(
 			resize(&query_buf.buf, end)
 			filtered = false
 		case "\x1b[200~":
-			paste := strings.builder_make(context.temp_allocator)
-			for !strings.has_suffix(strings.to_string(paste), "\x1b[201~") {
-				ch, ok := native_key_byte()
-				if !ok {
-					return
-				}
-
-				strings.write_byte(&paste, ch)
+			text, ok := native_read_paste()
+			if !ok {
+				return
 			}
 
-			text := strings.to_string(paste)
-			for ch in transmute([]u8)text[:len(text) - 6] {
+			for ch in transmute([]u8)text {
 				strings.write_byte(&query_buf, ch if ch >= 0x20 && ch != 0x7f else ' ')
 			}
 
