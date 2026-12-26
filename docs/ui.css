@@ -177,6 +177,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scrollbar-gutter: stable;
   scroll-padding-top: calc(var(--header-h) + 24px);
   background: var(--paper);
 }
@@ -364,13 +365,6 @@ pre code {
   display: flex;
   align-items: center;
   gap: 2px;
-  min-width: 0;
-}
-
-@media (max-width: 360px) {
-  .brand {
-    margin-right: 2px;
-  }
 }
 
 .site-nav a {
@@ -388,9 +382,9 @@ pre code {
   background: var(--paper-2);
 }
 
-.site-nav a[aria-current="page"] {
-  color: var(--ink);
-  font-weight: 650;
+.site-nav a[aria-current] {
+  color: var(--accent-ink);
+  background: var(--accent-wash);
 }
 
 .header-end {
@@ -398,6 +392,37 @@ pre code {
   align-items: center;
   gap: 4px;
   margin-left: auto;
+}
+
+@media (max-width: 44em) {
+  .site-nav .nav-wide {
+    display: none;
+  }
+}
+
+@media (max-width: 25em) {
+  .site-header .brand {
+    margin-right: 0;
+  }
+
+  .site-nav a {
+    padding-inline: 6px;
+  }
+
+  .header-end a.icon-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 22em) {
+  .site-header .wrap {
+    gap: 4px;
+    padding-inline: 12px;
+  }
+
+  .header-end .btn {
+    padding-inline: 9px;
+  }
 }
 
 /* ---------- Buttons ---------- */

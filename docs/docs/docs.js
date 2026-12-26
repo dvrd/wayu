@@ -43,17 +43,25 @@
   /* ── Mobile drawer ───────────────────────────────────────────────── */
   var menuBtn = document.getElementById('menu-btn');
   var narrow = window.matchMedia('(max-width: 899px)');
+  var behindDrawer = document.querySelectorAll('#doc, .site-footer');
   function setDrawer(open, focusSearch) {
     document.body.classList.toggle('nav-open', open);
+    behindDrawer.forEach(function (el) { el.inert = open; });
     menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     menuBtn.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
-    if (open && focusSearch) q.focus({ preventScroll: true });
-    if (!open && focusSearch === false) menuBtn.focus();
+    if (open) {
+      // Opening the page list on a phone should leave the keyboard closed.
+      var target = focusSearch ? q : (links()[0] || current || q);
+      target.focus();
+    } else if (narrow.matches) menuBtn.focus();
   }
-  menuBtn.addEventListener('click', function () { setDrawer(!document.body.classList.contains('nav-open'), true); });
+  menuBtn.addEventListener('click', function () { setDrawer(!document.body.classList.contains('nav-open')); });
+  narrow.addEventListener('change', function () {
+    if (!narrow.matches) setDrawer(false);
+  });
   document.getElementById('scrim').addEventListener('click', function () { setDrawer(false); });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && document.body.classList.contains('nav-open') && narrow.matches && q.value === '') setDrawer(false, false);
+    if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setDrawer(false);
   });
 
   /* ── An old /docs/?p=<unknown> link ──────────────────────────────── */

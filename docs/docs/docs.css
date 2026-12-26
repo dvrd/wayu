@@ -2,7 +2,6 @@
    (build/docs_shell.html). Tokens and shared components come from /ui.css. */
 
 :root {
-  --wrap: 1340px;
   --side: 264px;
   --toc: 228px;
   --mark: rgba(228, 0, 80, 0.16);
@@ -16,7 +15,6 @@ body {
 
 .menu-btn {
   display: none;
-  margin-left: -8px;
 }
 
 .menu-btn .menu-close,
@@ -28,24 +26,17 @@ body {
   display: block;
 }
 
-.site-nav a[aria-current] {
-  color: var(--ink);
-  font-weight: 650;
-}
-
 @media (max-width: 899px) {
   .menu-btn {
     display: inline-grid;
-  }
-
-  .site-nav {
-    display: none;
   }
 }
 
 /* ---------- Layout: pages, article, on this page ---------- */
 
 .layout {
+  /* Only the article and sidebars need the extra width. */
+  --wrap: 1340px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
