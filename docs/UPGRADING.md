@@ -8,6 +8,11 @@ releases, so they are listed here too.
 
 ## Unreleased
 
+- **The zsh and fish prompts leave `SIGUSR1` alone.** They refresh
+  background results using the line editor or a child exit event.
+  Unusually large Git metadata files and named pipes no longer supply a
+  branch. Fish replaces control characters in directory names with `?`.
+  The zsh vi indicator tracks the current selection after leaving visual mode.
 - **`zsh-defer` preserves arguments.** Pass the command and its arguments
   separately. For example, use `zsh-defer source "$file"`. A delay
   (`-t`) now keeps shell changes. `wayu_compile` queues bytecode generation

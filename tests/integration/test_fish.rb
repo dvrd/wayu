@@ -425,6 +425,8 @@ class FishIntegrationTest
       FileUtils.mkdir_p("#{repo}/sub")
       TestCommand.capture3(env.merge('GIT_CONFIG_NOSYSTEM' => '1'), 'git', 'init', '-q', '-b', 'fbr%n', repo)
       File.write("#{repo}/sub/a.kt", "x\n")
+      unsafe_name = "#{home}/a\e\u009bb"
+      FileUtils.mkdir_p(unsafe_name)
       script = <<~FISH
         source #{data}/init.fish
         cd #{repo}/sub
@@ -440,6 +442,8 @@ class FishIntegrationTest
         cd #{home}
         emit fish_prompt
         echo "[3]ctx=$_wayu_context data=[$_wayu_async_data]"
+        cd '#{unsafe_name}'
+        echo "[4]"(_wayu_prompt_dir)":"(_wayu_prompt_dir 1)":"(_wayu_prompt_dir 2)
       FISH
       # fish -i warns on stderr without TERM (CI has none).
       out, err, st = TestCommand.capture3(env.merge('PATH' => "#{File.dirname(fish)}:/usr/bin:/bin", 'TERM' => 'dumb'), fish, '-i', '--no-config', '-c', script)
@@ -449,7 +453,8 @@ class FishIntegrationTest
            plain.include?("[1]\n~/repo/sub on fbr%n kt  $(id) 100%\n➜ ") &&
            plain.include?("[2]\n~/repo/sub on fbr%n kt  $(id) 100%\nN ") &&
            out.include?("\e[36;1m~/repo/sub\e[0m") && out.include?("\e[38;5;202m\e[1m➜") &&
-           plain.include?("[r]1\n") && plain.include?("[3]ctx=default data=[]")
+           plain.include?("[r]1\n") && plain.include?("[3]ctx=default data=[]") &&
+           plain.include?("[4]~/a??b:a??b:#{home}/a??b")
       if ok
         puts "✓"; @passed += 1
       else

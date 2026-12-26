@@ -117,7 +117,7 @@ rprompt_format = '[{git_pending} $(id)](242)'
 }
 
 @(test)
-test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
+test_prompt_async_private_results :: proc(t: ^testing.T) {
 	sb := strings.builder_make()
 	defer strings.builder_destroy(&sb)
 	wayu.generate_async_feature(&sb, "[{git_pending}](242)", true)
@@ -132,45 +132,33 @@ test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(c, wayu.PROMPT_GIT_FILTER_RE), "filter driver check")
 		testing.expect(t, !strings.contains(c, "command git status"), "no bare git status")
 	}
+	for c in ([]string{code, fish_worker, wayu.PROMPT_FISH_ASYNC}) {
+		testing.expect(t, !strings.contains(c, "USR1"), "workers never signal a parent pid")
+		testing.expect(t, !strings.contains(c, "rm -rf"), "no recursive cleanup")
+	}
+
+	testing.expect(t, strings.contains(code, `< <(_wayu_async_worker)`), "one private pipe")
+	testing.expect(t, strings.contains(code, `zle -F -w "$_WAYU_ASYNC_FD"`), "editor notification")
 	testing.expect(
 		t,
-		strings.contains(code, `zf_mkdir -m 700 -- "$_d"`),
-		"private 0700 dir, builtin mkdir (no fork)",
+		strings.contains(code, "add-zsh-hook zshexit _wayu_async_close"),
+		"release fd",
 	)
 	testing.expect(
 		t,
-		strings.contains(code, `mktemp -d "${TMPDIR:-/tmp}/wayu-async.XXXXXX"`),
-		"mktemp -d fallback without zsh/files",
+		strings.contains(wayu.PROMPT_FISH_ASYNC, "command mktemp"),
+		"fresh fish result",
 	)
 	testing.expect(
 		t,
-		strings.contains(code, "_wayu_async_worker &!") &&
-		!strings.contains(code, "(_wayu_async_worker &)"),
-		"worker started with one fork",
+		strings.contains(wayu.PROMPT_FISH_ASYNC, "--on-process-exit"),
+		"fish waits for its own child",
 	)
-	testing.expect(
-		t,
-		strings.contains(code, `mktemp "$dir/.w.XXXXXX"`),
-		"worker writes a fresh (O_EXCL) file",
-	)
-	testing.expect(
-		t,
-		strings.contains(code, `mv -f -- "$tmpf" "$dir/data"`),
-		"atomic rename into place",
-	)
-	testing.expect(
-		t,
-		strings.contains(code, "add-zsh-hook zshexit _wayu_async_cleanup"),
-		"dir removed on shell exit",
-	)
-	// OKAMI-349: no fork in the USR1 handler, none at all when there is
-	// nothing to fetch.
-	handler := code[strings.index(code, "_wayu_async_on_usr1() {"):strings.index(
+	handler := code[strings.index(code, "_wayu_async_ready() {"):strings.index(
 		code,
-		"function TRAPUSR1",
+		"zle -N _wayu_async_ready",
 	)]
-	testing.expect(t, strings.contains(handler, `zf_rm -f -- "$f"`), "handler removes with zf_rm")
-	testing.expect(t, !strings.contains(handler, "$(<"), "handler reads without $(<)")
+	testing.expect(t, !strings.contains(handler, "$("), "handler reads without forking")
 	testing.expect(
 		t,
 		strings.contains(
@@ -181,9 +169,8 @@ test_prompt_async_private_tempdir :: proc(t: ^testing.T) {
 	)
 	testing.expect(
 		t,
-		strings.contains(code, "_WAYU_VERSIONED='(rust|bun|") &&
-		strings.contains(code, `zf_mv -f -- "$tmpf" "$dir/data"`),
-		"versioned contexts listed; worker renames with zf_mv",
+		strings.contains(code, "_WAYU_VERSIONED='(rust|bun|"),
+		"versioned contexts listed",
 	)
 }
 

@@ -542,7 +542,8 @@ Unknown words are ignored. A style applies to its own bracketed text only: it
 ends where the `]` text ends.
 
 **Module formats** use the `[text](style)` syntax plus the module's
-variables. Config text is always literal: `$(...)` in it never runs.
+variables. Config text such as `$(...)` never runs. Zsh still interprets `%` prompt
+escapes in configured text. Use `%%` for a literal percent sign in zsh.
 
 #### `[prompt.username]`
 
@@ -561,7 +562,7 @@ variables. Config text is always literal: `$(...)` in it never runs.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `format` | string | `"$localip"` | `$localip` = IPv4 address (`ipconfig getifaddr en0`, else `ip -4 route get 1`), computed at every prompt. |
+| `format` | string | `"$localip"` | `$localip` = IPv4 address (`ipconfig getifaddr en0`, else `ip -4 route get 1`), cached for up to 60 seconds in zsh and 20 prompts in fish. Changing directory refreshes it. |
 
 #### `[prompt.dir]`
 
@@ -573,7 +574,7 @@ variables. Config text is always literal: `$(...)` in it never runs.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `format` | string | `"on [$branch](magenta bold) "` | `$branch` = branch name, or the first 7 characters of the commit when detached. Read from `.git/HEAD` without running git (worktrees, submodules and `$GIT_DIR` included). |
+| `format` | string | `"on [$branch](magenta bold) "` | `$branch` = branch name, or the first 7 characters of the commit when detached. Zsh and fish read regular `.git` pointer and `HEAD` files with a size limit (4096 bytes in zsh, 4096 characters per line in fish). Worktrees, submodules and `$GIT_DIR` are supported. Reftable repositories use `git symbolic-ref` at prompt time. |
 
 #### `[prompt.character]`
 
@@ -655,9 +656,9 @@ builtins, except `{localip}`. Differences:
   keys are not bound (a comment in core.fish says so).
 - `[prompt.contexts]` detection runs on `$PWD` changes; a glob matches with
   `*` only.
-- `async_rprompt` starts `fish --no-config` in the background per prompt
-  (only in a git work tree or a versioned context) and repaints on
-  `SIGUSR1`.
+- `async_rprompt` starts `fish --no-config` in the background in a git
+  work tree or a versioned context. It repaints when the worker exits.
+  Both zsh and fish run at most one worker at a time and skip stale results.
 
 ### `[scripts]`
 
