@@ -80,6 +80,12 @@ releases, so they are listed here too.
   longer interrupt bash startup. A `${NAME/pattern/text}` with a single
   quote in `text` stays literal. Zsh now defines aliases like `+x`, and
   `wayu export --eval` keeps the entries after one it skips.
+- **Decrypted session cache.** Relative `XDG_RUNTIME_DIR` and `TMPDIR`
+  values are ignored. The private fallback is `<data>/run`. Run
+  `wayu secrets lock` to clear the plaintext cache and any abandoned
+  temporary copies. If the recorded helper moved, generated loaders
+  now look for `wayu` in `PATH`.
+
 - **Recovery confirmation.** Before relying on recovery, save the fingerprint
   from `wayu secrets recipient list` on a trusted machine. Update that record
   after each rotation. To install a new or different key, run

@@ -68,6 +68,8 @@ class SecretsStoreIntegrationTest
       test_cache_symlinks_refused
       test_cache_private_fallback
       test_cache_group_dir_refused
+      test_cache_rewrite_and_sweep
+      test_cache_after_binary_move
       test_doctor_ok
       test_tamper_warns_and_continues
       test_missing_key_never_replaced
@@ -655,6 +657,55 @@ class SecretsStoreIntegrationTest
     FileUtils.rm_rf(cache_dir)
     w('--shell zsh init')
     check('planted cache sourced from a group-accessible dir', id && bad.empty?, "id=#{id} #{bad.join(' | ')}")
+  end
+
+  def test_cache_rewrite_and_sweep
+    print 'Private cache rewrite, interrupted temporary files removed, other and live files kept... '
+    w('secrets cache --shell zsh')
+    cache = caches.find { |f| f.end_with?('.zsh') }
+    File.chmod(0o644, cache)
+    _, err, st = w('secrets cache --shell zsh')
+    private_mode = st.success? && mode(cache) == 0o600
+    prefix = "#{cache_dir}/.#{File.basename(cache)}.tmp."
+    stale = prefix + '2147483647.abcd'
+    live = prefix + "#{Process.pid}.abcd"
+    keep = [live, prefix + 'bad-name', "#{cache_dir}/.secrets-elsewhere.zsh.tmp.2147483647.abcd"]
+    [stale, *keep].each { |name| File.write(name, 'fake incomplete cache', perm: 0o600) }
+    rows = JSON.parse(w('doctor --json').first)['checks']
+    warned = rows.any? { |r| r['name'] == 'secrets cache' && r['message'].include?('wayu secrets lock') }
+    read_only = File.file?(stale)
+    _, _, locked = w('secrets lock')
+    ok = private_mode && warned && read_only && locked.success? && !File.exist?(stale) && keep.all? { |f| File.file?(f) }
+    check('cache sweep wrong', ok, "mode #{private_mode}, warning #{warned}, clean #{!File.exist?(stale)}, #{err}")
+  ensure
+    keep&.each { |f| FileUtils.rm_f(f) }
+  end
+
+  def test_cache_after_binary_move
+    print 'Moved cache helper and relative runtime variables in zsh, bash and fish... '
+    fish = `command -v fish 2>/dev/null`.strip
+    shells = { 'zsh' => ['zsh', '-fc'], 'bash' => ['bash', '--norc', '--noprofile', '-c'] }
+    shells['fish'] = [fish, '--no-config', '-c'] unless fish.empty?
+    original = "#{@tmp_home}/former bin"
+    replacement = "#{@tmp_home}/replacement"
+    FileUtils.mkdir_p([original, replacement, "#{@tmp_home}/relative"])
+    FileUtils.cp(@wayu_bin, "#{replacement}/wayu")
+    moved_env = env.merge('PATH' => "#{replacement}:/usr/bin:/bin", 'XDG_RUNTIME_DIR' => 'relative', 'TMPDIR' => 'relative')
+    bad = []
+    shells.each do |name, argv|
+      w('secrets lock')
+      FileUtils.cp(@wayu_bin, "#{original}/wayu")
+      _, _, built = Open3.capture3(env, "#{original}/wayu", '--shell', name, 'init', unsetenv_others: true)
+      File.delete("#{original}/wayu")
+      command = "source #{@data_dir}/init.#{name}; printf '%s' \"$FAKE_TOKEN\""
+      out, err, st = Open3.capture3(moved_env, *argv, command, chdir: @tmp_home, unsetenv_others: true)
+      files = Dir.glob("#{@data_dir}/run/wayu-#{Process.uid}/secrets-*.#{name}")
+      ok = built.success? && st.success? && out == TOKEN && files.size == 1 &&
+           Dir.glob("#{@tmp_home}/relative/wayu-*/secrets-*").empty?
+      bad << "#{name} exit #{st.exitstatus} #{err}" unless ok
+    end
+    w('--shell zsh init')
+    check('cache helper after move', bad.empty?, bad.join(' | '))
   end
 
   def test_doctor_ok

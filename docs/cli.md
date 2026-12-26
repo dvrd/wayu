@@ -659,13 +659,17 @@ wayu const add GH_TOKEN --run-only            # value from stdin
 wayu alias add gh 'wayu secrets run GH_TOKEN -- gh'
 ```
 
-Shells never read plaintext from the data dir: `core.<ext>` sources a
-per-login-session cache, `${XDG_RUNTIME_DIR:-${TMPDIR:-<data>/run}}/wayu-<uid>/secrets-<id>.<ext>`
-(`0600` in a `0700` dir owned by you; `<data>/run/wayu-<uid>` when that dir
-is a symlink, not yours, or open to group/other; a symlinked cache file is
-never sourced), when it is newer than
-`secrets.json`; otherwise it runs `wayu secrets cache` once (a hidden helper
-that decrypts into that file). When the key is unavailable or a value does
+Shells load plaintext from a cache named `wayu-<uid>/secrets-<id>.<ext>`.
+Wayu uses the first absolute path in `XDG_RUNTIME_DIR` or `TMPDIR`,
+falling back to `<data>/run` if neither is absolute or the cache directory
+is unsafe. The file is created with mode `0600` in a private `0700`
+directory. Logout may leave it on disk. `wayu secrets lock` removes caches
+and abandoned temporary copies for this data directory.
+
+`core.<ext>` sources a current cache. On a miss it runs the hidden
+`wayu secrets cache` helper once and checks the directory and file again
+before sourcing. If the recorded binary has moved, the shell looks for
+`wayu` in `PATH`. When the key is unavailable or a value does
 not decrypt, the shell prints one `wayu: secrets not loaded: …` line on
 stderr and starts without the secrets. The first `add --secret` creates the
 key; wayu never creates a new key while `secrets.json` holds values (exit

@@ -723,23 +723,25 @@ file is renamed over `secrets.json`; if wayu is interrupted in between, the
 next command that reads the store finishes or undoes the rekey, whichever
 matches the stored key.
 
-At shell start `core.<ext>` sources the session cache
-`${XDG_RUNTIME_DIR:-${TMPDIR:-<data>/run}}/wayu-<uid>/secrets-<id>.<ext>`
-(single-quoted `export` / `set -gx` lines, `0600` in a `0700` dir you own)
-when it is newer than `secrets.json`, without forking in zsh (bash and fish
-run one `ls -ldn` to read the dir's mode). The dir must be yours, not a
-symlink and without group/other permission bits (else
-`<data>/run/wayu-<uid>` is used), and the file must
-be yours and not a symlink; with neither `XDG_RUNTIME_DIR` nor `TMPDIR` set
-the cache lives under `<data>/run` (`0700`), never in a shared `/tmp`. Otherwise it runs
-`wayu secrets cache` once to (re)write it. If the key is unavailable or a
-value does not decrypt, one `wayu: secrets not loaded: …` line goes to stderr
-and startup continues without the secrets. The cache holds the values in
-plaintext on disk until it is deleted: every change to `secrets.json`
-deletes it, and `wayu secrets lock` deletes it by hand. Both remove the
-caches of this data dir from every cache dir wayu wrote one to (each is
-recorded in `<data>/run/cache-dirs`), whatever `TMPDIR` / `XDG_RUNTIME_DIR`
-the deleting command runs with. Secret values are literal: no `$VAR` or `~`
+At shell start `core.<ext>` loads the cache
+`wayu-<uid>/secrets-<id>.<ext>` when it is newer than `secrets.json`.
+Wayu uses the first absolute path from `XDG_RUNTIME_DIR` and `TMPDIR`,
+then `<data>/run` as a fallback. A symlink, a different owner or any
+group or other access on the cache directory also triggers the fallback.
+Zsh checks the permissions internally. Bash and fish use `ls -ldn`.
+
+On a miss the shell runs `wayu secrets cache` once. The helper writes
+single-quoted `export` or `set -gx` lines to a private temporary file
+(`0600`) and publishes it in the same verified directory (`0700`).
+The shell checks the directory again and only sources a fresh regular
+file you own. It skips symlinks. If the helper cannot load the key or
+decrypt a value, the shell starts without secrets and prints a warning.
+
+The cache holds plaintext on disk and can outlive a login session.
+Every store change and `wayu secrets lock` remove caches, including
+interrupted writes, from directories recorded in `<data>/run/cache-dirs`.
+This includes directories used with a different `TMPDIR` or
+`XDG_RUNTIME_DIR`. Secret values are literal: no `$VAR` or `~`
 expansion.
 
 Decrypted values are never written to `core.<ext>`, `path_sync.<ext>`,
