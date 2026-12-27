@@ -2551,13 +2551,13 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
       <div class="wrap">
         <div class="sec-head">
           <h2 id="bench-title">Shell benchmarks</h2>
-          <p>We tested the native Wayu shell, Bash, Zsh, Fish and Nushell with 20 aliases, 10 PATH entries and 5 environment variables each. Shorter bars are faster.</p>
+          <p>We tested the native Wayu shell, Bash, Zsh, Fish and Nushell with 20 aliases, 10 PATH entries and 5 environment variables each. Shorter bars mean less time or memory.</p>
         </div>
 
         <div class="bench" id="bench-shells">
           <div class="bench-side">
             <p class="bench-figure"><span class="bench-figure-value" id="shell-figure">6.1</span><span class="bench-figure-unit">ms</span></p>
-            <p class="bench-figure-label">to the first prompt in the native Wayu shell on an Apple M1 Max. We tested a Wayu v14 build on December 11, 2026.</p>
+            <p class="bench-figure-label">to the first prompt in native Wayu on an Apple M1 Max. The December 11, 2026 test included the startup improvements released in v15.</p>
             <dl class="bench-key">
               <div><dt>Wayu</dt><dd>History suggestions and command timing enabled.</dd></div>
               <div><dt>Zsh and Bash</dt><dd>Default settings.</dd></div>
@@ -2602,7 +2602,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
       <script type="application/json" id="shell-data">
     {
       "date": "2026-12-11",
-      "wayu": "v14.0.0",
+      "wayu": "v14.0.0 with pre-release v15 changes",
       "rowLabel": "Shell",
       "commit": "4d9d1391596dffe3ba8746b5257c3d58060fd871",
       "method": "A Python harness drives each shell in a PTY, answering its terminal queries like a terminal would. Shells run interleaved in a fresh HOME each; the first round is discarded; median of 32 rounds.",

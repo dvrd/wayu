@@ -24,12 +24,13 @@ round and records per sample:
   --zsh-plugins DIR --json shells.json
 ```
 
-The landing page shows the 2026-12-11 report from an Apple M1 Max on macOS
-27.2 ([JSON](evidence/shells-2026-12-11-macos-m1max.json)): wayu v14.0.0 with
-the startup, prompt and `read` work of `perf/native-builtins` (`4d9d139`),
-zsh 5.9, bash 3.2.57 (macOS `/bin/bash`), fish 4.9.3 and nushell 0.117.0.
-These are wall-clock times on one machine; the ecosystem workflow also runs
-the harness on the macOS and Linux runners and keeps the JSON.
+The [December 11, 2026 report](evidence/shells-2026-12-11-macos-m1max.json)
+on the homepage comes from an Apple M1 Max running macOS 27.2. The Wayu
+build (`4d9d139`) reported v14.0.0 and included the startup, prompt and
+`read` changes that shipped in v15.0.0. The other shells were Zsh 5.9,
+Bash 3.2.57 (macOS `/bin/bash`), Fish 4.9.3 and Nushell 0.117.0.
+Compare times within a single run. The ecosystem workflow also saves
+separate reports from macOS and Linux runners.
 
 ## Wayu inside Zsh (recorded comparison)
 

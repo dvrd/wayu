@@ -1345,17 +1345,16 @@ default_lang = &quot;python&quot;
 <div class="code"><pre><code class="language-toml">[secrets]
 backend = &quot;auto&quot;
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy toml code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Encrypted constants (<code>wayu const add NAME [VALUE] --secret</code>) are kept in
-<code class="nw">&lt;data&gt;/secrets.json</code> (<code class="nw">0600</code>, managed by wayu, not for hand edits):</p>
+<p>Wayu manages <code class="nw">&lt;data&gt;/secrets.json</code> with owner-only permissions (<code class="nw">0600</code>).
+Use <code class="nw">wayu const add NAME --secret</code> to add an encrypted constant. The
+example below shows the resulting version 1 store with a placeholder
+for the encrypted value.</p>
 <div class="code"><pre><code class="language-json">{
   &quot;version&quot;: 1,
   &quot;cipher&quot;: &quot;chacha20poly1305&quot;,
   &quot;values&quot;: {
     &quot;NAME&quot;: &quot;&lt;base64 nonce||ciphertext||tag&gt;&quot;
-  },
-  &quot;run_only&quot;: [
-    &quot;NAME&quot;
-  ]
+  }
 }
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy json code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <p>Wayu encrypts each value with ChaCha20-Poly1305 under a 256-bit master key,
@@ -1364,10 +1363,11 @@ the constant keeps its name and position. Wayu sets <code class="nw">secret</cod
 omits <code class="nw">value</code>.</p>
 <p>For a run-only secret (<code class="nw">--run-only</code>), Wayu also sets <code class="nw">run_only</code> to <code class="nw">true</code> in
 <code class="nw">entries.json</code> and lists the name in the <code class="nw">run_only</code> array in <code class="nw">secrets.json</code>.
-Wayu omits the array when empty. Run-only secrets stay out of the session
-cache and shell environment. Only <code class="nw">wayu secrets run</code> decrypts them.
-The run-only flag is part of the
-associated data (<code class="nw">NAME</code> + <code class="nw">\0run-only</code>), so removing it from <code class="nw">secrets.json</code>
+Wayu omits the array when empty. Run-only secrets skip the session cache
+and automatic shell exports. <code class="nw">wayu secrets run</code> passes the value to the
+selected command and its children. <code class="nw">wayu const get NAME</code> can still print it.
+The run-only flag is part of the associated data (<code class="nw">NAME</code> + <code class="nw">\0run-only</code>),
+so removing it from <code class="nw">secrets.json</code>
 makes the value fail to decrypt rather than get exported. The file is read
 strictly: any other field, text after the object, a name that is not a shell
 variable name, a non-string value, or a <code class="nw">run_only</code> name missing from

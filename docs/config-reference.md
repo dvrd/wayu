@@ -673,8 +673,10 @@ default_lang = "python"
 backend = "auto"
 ```
 
-Encrypted constants (`wayu const add NAME [VALUE] --secret`) are kept in
-`<data>/secrets.json` (`0600`, managed by wayu, not for hand edits):
+Wayu manages `<data>/secrets.json` with owner-only permissions (`0600`).
+Use `wayu const add NAME --secret` to add an encrypted constant. The
+example below shows the resulting version 1 store with a placeholder
+for the encrypted value.
 
 ```json
 {
@@ -682,10 +684,7 @@ Encrypted constants (`wayu const add NAME [VALUE] --secret`) are kept in
   "cipher": "chacha20poly1305",
   "values": {
     "NAME": "<base64 nonce||ciphertext||tag>"
-  },
-  "run_only": [
-    "NAME"
-  ]
+  }
 }
 ```
 
@@ -696,10 +695,11 @@ omits `value`.
 
 For a run-only secret (`--run-only`), Wayu also sets `run_only` to `true` in
 `entries.json` and lists the name in the `run_only` array in `secrets.json`.
-Wayu omits the array when empty. Run-only secrets stay out of the session
-cache and shell environment. Only `wayu secrets run` decrypts them.
-The run-only flag is part of the
-associated data (`NAME` + `\0run-only`), so removing it from `secrets.json`
+Wayu omits the array when empty. Run-only secrets skip the session cache
+and automatic shell exports. `wayu secrets run` passes the value to the
+selected command and its children. `wayu const get NAME` can still print it.
+The run-only flag is part of the associated data (`NAME` + `\0run-only`),
+so removing it from `secrets.json`
 makes the value fail to decrypt rather than get exported. The file is read
 strictly: any other field, text after the object, a name that is not a shell
 variable name, a non-string value, or a `run_only` name missing from
