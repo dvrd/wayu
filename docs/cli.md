@@ -13,6 +13,9 @@ Run `wayu help` to list commands or `wayu <command> --help` for a specific
 command. See [Configuration](config-reference.md) for file formats and
 [Upgrading](UPGRADING.md) for changes by release.
 
+At the [native Wayu prompt](#native-shell), drop the `wayu` prefix.
+For example, `const` lists managed environment variables and `help` lists commands.
+
 - [Global flags](#global-flags)
 - [Where flags are recognised](#where-flags-are-recognised)
 - [Commands](#commands)
@@ -872,6 +875,36 @@ Run `wayu` to start the native shell, or pipe commands to its standard input.
 flags as in `wayu -ilc 'echo "$PATH"'` to load login and interactive settings
 before running a command. A command string does not start the line editor.
 
+Run management commands directly at the prompt, in native scripts or in
+a command string such as `wayu -c 'version'`. In Zsh, Bash and Fish, keep
+the `wayu` prefix.
+
+```sh
+const add EDITOR nvim
+env
+const get EDITOR
+alias add gs 'git status -sb'
+path list
+```
+
+`const`, `constants` and `env` show the same table of managed constants.
+Secret values are masked by default. Use `env --full` to include external
+variables or `env --source external` to see only those variables.
+`printenv` and `/usr/bin/env` print the raw environment and can expose secrets.
+
+Aliases and functions can override management commands. Use `type NAME` to
+check what runs and `where NAME` to see programs on PATH. Use a full path
+or `env -- NAME` to run a program that shares a Wayu command name.
+
+| Inside Wayu | What runs |
+|---|---|
+| `env add`, `env get`, `env list`, `env remove` | The corresponding `const` action |
+| `env NAME=value CMD`, `env -i CMD`, `env ls`, `env rm` | The system `env` utility |
+| `export NAME`, `export NAME=value` | Export a shell variable. Use `export --check`, `export --eval` or `export --turbo` for Wayu exports. |
+| `reload` | Refresh the current session. Use `watch status` to check the file watcher. |
+| `find` | The filesystem search utility. Use `search` or `f` for Wayu entries. |
+| `warp project` | Change the current directory to the best match for `project`. |
+
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and
 conditional execution (`&&`, `||`). Use `cd`, `export`, and `unset` to change
 session state. `cd -` prints the directory it changes to. `exit` and `return`
@@ -937,7 +970,7 @@ if ! grep -q TODO notes.txt; then echo "No TODO left"; fi
 
 A pipeline returns its rightmost failing stage’s status. If the only failure is
 an upstream process receiving SIGPIPE because its reader finished, the pipeline
-succeeds. For example, `build | tee build.log` exposes a failed build, and
+succeeds. For example, `./build | tee build.log` exposes a failed build, and
 `yes | head -n 1` succeeds. Launching a background pipeline returns immediately.
 Use `wait "$!"` to collect its status.
 
@@ -952,7 +985,7 @@ be pending at once; `defer` past that fails with status 1.
 ```sh
 tmp=$(mktemp)
 defer rm -f "$tmp"
-build > "$tmp"
+./build > "$tmp"
 publish "$tmp"
 ```
 
@@ -990,14 +1023,15 @@ in store order. A reference to the same name or a later constant uses its
 value from before Wayu first applied that name. An explicit session change
 to a later constant takes precedence. For example, a constant
 defined as `ROOT=$ROOT/bin` adds the suffix once across repeated reloads.
-The `reload` builtin reloads immediately; aliases it loads apply from the next
-command line. A managed function named `reload` takes precedence over it. In the native shell, `alias` runs `wayu alias`: bare `alias` lists the
-managed aliases and `alias add`/`alias remove` change them for this session
-and every other one. A function or alias named `alias` takes precedence. If `entries.json` is malformed, the session reports it once and
-keeps its current configuration (`reload` then returns 78); a new session
-starts without the file's PATH entries, aliases and constants and loads them
-once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config
-directory. Use `source <file>` to run native commands in the current session.
+The `reload` builtin refreshes the session immediately. Newly loaded aliases
+apply on the next command line. If `entries.json` is malformed, the session
+reports it once and keeps its current configuration. `reload` returns 78.
+A new session skips the file until you fix it.
+
+Interactive sessions read `~/.config/wayu/config.wayu` after loading managed
+entries. `WAYU_CONFIG_DIR` overrides the directory. Use `source <file>` to run native
+commands in the current session.
+
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
 Interactive sessions store visits in `<data>/directories.json`. Native
 scripts, `-c` and piped input can search visits without updating them. Keywords
@@ -1027,7 +1061,7 @@ belong to their respective interpreters. Use native functions to change the curr
 `while`, and `until` at the prompt, in a sourced file, or with `-c`. Use `break` to leave the nearest loop and `continue` to skip to its next iteration.
 
 **What the native shell does not have.** Wayu rejects `[[ … ]]` (use `[ … ]`
-or `test`), `case`, `{ …; }` groups, `( … )` subshells, `function name`,
+or `test`), `case`, `{ …; }` groups, `( … )` subshells, `function name { …; }`,
 `select`, `coproc` and here-documents (`<<`). It reports unsupported shell
 builtins by name, including `ulimit`, `getopts`, `hash`, `unalias`, `fc`, `local`,
 `declare`, `typeset`, `readonly`, `shift`, `set`, `eval`, `exec`, `trap`, `let`,

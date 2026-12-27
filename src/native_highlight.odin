@@ -148,7 +148,7 @@ native_highlight_command :: proc(h: ^Native_Highlight, s: ^Native_Session, raw: 
 		style = "alias"
 	} else if name in s.definitions {
 		style = "function"
-	} else if native_is_builtin(s, name) {
+	} else if native_is_builtin(s, name) || native_manager_spec(s, name) != nil {
 		style = "builtin"
 	} else if name in s.functions {
 		style = "function"

@@ -1221,6 +1221,11 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 			"wayu const add DEMO_TOKEN plain-value-123 --secret",
 			"save_demo plain-value-123",
 			"env X=1 wayu const add DEMO_THREE plain-value-123 --run-only",
+			"const add DEMO_FOUR plain-value-123 --secret",
+			"flag=--run-only",
+			"result=$(env add DEMO_FIVE plain-value-123 \"$flag\")",
+			"save() { const add \"$1\" \"$2\" --run-only; }",
+			"save DEMO_SIX plain-value-123 | cat",
 		}) {
 		send(t, fd, fmt.tprintf("%s\r", line))
 		expect_text(t, fd, "\x1b[?2004l")
@@ -1242,6 +1247,12 @@ native_history_skips_inline_secrets :: proc(t: ^testing.T) {
 	raw := read_fixture(t, history)
 	testing.expectf(t, !strings.contains(raw, "plain-value-123"), "secret in file: %s", raw)
 	testing.expect(t, os.exists(fmt.tprintf("%s/secrets.json", data)))
+	entries := read_fixture(t, fmt.tprintf("%s/entries.json", data))
+	testing.expect(t, strings.contains(entries, "DEMO_FIVE"))
+	testing.expect(t, strings.contains(entries, "DEMO_SIX"))
+	table := checked_cli(t, cli, "-c", "env")
+	testing.expect(t, strings.contains(table, "DEMO_FOUR"))
+	testing.expect(t, !strings.contains(table, "plain-value-123"))
 }
 
 @(test)

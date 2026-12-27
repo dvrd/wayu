@@ -176,7 +176,6 @@ first_command_word :: proc(args: []string) -> string {
 }
 
 // Global flags that take no value (or carry it inline, `--source=x`/`-c=x`).
-@(private = "file")
 is_simple_global_flag :: proc(arg: string) -> bool {
 	switch arg {
 	case "--full",

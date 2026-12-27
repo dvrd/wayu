@@ -182,12 +182,22 @@ native_parse :: proc(stmts: []ShellStatement) -> ([]Native_Pipeline, string) {
 					case "[[":
 						return nil, "unsupported shell construct [[ (use [ or test)"
 					case "function":
-						return nil,
-							"unsupported shell construct function (define a function as name() { ...; })"
-					}
+						// Accept the management command, but still diagnose
+						// unsupported function definitions before executing.
+						if i + 2 < len(stmt.tokens) {
+							next := stmt.tokens[i + 2]
+							if next.op == "(" ||
+							   next.word.text == "{" && native_reserved_word(next.word) {
+								return nil,
+									"unsupported shell construct function (define a function as name() { ...; })"
+							}
+						}
 
-					return nil, fmt.tprintf("unsupported shell construct %s", t.word.text)
+					case:
+						return nil, fmt.tprintf("unsupported shell construct %s", t.word.text)
+					}
 				}
+
 				if cmd.words.allocator.procedure == nil {
 					cmd.words = make([dynamic]ShellWord, context.temp_allocator)
 				}
@@ -728,26 +738,6 @@ native_refused_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 	return false
 }
 
-// `alias` runs `wayu alias`: it lists, adds and removes the managed aliases
-// the session loads (a change applies from the next line). It runs as a
-// child, like any program, so pipes, redirections and Ctrl-C work. A managed
-// function or an alias named `alias` takes precedence.
-native_is_wayu_alias :: proc(s: ^Native_Session, name: string) -> bool {
-	return name == "alias" && name not_in s.functions && name not_in s.definitions
-}
-
-native_wayu_alias_args :: proc(args: []string) -> []string {
-	exe, err := os.get_executable_path(context.temp_allocator)
-	if err != nil || exe == "" {
-		exe = "wayu"
-	}
-
-	launch := make([dynamic]string, 0, len(args) + 1, context.temp_allocator)
-	append(&launch, exe, "alias")
-	append(&launch, ..args[1:])
-	return launch[:]
-}
-
 native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 	if name in s.definitions || name != "" && name == s.jump_cmd {
 		return true
@@ -770,27 +760,11 @@ native_is_builtin :: proc(s: ^Native_Session, name: string) -> bool {
 	return false
 }
 
-native_warp_query :: proc(args: []string) -> bool {
-	if len(args) < 3 ||
-	   args[0] != "wayu" ||
-	   args[1] != "warp" ||
-	   args[2] == "edit" ||
-	   args[2] == "search" ||
-	   args[2] == "help" {
-		return false
+native_builtin :: proc(s: ^Native_Session, args, warp: []string) -> int {
+	if len(warp) > 0 {
+		return warp_jump(warp, s)
 	}
-	for word in args[2:] {
-		if strings.has_prefix(word, "-") {
-			return false
-		}
-	}
-	return true
-}
 
-native_builtin :: proc(s: ^Native_Session, args: []string) -> int {
-	if native_warp_query(args) {
-		return warp_jump(args[2:], s)
-	}
 	if s.jump_cmd != "" && args[0] == s.jump_cmd {
 		return native_jump(s, args)
 	}
@@ -1138,8 +1112,16 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 		if failed {
 			break
 		}
-		if s.terminal && native_history_sensitive_args(args[:]) {
+
+		if !s.sensitive &&
+		   (s.terminal || s.capture_group != 0) &&
+		   native_history_sensitive_args(args[:]) {
 			s.sensitive = true
+			if s.capture_group != 0 {
+				// The parent records the original line, including substitutions.
+				token := Capture_Notice.Sensitive
+				_ = posix.write(s.capture_notice, auto_cast &token, 1)
+			}
 		}
 
 		only := len(args) == 0
@@ -1166,11 +1148,20 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			break
 		}
 
+		manager := native_manager_command(s, args[:])
+		warp := native_warp_query(args[:], manager)
+		// A function in a pipeline or background job runs in a child. Its
+		// literal secret flags may be absent from the line the parent saves.
+		if s.terminal && (p.background || len(p.commands) > 1) {
+			if def, ok := s.definitions[name]; ok && native_history_is_sensitive(def.body) {
+				s.sensitive = true
+			}
+		}
+
 		builtin :=
 			only ||
-			native_is_builtin(s, name) ||
-			native_warp_query(args[:]) ||
-			native_refused_builtin(s, name)
+			len(warp) > 0 ||
+			(!manager && (native_is_builtin(s, name) || native_refused_builtin(s, name)))
 		if builtin && len(p.commands) == 1 && !p.background {
 			if grouped {
 				posix.close(gate[0])
@@ -1181,7 +1172,7 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			}
 
 			if len(cmd.redirects) == 0 {
-				return s.sub_status if only else native_builtin(s, args[:])
+				return s.sub_status if only else native_builtin(s, args[:], warp)
 			}
 			in_fd := native_saved_fd(posix.STDIN_FILENO)
 			out_fd := native_saved_fd(posix.STDOUT_FILENO)
@@ -1201,13 +1192,14 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 			if in_fd < 0 || out_fd < 0 || err_fd < 0 || !native_redirect(cmd, s) {
 				return max(s.expansion_failure, 1)
 			}
-			return s.sub_status if only else native_builtin(s, args[:])
+			return s.sub_status if only else native_builtin(s, args[:], warp)
 		}
+
 		launch := args[:]
 		if fn, found := s.functions[name]; found && !builtin {
 			launch = native_function_args(fn, args[:])
-		} else if !builtin && native_is_wayu_alias(s, name) {
-			launch = native_wayu_alias_args(args[:])
+		} else if !builtin && manager {
+			launch = native_manager_args(args[:])
 		}
 
 		for arg in launch {append(&argv, strings.clone_to_cstring(arg, context.temp_allocator))}
@@ -1268,7 +1260,7 @@ native_pipeline :: proc(s: ^Native_Session, p: Native_Pipeline) -> int {
 				s.terminal = false
 				s.pipeline_child = true
 				native_pipeline_child_process = true
-				rc := native_builtin(s, args[:])
+				rc := native_builtin(s, args[:], warp)
 				fallback_sigpipe := native_external_sigpipe && native_is_utility_builtin(args[0])
 				if (s.failure_sigpipe || fallback_sigpipe) &&
 				   rc == 128 + int(posix.Signal.SIGPIPE) {

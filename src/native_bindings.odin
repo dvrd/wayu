@@ -116,6 +116,7 @@ native_capture_fits :: proc(limit, used, incoming: int) -> bool {
 // Notify the collector before terminating the group, including the evaluator.
 Capture_Notice :: enum u8 {
 	None,
+	Sensitive,
 	Overflow,
 	Interrupted,
 	Suspended,
@@ -459,6 +460,11 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 				token: Capture_Notice
 				count := posix.read(notice[0], auto_cast &token, 1)
 				if count == 1 {
+					if token == .Sensitive {
+						s.sensitive = true
+						continue
+					}
+
 					reason = token
 					_ = posix.killpg(pid, .SIGKILL)
 					break
@@ -509,9 +515,17 @@ native_capture :: proc(s: ^Native_Session, source: string, out: ^strings.Builder
 		}
 	}
 
-	if root && reason == .None {
+	// Notices can arrive between the last poll and EOF. A history notice
+	// does not cancel the substitution or mask a cancellation after it.
+	for root && reason == .None {
 		token: Capture_Notice
-		if posix.read(notice[0], auto_cast &token, 1) == 1 {
+		if posix.read(notice[0], auto_cast &token, 1) != 1 {
+			break
+		}
+
+		if token == .Sensitive {
+			s.sensitive = true
+		} else {
 			reason = token
 		}
 	}
@@ -586,8 +600,8 @@ native_lookup :: proc(s: ^Native_Session, args: []string) -> int {
 			kind = "a function"
 		} else if native_is_builtin(s, name) {
 			kind = "a shell builtin"
-		} else if native_is_wayu_alias(s, name) {
-			kind = "a shell builtin (wayu alias)"
+		} else if native_manager_spec(s, name) != nil {
+			kind = fmt.tprintf("a shell builtin (wayu %s)", name)
 		}
 
 		if kind != "" {

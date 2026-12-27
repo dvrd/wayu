@@ -71,16 +71,10 @@ native_complete :: proc(s: ^Native_Session, e: ^Native_Editor, c: ^Native_Comple
 					}
 				}
 			}
-		} else if len(prefix) == 2 &&
-		   prefix[0] == "wayu" &&
-		   find_command_spec_by_name(prefix[1]) != nil {
-			spec := find_command_spec_by_name(prefix[1])
-			for a in spec.actions {
-				if strings.has_prefix(a.word, word) {
-					choices[a.word] = true
-				}
-			}
+		} else if len(prefix) > 0 {
+			native_complete_manager(s, &choices, prefix, word)
 		}
+
 		if len(prefix) > 0 && len(choices) == 0 && !native_is_builtin(s, prefix[0]) {
 			native_complete_arguments(s, &choices, line[head:start], word)
 		}
@@ -122,6 +116,60 @@ native_complete :: proc(s: ^Native_Session, e: ^Native_Editor, c: ^Native_Comple
 	}
 	native_edit_replace(e, c.start, c.end, value)
 	c.end = e.cursor
+}
+
+// The same action and flag names work after "const" and "wayu const".
+native_complete_manager :: proc(
+	s: ^Native_Session,
+	choices: ^map[string]bool,
+	prefix: []string,
+	word: string,
+) {
+	spec: ^WayuCommandSpec
+	args := prefix[1:]
+	if prefix[0] == "wayu" && len(args) > 0 {
+		spec = find_command_spec_by_name(args[0])
+		args = args[1:]
+	} else if prefix[0] not_in s.aliases {
+		spec = native_manager_spec(s, prefix[0])
+		if len(args) > 0 && !native_manager_command(s, prefix) {
+			return
+		}
+	}
+
+	if spec == nil || slice.contains(args, "--") {
+		return
+	}
+
+	candidates := make([dynamic]string, context.temp_allocator)
+	if len(args) == 0 {
+		for action in spec.actions {
+			append(&candidates, action.word)
+		}
+
+		if spec.command == .RELOAD {
+			append(&candidates, ..NATIVE_WATCH_ACTIONS)
+		}
+	}
+
+	if strings.has_prefix(word, "-") {
+		append(&candidates, ..manager_flag_words(spec))
+	}
+
+	for candidate in candidates {
+		if !strings.has_prefix(candidate, word) {
+			continue
+		}
+
+		// A direct command can share its first argument with a system utility.
+		if len(args) == 0 &&
+		   prefix[0] != "wayu" &&
+		   !native_manager_command(s, []string{prefix[0], candidate}) {
+			continue
+		}
+
+		choices^[candidate] = true
+	}
 }
 
 // When Tab is pressed inside a word, replace the remaining characters of
@@ -183,6 +231,7 @@ end
 complete -C (string join " " -- $input)`
 	args := make([dynamic]string, context.temp_allocator)
 	append(&args, fish, "--no-config", "-c", query, "--", fmt.tprintf("%s/completions", wayu.data))
+	command_start := len(args)
 	tokens := make([dynamic]ShellToken, context.temp_allocator)
 	active := make(map[string]bool, context.temp_allocator)
 	head, target := true, false
@@ -205,6 +254,11 @@ complete -C (string join " " -- $input)`
 	if strings.contains_any(word, "\r\n") {
 		return
 	}
+
+	if native_manager_command(s, args[command_start:]) {
+		inject_at(&args, command_start, "wayu")
+	}
+
 	append(&args, word)
 	result := run_command_timeout(args[:], 3000)
 	defer command_result_destroy(&result)
@@ -237,6 +291,15 @@ native_command_names :: proc(s: ^Native_Session, choices: ^map[string]bool, pref
 			choices^[name] = true
 		}
 	}
+
+	for spec in WAYU_COMMAND_SPECS {
+		for name in spec.names {
+			if strings.has_prefix(name, prefix) && native_manager_spec(s, name) != nil {
+				choices^[name] = true
+			}
+		}
+	}
+
 	for name in s.definitions {
 		if strings.has_prefix(name, prefix) {
 			choices^[name] = true

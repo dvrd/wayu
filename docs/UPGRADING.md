@@ -3,6 +3,16 @@
 Run `wayu --version` to check your installed version. If you skip releases,
 follow the steps for each version you cross, starting with the oldest.
 
+## Unreleased
+
+- **Native Wayu now runs management commands directly.** At the prompt,
+  in scripts and with `-c`, names such as `const`, `path` and `build` take
+  precedence over programs on PATH. To run a program with the same name,
+  use its path or `env -- build`. Zsh, Bash and Fish are unchanged.
+- **Bare `env` shows managed constants.** Use `env --full` to include
+  external variables in the table. Use `printenv` or `/usr/bin/env` for
+  the raw process environment. Raw output can contain secrets.
+
 ## 17.0.0
 
 - **Run `wayu init --shell bash` again** to check both `.bashrc` and the

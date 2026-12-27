@@ -786,6 +786,17 @@ global_flag_words :: proc(top: bool) -> []CompletionWord {
 	return words[:]
 }
 
+manager_flag_words :: proc(spec: ^WayuCommandSpec) -> []string {
+	words := make([dynamic]string, context.temp_allocator)
+	for flags in ([2][]CompletionWord{flag_words(spec^), global_flag_words(false)}) {
+		for flag in flags {
+			append(&words, flag.word)
+		}
+	}
+
+	return words[:]
+}
+
 // "CMD FLAG" keys (canonical command name) of the flags that take a value;
 // global ones as "* FLAG".
 @(private = "file")

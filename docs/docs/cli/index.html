@@ -139,6 +139,8 @@ wayu &lt;command&gt; [&lt;action&gt;] [arguments] [flags]
 <p>Run <code class="nw">wayu help</code> to list commands or <code class="nw">wayu &lt;command&gt; --help</code> for a specific
 command. See <a href="/docs/config/">Configuration</a> for file formats and
 <a href="/docs/upgrading/">Upgrading</a> for changes by release.</p>
+<p>At the <a href="#native-shell">native Wayu prompt</a>, drop the <code class="nw">wayu</code> prefix.
+For example, <code class="nw">const</code> lists managed environment variables and <code class="nw">help</code> lists commands.</p>
 <ul>
 <li><a href="#global-flags">Global flags</a>
 </li>
@@ -1526,6 +1528,56 @@ them instead (with backups) and prints what it moved.</p>
 <code class="nw">-i</code> reads <code class="nw">config.wayu</code> even for a command string or piped input. Combine
 flags as in <code class="nw">wayu -ilc &#39;echo &quot;$PATH&quot;&#39;</code> to load login and interactive settings
 before running a command. A command string does not start the line editor.</p>
+<p>Run management commands directly at the prompt, in native scripts or in
+a command string such as <code class="nw">wayu -c &#39;version&#39;</code>. In Zsh, Bash and Fish, keep
+the <code class="nw">wayu</code> prefix.</p>
+<div class="code"><pre><code class="language-sh">const add EDITOR nvim
+env
+const get EDITOR
+alias add gs &#39;git status -sb&#39;
+path list
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p><code class="nw">const</code>, <code class="nw">constants</code> and <code class="nw">env</code> show the same table of managed constants.
+Secret values are masked by default. Use <code class="nw">env --full</code> to include external
+variables or <code class="nw">env --source external</code> to see only those variables.
+<code class="nw">printenv</code> and <code class="nw">/usr/bin/env</code> print the raw environment and can expose secrets.</p>
+<p>Aliases and functions can override management commands. Use <code class="nw">type NAME</code> to
+check what runs and <code class="nw">where NAME</code> to see programs on PATH. Use a full path
+or <code class="nw">env -- NAME</code> to run a program that shares a Wayu command name.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Inside Wayu</th>
+<th>What runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="nw">env add</code>, <code class="nw">env get</code>, <code class="nw">env list</code>, <code class="nw">env remove</code></td>
+<td>The corresponding <code class="nw">const</code> action</td>
+</tr>
+<tr>
+<td><code class="nw">env NAME=value CMD</code>, <code class="nw">env -i CMD</code>, <code class="nw">env ls</code>, <code class="nw">env rm</code></td>
+<td>The system <code class="nw">env</code> utility</td>
+</tr>
+<tr>
+<td><code class="nw">export NAME</code>, <code class="nw">export NAME=value</code></td>
+<td>Export a shell variable. Use <code class="nw">export --check</code>, <code class="nw">export --eval</code> or <code class="nw">export --turbo</code> for Wayu exports.</td>
+</tr>
+<tr>
+<td><code class="nw">reload</code></td>
+<td>Refresh the current session. Use <code class="nw">watch status</code> to check the file watcher.</td>
+</tr>
+<tr>
+<td><code class="nw">find</code></td>
+<td>The filesystem search utility. Use <code class="nw">search</code> or <code class="nw">f</code> for Wayu entries.</td>
+</tr>
+<tr>
+<td><code class="nw">warp project</code></td>
+<td>Change the current directory to the best match for <code class="nw">project</code>.</td>
+</tr>
+</tbody>
+</table></div>
 <p>Commands support pipes, file redirection (including <code class="nw">2&gt;</code> and <code class="nw">2&gt;&amp;1</code>), sequencing, and
 conditional execution (<code class="nw">&amp;&amp;</code>, <code class="nw">||</code>). Use <code class="nw">cd</code>, <code class="nw">export</code>, and <code class="nw">unset</code> to change
 session state. <code class="nw">cd -</code> prints the directory it changes to. <code class="nw">exit</code> and <code class="nw">return</code>
@@ -1582,7 +1634,7 @@ if ! grep -q TODO notes.txt; then echo &quot;No TODO left&quot;; fi
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <p>A pipeline returns its rightmost failing stage’s status. If the only failure is
 an upstream process receiving SIGPIPE because its reader finished, the pipeline
-succeeds. For example, <code class="nw">build | tee build.log</code> exposes a failed build, and
+succeeds. For example, <code class="nw">./build | tee build.log</code> exposes a failed build, and
 <code class="nw">yes | head -n 1</code> succeeds. Launching a background pipeline returns immediately.
 Use <code class="nw">wait &quot;$!&quot;</code> to collect its status.</p>
 <p>Use <code class="nw">defer</code> followed by a single foreground command to register cleanup.
@@ -1594,7 +1646,7 @@ function and defer the function call. At most 10,000 deferred commands can
 be pending at once; <code class="nw">defer</code> past that fails with status 1.</p>
 <div class="code"><pre><code class="language-sh">tmp=$(mktemp)
 defer rm -f &quot;$tmp&quot;
-build &gt; &quot;$tmp&quot;
+./build &gt; &quot;$tmp&quot;
 publish &quot;$tmp&quot;
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <p>An unhandled failure, <code class="nw">return</code>, or <code class="nw">exit</code> runs pending cleanup. Scripts also
@@ -1628,15 +1680,14 @@ in store order. A reference to the same name or a later constant uses its
 value from before Wayu first applied that name. An explicit session change
 to a later constant takes precedence. For example, a constant
 defined as <code class="nw">ROOT=$ROOT/bin</code> adds the suffix once across repeated reloads.
-The <code class="nw">reload</code> builtin reloads immediately; aliases it loads apply from the next
-command line. A managed function named <code class="nw">reload</code> takes precedence over it. In the native shell, <code class="nw">alias</code> runs <code class="nw">wayu alias</code>: bare <code class="nw">alias</code> lists the
-managed aliases and <code class="nw">alias add</code>/<code class="nw">alias remove</code> change them for this session
-and every other one. A function or alias named <code class="nw">alias</code> takes precedence. If <code class="nw">entries.json</code> is malformed, the session reports it once and
-keeps its current configuration (<code class="nw">reload</code> then returns 78); a new session
-starts without the file&#39;s PATH entries, aliases and constants and loads them
-once the file is fixed. Interactive sessions then read <code class="nw">config.wayu</code> from the Wayu config
-directory. Use <code class="nw">source &lt;file&gt;</code> to run native commands in the current session.
-The built-in <code class="nw">z &lt;keywords&gt;</code> jumps to a directory visited with <code class="nw">cd</code> or <code class="nw">z</code>.
+The <code class="nw">reload</code> builtin refreshes the session immediately. Newly loaded aliases
+apply on the next command line. If <code class="nw">entries.json</code> is malformed, the session
+reports it once and keeps its current configuration. <code class="nw">reload</code> returns 78.
+A new session skips the file until you fix it.</p>
+<p>Interactive sessions read <code class="nw">~/.config/wayu/config.wayu</code> after loading managed
+entries. <code class="nw">WAYU_CONFIG_DIR</code> overrides the directory. Use <code class="nw">source &lt;file&gt;</code> to run native
+commands in the current session.</p>
+<p>The built-in <code class="nw">z &lt;keywords&gt;</code> jumps to a directory visited with <code class="nw">cd</code> or <code class="nw">z</code>.
 Interactive sessions store visits in <code class="nw">&lt;data&gt;/directories.json</code>. Native
 scripts, <code class="nw">-c</code> and piped input can search visits without updating them. Keywords
 match in order, ignoring case. The final keyword must end in the last path
@@ -1661,7 +1712,7 @@ belong to their respective interpreters. Use native functions to change the curr
 <code class="nw">:</code> does nothing and succeeds, and <code class="nw">.</code> is the same as <code class="nw">source</code>. Use <code class="nw">if/elif/else/fi</code>, <code>for name in ...; do ...; done</code>,
 <code class="nw">while</code>, and <code class="nw">until</code> at the prompt, in a sourced file, or with <code class="nw">-c</code>. Use <code class="nw">break</code> to leave the nearest loop and <code class="nw">continue</code> to skip to its next iteration.</p>
 <p><strong>What the native shell does not have.</strong> Wayu rejects <code class="nw">[[ … ]]</code> (use <code class="nw">[ … ]</code>
-or <code class="nw">test</code>), <code class="nw">case</code>, <code class="nw">{ …; }</code> groups, <code class="nw">( … )</code> subshells, <code class="nw">function name</code>,
+or <code class="nw">test</code>), <code class="nw">case</code>, <code class="nw">{ …; }</code> groups, <code class="nw">( … )</code> subshells, <code class="nw">function name { …; }</code>,
 <code class="nw">select</code>, <code class="nw">coproc</code> and here-documents (<code class="nw">&lt;&lt;</code>). It reports unsupported shell
 builtins by name, including <code class="nw">ulimit</code>, <code class="nw">getopts</code>, <code class="nw">hash</code>, <code class="nw">unalias</code>, <code class="nw">fc</code>, <code class="nw">local</code>,
 <code class="nw">declare</code>, <code class="nw">typeset</code>, <code class="nw">readonly</code>, <code class="nw">shift</code>, <code class="nw">set</code>, <code class="nw">eval</code>, <code class="nw">exec</code>, <code class="nw">trap</code>, <code class="nw">let</code>,

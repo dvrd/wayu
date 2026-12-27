@@ -162,8 +162,11 @@ described in [docs/config-reference.md](docs/config-reference.md).
 
 ### Try the native shell beta
 
-Run `wayu` from a terminal to open the Odin shell. Type part of a
-previous command, cycle matching suggestions with Ctrl+N or Ctrl+P, and
+Run `wayu` from a terminal. At its prompt, omit the `wayu` prefix. For
+example, `const add EDITOR nvim` sets Neovim as your editor. Run `const`
+or `env` to list managed constants, or `env --full` to include external variables.
+
+Type part of a previous command, cycle matching suggestions with Ctrl+N or Ctrl+P, and
 press Right to accept. Ctrl+R opens a history picker below the prompt:
 type to filter, ↑/↓ to choose, Enter to run the choice or Tab to edit it. It lists Wayu's
 history, your previous shell's history and Atuin's when Atuin is configured.
