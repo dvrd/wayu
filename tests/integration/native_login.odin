@@ -127,6 +127,9 @@ native_login_shell_targets :: proc(t: ^testing.T) {
 		fmt.tprintf("%s\n", fish),
 	)
 	testing.expect(t, strings.contains(read_fixture(t, fish), "if status is-login"))
+	write_fixture(t, fish, "# existing fish configuration\n")
+	checked_cli(t, cli, "login", "edit", "--shell", "fish")
+	testing.expect_value(t, read_fixture(t, fish), "# existing fish configuration\n")
 	testing.expect(t, !os.exists(config))
 
 	testing.expect_value(

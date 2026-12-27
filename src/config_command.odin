@@ -90,10 +90,13 @@ handle_login_command :: proc(action: Action, shell: ShellType) {
 			wayu_exit(EXIT_IOERR)
 		}
 	} else {
+		// The parent may be HOME or ZDOTDIR. Leave its permissions alone.
 		dir, _ := os.split_path(path)
-		if err := os.make_directory_all(dir); err != nil {
-			print_error_simple("Cannot create %s: %v", dir, err)
-			wayu_exit(EXIT_CANTCREAT)
+		if !os.is_dir(dir) {
+			if err := os.make_directory_all(dir); err != nil && !os.is_dir(dir) {
+				print_error_simple("Cannot create %s: %v", dir, err)
+				wayu_exit(EXIT_CANTCREAT)
+			}
 		}
 
 		initial = "# Login shell commands\n"
