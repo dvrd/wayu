@@ -162,7 +162,7 @@ described in [docs/config-reference.md](docs/config-reference.md).
 
 ### Try the native shell beta
 
-Run `wayu` from a terminal. At its prompt, omit the `wayu` prefix. For
+Run `wayu` from a terminal. Most commands work without the `wayu` prefix. For
 example, `const add EDITOR nvim` sets Neovim as your editor. Run `const`
 or `env` to list managed constants, or `env --full` to include external variables.
 
@@ -174,9 +174,9 @@ History works without Atuin. Type `exit` to return to the launching shell.
 
 Wayu loads your settings from `wayu.toml`, along with managed PATH entries,
 aliases and plain constants. Use `wayu config edit` for general settings.
-For commands that run only at login, use `wayu login edit`. This opens
-`~/.config/wayu/login.wy`. Start a login shell with `wayu -l`. For Zsh,
-use `wayu login edit --shell zsh`.
+Use `wayu login edit` to open `~/.config/wayu/login.wy`. Keep the `wayu`
+prefix even at the Wayu prompt. `login` runs the system program.
+Start a login shell with `wayu -l`. For Zsh, use `wayu login edit --shell zsh`.
 See the [CLI reference](docs/cli.md#native-shell) for scripts and editing keys.
 
 ## Upgrading

@@ -477,7 +477,7 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	if parsed.command == .LOGIN &&
 	   (parsed.action == .UPDATE || parsed.shell != .UNKNOWN) &&
 	   (len(args) < 2 || args[0] != "login" || args[1] != "edit") {
-		parsed.bad_flag_value = "Put flags after 'login edit'. Try 'wayu login edit --shell zsh'."
+		parsed.bad_flag_value = "Put flags after 'wayu login edit'. Try 'wayu login edit --shell zsh'."
 	}
 
 	if flags.path_portable {

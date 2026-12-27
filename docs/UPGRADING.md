@@ -6,7 +6,8 @@ follow the steps for each version you cross, starting with the oldest.
 ## Unreleased
 
 - **Only login shells run a startup script.** Use `wayu login edit` to edit
-  `login.wy`. On the first login or edit, Wayu backs up `login.wayu` and
+  `login.wy`. Keep the `wayu` prefix even inside Wayu. `login` runs the
+  system program. On the first login or edit, Wayu backs up `login.wayu` and
   moves it to `login.wy`. If both exist, Wayu uses `login.wy` and leaves
   the old file alone.
 - **Wayu no longer runs `config.wayu`.** The file stays on disk. Use

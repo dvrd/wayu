@@ -134,7 +134,8 @@ follow the steps for each version you cross, starting with the oldest.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><strong>Only login shells run a startup script.</strong> Use <code class="nw">wayu login edit</code> to edit
-<code class="nw">login.wy</code>. On the first login or edit, Wayu backs up <code class="nw">login.wayu</code> and
+<code class="nw">login.wy</code>. Keep the <code class="nw">wayu</code> prefix even inside Wayu. <code class="nw">login</code> runs the
+system program. On the first login or edit, Wayu backs up <code class="nw">login.wayu</code> and
 moves it to <code class="nw">login.wy</code>. If both exist, Wayu uses <code class="nw">login.wy</code> and leaves
 the old file alone.
 </li>

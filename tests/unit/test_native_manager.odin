@@ -11,7 +11,7 @@ test_native_manager_dispatch :: proc(t: ^testing.T) {
 			testing.expect_value(
 				t,
 				wayu.native_manager_command(&s, []string{name, "--help"}),
-				name != "find",
+				name != "find" && name != "login",
 			)
 		}
 	}
@@ -25,8 +25,12 @@ test_native_manager_dispatch :: proc(t: ^testing.T) {
 	}
 
 	testing.expect(t, !wayu.native_manager_command(&s, []string{"reload"}))
-	testing.expect(t, wayu.native_manager_command(&s, []string{"login", "edit"}))
-	testing.expect(t, wayu.native_manager_command(&s, []string{"login", "edit", "--shell", "zsh"}))
+	testing.expect(t, !wayu.native_manager_command(&s, []string{"login"}))
+	testing.expect(t, !wayu.native_manager_command(&s, []string{"login", "edit"}))
+	testing.expect(
+		t,
+		!wayu.native_manager_command(&s, []string{"login", "edit", "--shell", "zsh"}),
+	)
 	testing.expect(t, !wayu.native_manager_command(&s, []string{"login", "guest"}))
 	testing.expect(t, !wayu.native_manager_command(&s, []string{"login", "--", "edit"}))
 	testing.expect(t, !wayu.native_manager_command(&s, []string{"login", "-h", "host", "guest"}))
@@ -51,15 +55,19 @@ test_native_manager_completion :: proc(t: ^testing.T) {
 
 	clear(&choices)
 	wayu.native_complete_manager(&s, &choices, []string{"login"}, "ed")
+	wayu.native_complete_manager(&s, &choices, []string{"login"}, "--")
+	wayu.native_complete_manager(&s, &choices, []string{"login", "edit"}, "--s")
+	testing.expect_value(t, len(choices), 0)
+	wayu.native_complete_manager(&s, &choices, []string{"wayu", "login"}, "ed")
 	testing.expect(t, "edit" in choices)
 	clear(&choices)
-	wayu.native_complete_manager(&s, &choices, []string{"login"}, "--")
+	wayu.native_complete_manager(&s, &choices, []string{"wayu", "login"}, "--")
 	testing.expect(t, "--help" in choices && "--shell" not_in choices)
 	clear(&choices)
-	wayu.native_complete_manager(&s, &choices, []string{"login", "edit"}, "--s")
+	wayu.native_complete_manager(&s, &choices, []string{"wayu", "login", "edit"}, "--s")
 	testing.expect(t, "--shell" in choices)
 	clear(&choices)
-	wayu.native_complete_manager(&s, &choices, []string{"login", "edit", "--shell"}, "z")
+	wayu.native_complete_manager(&s, &choices, []string{"wayu", "login", "edit", "--shell"}, "z")
 	testing.expect(t, "zsh" in choices)
 	clear(&choices)
 	wayu.native_complete_manager(&s, &choices, []string{"watch"}, "st")

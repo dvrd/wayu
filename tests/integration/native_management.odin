@@ -53,6 +53,10 @@ native_management_commands :: proc(t: ^testing.T) {
 
 	names := make([dynamic]string, context.temp_allocator)
 	for spec in wayu.WAYU_COMMAND_SPECS {
+		if spec.command == .LOGIN {
+			continue
+		}
+
 		append(&names, spec.names[0])
 	}
 

@@ -300,7 +300,7 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 	{
 		command = .LOGIN,
 		names = {"login"},
-		desc = "Edit login shell commands",
+		desc = "Use 'wayu login edit' in every shell",
 		default_action = .HELP,
 		actions = {
 			{"edit", .UPDATE, "Open login.wy or the selected shell's login file"},

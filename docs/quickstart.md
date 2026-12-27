@@ -29,8 +29,7 @@ For other platforms, follow the [source build instructions](https://github.com/d
 ## Set up your shell
 
 **Try the native shell (beta).** Run `wayu` in a terminal. At the Wayu
-prompt, run commands without the `wayu` prefix. For example, to set your
-editor to Neovim and check your saved constants, run
+prompt, set your editor to Neovim and check your saved constants.
 
 ```sh
 const add EDITOR nvim
@@ -40,8 +39,9 @@ env
 Use `env --full` to include external variables. Press Tab to complete a
 command or Ctrl+R to search history. Type `exit` to return to your previous shell.
 
-Use `wayu config edit` for general settings. To run a command only when
-you start a login shell, add it with [`wayu login edit`](cli.md#wayu-login).
+Use `config edit` for general settings. For login commands, use
+[`wayu login edit`](cli.md#wayu-login). The `wayu` prefix is required
+because `login` runs the system program.
 
 **Keep your current shell.** Run the command for each shell you use.
 

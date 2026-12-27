@@ -13,8 +13,9 @@ Run `wayu help` to list commands or `wayu <command> --help` for a specific
 command. See [Configuration](config-reference.md) for file formats and
 [Upgrading](UPGRADING.md) for changes by release.
 
-At the [native Wayu prompt](#native-shell), drop the `wayu` prefix.
-For example, `const` lists managed environment variables and `help` lists commands.
+At the [native Wayu prompt](#native-shell), most commands work without the
+`wayu` prefix. For example, `const` lists managed environment variables.
+Always use [`wayu login edit`](#wayu-login) to edit login commands.
 
 - [Global flags](#global-flags)
 - [Where flags are recognised](#where-flags-are-recognised)
@@ -33,7 +34,7 @@ For example, `const` lists managed environment variables and `help` lists comman
 | `--json` | Machine-readable output; only where listed in [JSON output](#json-output), elsewhere exit `64` |
 | `--plain` | A list view's rows only, tab-separated; only where listed in [Plain output](#plain-output), elsewhere (and with `--json`) exit `64` |
 | `--no-color`, `--no-colour` | No ANSI escape codes (same as `NO_COLOR=1`) |
-| `--shell <zsh\|bash\|fish>` | Select a shell. `login edit` defaults to Wayu. Other commands use the detected shell. |
+| `--shell <zsh\|bash\|fish>` | Select a shell. `wayu login edit` defaults to Wayu. Other commands use the detected shell. |
 | `--full`, `-f` | `path`/`alias`/`const list`: include external entries (same as `--source all`); elsewhere exit `64` |
 | `--source <filter>`, `--source=<filter>` | `path`/`alias`/`const list`: `wayu` (default), `inactive`, `external` or `all`; elsewhere exit `64` |
 | `--help`, `-h`, `help` | Global help, or a command's help after the command (`wayu path --help`) |
@@ -410,9 +411,11 @@ the copy with exit `74`. Review the changed files and run the scan again.
 
 ### `wayu login`
 
-Run `wayu login edit` to open `~/.config/wayu/login.wy`. At the Wayu prompt,
-use `login edit`. Only native login shells run this script, after loading
-your settings and managed entries. Start one with `wayu -l`.
+Run `wayu login edit` to open `~/.config/wayu/login.wy`. Keep the `wayu`
+prefix even at the Wayu prompt. `login` runs the system program.
+
+Only native login shells run this script, after loading your settings
+and managed entries. Start one with `wayu -l`.
 
 | Action | What it does |
 |---|---|
@@ -894,7 +897,7 @@ Use `wayu -lc 'echo "$PATH"'` to run a command after login startup.
 A command string does not start the line editor. The deprecated `-i`
 flag has no effect and prints a warning on stderr.
 
-Run management commands directly at the prompt, in native scripts or in
+Run most management commands directly at the prompt, in native scripts or in
 a command string such as `wayu -c 'version'`. In Zsh, Bash and Fish, keep
 the `wayu` prefix.
 
@@ -922,6 +925,7 @@ or `env -- NAME` to run a program that shares a Wayu command name.
 | `export NAME`, `export NAME=value` | Export a shell variable. Use `export --check`, `export --eval` or `export --turbo` for Wayu exports. |
 | `reload` | Refresh the current session. Use `watch status` to check the file watcher. |
 | `find` | The filesystem search utility. Use `search` or `f` for Wayu entries. |
+| `login` | The system login program. Use `wayu login edit` to edit login commands. |
 | `warp project` | Change the current directory to the best match for `project`. |
 
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and

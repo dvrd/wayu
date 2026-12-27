@@ -2,8 +2,46 @@ package integration
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:testing"
+
+@(test)
+native_login_external :: proc(t: ^testing.T) {
+	cli := new_cli(t)
+	defer os.remove_all(cli.home)
+
+	// No host login program or editor is reachable, even on a routing regression.
+	set_cli_env(&cli, "PATH", cli.home)
+	set_cli_env(&cli, "EDITOR", "/usr/bin/false")
+	expect_exit(t, cli, 1, "-c", "command -v login")
+	expect_exit(t, cli, 127, "-c", "login")
+
+	external := fmt.tprintf("%s/login", cli.home)
+	write_fixture(t, external, "#!/bin/sh\nprintf 'external %s\\n' \"$*\"\n")
+	testing.expect_value(t, os.chmod(external, {.Read_User, .Execute_User}), nil)
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", "command -v login"),
+		fmt.tprintf("%s\n", external),
+	)
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", "type login"),
+		fmt.tprintf("login is %s\n", external),
+	)
+	testing.expect_value(
+		t,
+		checked_cli(t, cli, "-c", "where login"),
+		fmt.tprintf("%s\n", external),
+	)
+	for args in ([]string{"", "guest", "edit", "help", "--help", "-- edit", "edit --shell zsh"}) {
+		cmd := fmt.tprintf("login %s", args)
+		testing.expect_value(t, checked_cli(t, cli, "-c", cmd), fmt.tprintf("external %s\n", args))
+	}
+
+	testing.expect(t, !os.exists(fmt.tprintf("%s/.config/wayu/login.wy", cli.home)))
+}
 
 @(test)
 native_login_edit :: proc(t: ^testing.T) {
@@ -42,7 +80,8 @@ printf 'echo login\n' > "$2"
 
 	set_cli_env(&cli, "EDITOR", "")
 	set_cli_env(&cli, "VISUAL", `sh -c 'printf "echo updated\n" > "$1"' editor`)
-	checked_cli(t, cli, "-c", "login edit")
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", filepath.dir(cli.binary)))
+	checked_cli(t, cli, "-c", "wayu login edit")
 	testing.expect_value(t, checked_cli(t, cli, "-lc", "echo ready"), "updated\nready\n")
 	backups, _ := os.glob(
 		fmt.tprintf("%s/.local/share/wayu/backup/login.wy.backup.*", cli.home),
@@ -70,11 +109,7 @@ native_login_shell_targets :: proc(t: ^testing.T) {
 	set_cli_env(&cli, "WAYU_CONFIG_DIR", config)
 	set_cli_env(&cli, "ZDOTDIR", zdot)
 	set_cli_env(&cli, "XDG_CONFIG_HOME", xdg)
-	// A routing regression must never invoke the host's login program.
-	external := fmt.tprintf("%s/login", cli.home)
-	write_fixture(t, external, "#!/bin/sh\necho external \"$@\"\n")
-	testing.expect_value(t, os.chmod(external, {.Read_User, .Execute_User}), nil)
-	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", cli.home))
+	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", filepath.dir(cli.binary)))
 	set_cli_env(
 		&cli,
 		"EDITOR",
@@ -83,8 +118,7 @@ native_login_shell_targets :: proc(t: ^testing.T) {
 
 	preview := checked_cli(t, cli, "login", "edit", "--shell", "zsh", "--dry-run")
 	testing.expect(t, strings.contains(preview, zlogin) && !os.exists(zdot))
-	testing.expect_value(t, checked_cli(t, cli, "-c", "login -- edit"), "external -- edit\n")
-	_, message, status := cli_streams(t, cli, "-c", "login --shell zsh edit")
+	_, message, status := cli_streams(t, cli, "-c", "wayu login --shell zsh edit")
 	testing.expect_value(t, status, 64)
 	testing.expect(t, strings.contains(message, "login edit --shell zsh"))
 	expect_exit(t, cli, 64, "login", "--shell", "zsh", "edit")
@@ -95,7 +129,7 @@ native_login_shell_targets :: proc(t: ^testing.T) {
 
 	testing.expect_value(
 		t,
-		checked_cli(t, cli, "-c", "login edit --shell zsh"),
+		checked_cli(t, cli, "-c", "wayu login edit --shell zsh"),
 		fmt.tprintf("%s\n", zlogin),
 	)
 	write_fixture(t, zprofile, "# existing profile\n")

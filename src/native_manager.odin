@@ -4,10 +4,13 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 
-// The native shell shares the CLI's command registry. Keep filesystem find
-// available: Wayu's search takes an arbitrary query, just as find takes a path.
+// Leave find and login to PATH. Even "login edit" can name a system user.
 native_manager_spec :: proc(s: ^Native_Session, name: string) -> ^WayuCommandSpec {
-	if name == "find" || name == s.jump_cmd || name in s.functions || name in s.definitions {
+	if name == "find" ||
+	   name == "login" ||
+	   name == s.jump_cmd ||
+	   name in s.functions ||
+	   name in s.definitions {
 		return nil
 	}
 
@@ -36,17 +39,6 @@ native_manager_command :: proc(s: ^Native_Session, args: []string) -> bool {
 
 	word := args[1]
 	switch name {
-	case "login":
-		// System login accepts a username, -f USER and -h HOST USER.
-		if word == "--" || word == "-f" || word == "-h" && len(args) > 2 {
-			return false
-		}
-
-		return(
-			find_spec_action(spec, word) != .UNKNOWN ||
-			is_simple_global_flag(word) ||
-			strings.has_prefix(word, "--") \
-		)
 	case "export":
 		// Even "list" and "check" are legal variable names.
 		return strings.has_prefix(word, "--") || word == "-h"

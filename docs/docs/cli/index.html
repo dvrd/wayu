@@ -139,8 +139,9 @@ wayu &lt;command&gt; [&lt;action&gt;] [arguments] [flags]
 <p>Run <code class="nw">wayu help</code> to list commands or <code class="nw">wayu &lt;command&gt; --help</code> for a specific
 command. See <a href="/docs/config/">Configuration</a> for file formats and
 <a href="/docs/upgrading/">Upgrading</a> for changes by release.</p>
-<p>At the <a href="#native-shell">native Wayu prompt</a>, drop the <code class="nw">wayu</code> prefix.
-For example, <code class="nw">const</code> lists managed environment variables and <code class="nw">help</code> lists commands.</p>
+<p>At the <a href="#native-shell">native Wayu prompt</a>, most commands work without the
+<code class="nw">wayu</code> prefix. For example, <code class="nw">const</code> lists managed environment variables.
+Always use <a href="#wayu-login"><code class="nw">wayu login edit</code></a> to edit login commands.</p>
 <ul>
 <li><a href="#global-flags">Global flags</a>
 </li>
@@ -188,7 +189,7 @@ For example, <code class="nw">const</code> lists managed environment variables a
 </tr>
 <tr>
 <td><code class="nw">--shell &lt;zsh|bash|fish&gt;</code></td>
-<td>Select a shell. <code class="nw">login edit</code> defaults to Wayu. Other commands use the detected shell.</td>
+<td>Select a shell. <code class="nw">wayu login edit</code> defaults to Wayu. Other commands use the detected shell.</td>
 </tr>
 <tr>
 <td><code class="nw">--full</code>, <code class="nw">-f</code></td>
@@ -839,9 +840,10 @@ option. If that check fails it leaves the file alone and exits <code class="nw">
 A change to either the source or destination during validation stops
 the copy with exit <code class="nw">74</code>. Review the changed files and run the scan again.</p>
 <h3 id="wayu-login"><code class="nw">wayu login</code><a class="anchor" href="#wayu-login" aria-label="Link to this section">#</a></h3>
-<p>Run <code class="nw">wayu login edit</code> to open <code class="nw">~/.config/wayu/login.wy</code>. At the Wayu prompt,
-use <code class="nw">login edit</code>. Only native login shells run this script, after loading
-your settings and managed entries. Start one with <code class="nw">wayu -l</code>.</p>
+<p>Run <code class="nw">wayu login edit</code> to open <code class="nw">~/.config/wayu/login.wy</code>. Keep the <code class="nw">wayu</code>
+prefix even at the Wayu prompt. <code class="nw">login</code> runs the system program.</p>
+<p>Only native login shells run this script, after loading your settings
+and managed entries. Start one with <code class="nw">wayu -l</code>.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1565,7 +1567,7 @@ them instead (with backups) and prints what it moved.</p>
 Use <code class="nw">wayu -lc &#39;echo &quot;$PATH&quot;&#39;</code> to run a command after login startup.
 A command string does not start the line editor. The deprecated <code class="nw">-i</code>
 flag has no effect and prints a warning on stderr.</p>
-<p>Run management commands directly at the prompt, in native scripts or in
+<p>Run most management commands directly at the prompt, in native scripts or in
 a command string such as <code class="nw">wayu -c &#39;version&#39;</code>. In Zsh, Bash and Fish, keep
 the <code class="nw">wayu</code> prefix.</p>
 <div class="code"><pre><code class="language-sh">const add EDITOR nvim
@@ -1608,6 +1610,10 @@ or <code class="nw">env -- NAME</code> to run a program that shares a Wayu comma
 <tr>
 <td><code class="nw">find</code></td>
 <td>The filesystem search utility. Use <code class="nw">search</code> or <code class="nw">f</code> for Wayu entries.</td>
+</tr>
+<tr>
+<td><code class="nw">login</code></td>
+<td>The system login program. Use <code class="nw">wayu login edit</code> to edit login commands.</td>
 </tr>
 <tr>
 <td><code class="nw">warp project</code></td>
