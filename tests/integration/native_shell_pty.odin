@@ -59,9 +59,10 @@ native_shell_terminal :: proc(t: ^testing.T) {
 	config := fmt.tprintf("%s/.config/wayu", cli.home)
 	testing.expect_value(t, os.make_directory_all(config), nil)
 	write_fixture(t, fmt.tprintf("%s/wayu.toml", config), "[prompt]\nvi_mode = true\n")
-	write_fixture(t, fmt.tprintf("%s/config.wayu", config), "export WAYU_STARTUP=ready\n")
+	write_fixture(t, fmt.tprintf("%s/login.wy", config), "export WAYU_STARTUP=ready\n")
+	write_fixture(t, fmt.tprintf("%s/config.wayu", config), "export WAYU_STARTUP=obsolete\n")
 	write_fixture(t, fmt.tprintf("%s/file with spaces", cli.home), "completed file\n")
-	master, pid := start_native_pty(t, cli)
+	master, pid := start_native_pty(t, cli, {"-l"})
 	defer {
 		posix.close(master)
 		posix.kill(pid, .SIGKILL)
@@ -345,6 +346,7 @@ start_native_pty :: proc(
 	t: ^testing.T,
 	cli: CLI,
 	argv: []string = nil,
+	cwd := "",
 ) -> (
 	posix.FD,
 	posix.pid_t,
@@ -356,12 +358,17 @@ start_native_pty :: proc(
 	args[0] = exe
 	for arg, i in argv {args[i + 1] = strings.clone_to_cstring(arg, context.temp_allocator)}
 
+	dir := strings.clone_to_cstring(cwd, context.temp_allocator)
 	master: posix.FD
 	pid := forkpty(&master, nil, nil, nil)
 	if pid < 0 {
 		testing.fail_now(t, "could not open pseudo-terminal")
 	}
 	if pid == 0 {
+		if cwd != "" && posix.chdir(dir) != .OK {
+			posix._exit(126)
+		}
+
 		posix.execve(exe, raw_data(args[:]), raw_data(env))
 		posix._exit(127)
 	}
@@ -395,7 +402,9 @@ toggle_enabled = true
 rprompt_format = "[branch={git_branch},changes={git_pending}](yellow)"
 `,
 	)
-	write_fixture(t, fmt.tprintf("%s/config.wayu", config), `cd "$HOME/project"`)
+	// Neither login commands nor the obsolete interactive script should run.
+	write_fixture(t, fmt.tprintf("%s/login.wy", config), "exit 23\n")
+	write_fixture(t, fmt.tprintf("%s/config.wayu", config), "exit 24\n")
 	write_fixture(t, fmt.tprintf("%s/main.odin", project), "package demo")
 	sh := cli
 	sh.binary = "/bin/sh"
@@ -405,7 +414,7 @@ rprompt_format = "[branch={git_branch},changes={git_pending}](yellow)"
 		"-c",
 		`cd "$HOME/project" && git init -q && git symbolic-ref HEAD refs/heads/prompt-test`,
 	)
-	fd, pid := start_native_pty(t, cli)
+	fd, pid := start_native_pty(t, cli, cwd = project)
 	defer {
 		posix.close(fd)
 		posix.kill(pid, .SIGKILL)
@@ -505,12 +514,7 @@ rprompt_format = "[changes={git_pending}](yellow)"
 	// count (Cargo.toml, rust-toolchain.toml, src/) is shown, a probe would
 	// have run.
 	for start in ([]string{"pinned", "pinned/src"}) {
-		write_fixture(
-			t,
-			fmt.tprintf("%s/config.wayu", config),
-			fmt.tprintf(`cd "$HOME/%s"`, start),
-		)
-		fd, pid := start_native_pty(t, cli)
+		fd, pid := start_native_pty(t, cli, cwd = fmt.tprintf("%s/%s", cli.home, start))
 		defer {
 			posix.close(fd)
 			posix.kill(pid, .SIGKILL)
@@ -564,7 +568,6 @@ detect = ["Cargo.toml"]
 rprompt_format = "[changes={git_pending}](yellow)"
 `,
 	)
-	write_fixture(t, fmt.tprintf("%s/config.wayu", config), `cd "$HOME/project"`)
 	write_fixture(t, fmt.tprintf("%s/Cargo.toml", project), "[package]\nname = \"x\"\n")
 	ipconfig := fmt.tprintf("%s/ipconfig", bin)
 	rustc := fmt.tprintf("%s/rustc", bin)
@@ -574,7 +577,7 @@ rprompt_format = "[changes={git_pending}](yellow)"
 		testing.expect_value(t, os.chmod(tool, {.Read_User, .Write_User, .Execute_User}), nil)
 	}
 	set_cli_env(&cli, "PATH", fmt.tprintf("%s:/usr/bin:/bin", bin))
-	fd, pid := start_native_pty(t, cli)
+	fd, pid := start_native_pty(t, cli, cwd = project)
 	defer {
 		posix.close(fd)
 		posix.kill(pid, .SIGKILL)

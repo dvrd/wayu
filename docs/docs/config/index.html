@@ -211,7 +211,7 @@ aliases and environment variables with the <a href="/docs/cli/#commands">CLI</a>
 <tr>
 <td><code class="nw">WAYU_CONFIG_DIR</code></td>
 <td><code class="nw">~/.config/wayu</code></td>
-<td>Files you edit: <code class="nw">wayu.toml</code>, <code class="nw">hooks.conf</code>, <code class="nw">alias-sources.conf</code>, <code class="nw">extra.&lt;ext&gt;</code>, <code class="nw">tools.&lt;ext&gt;</code>, <code class="nw">config.&lt;ext&gt;</code></td>
+<td><code class="nw">wayu.toml</code>, <code class="nw">login.wy</code>, <code class="nw">hooks.conf</code>, <code class="nw">alias-sources.conf</code>, <code class="nw">extra.&lt;ext&gt;</code>, <code class="nw">tools.&lt;ext&gt;</code>, <code class="nw">config.&lt;ext&gt;</code></td>
 </tr>
 <tr>
 <td><code class="nw">WAYU_DATA_DIR</code></td>
@@ -251,11 +251,10 @@ use the same dirs.</p>
 </li>
 </ul>
 <h3 id="native-shell-startup-and-history">Native shell startup and history<a class="anchor" href="#native-shell-startup-and-history" aria-label="Link to this section">#</a></h3>
-<p>Interactive Wayu sessions read <code class="nw">config.wayu</code> in <code class="nw">WAYU_CONFIG_DIR</code>
-after loading Wayu-managed entries. For example, <code class="nw">export EDITOR=vi</code> in that
-file sets the editor for commands launched from the native prompt. Managed
-functions run in child processes using the interpreter named by their file
-extension. Existing shell-specific startup files apply when using those shells.</p>
+<p>Use <code class="nw">wayu config edit</code> to change general settings in <code class="nw">wayu.toml</code>. Wayu loads
+managed PATH entries, aliases, plain constants and functions at startup.
+Only native login shells then run <code class="nw">login.wy</code>, if present. Open it with
+<a href="/docs/cli/#wayu-login"><code class="nw">wayu login edit</code></a>. Changes take effect at the next login.</p>
 <p>The native shell appends each interactive command to <code class="nw">history.jsonl</code> in
 <code class="nw">WAYU_DATA_DIR</code> once it finishes, one JSON value per line, so multiline
 commands survive across sessions. Each record stores the command (<code class="nw">cmd</code>),

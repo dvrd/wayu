@@ -152,7 +152,11 @@ native_complete_manager :: proc(
 		}
 	}
 
-	if strings.has_prefix(word, "-") {
+	if len(args) > 0 && args[len(args) - 1] == "--shell" {
+		append(&candidates, ..wayu_value_words(.SHELLS))
+	} else if spec.command == .LOGIN && len(args) == 0 {
+		append(&candidates, "-h", "--help")
+	} else if strings.has_prefix(word, "-") {
 		append(&candidates, ..manager_flag_words(spec))
 	}
 

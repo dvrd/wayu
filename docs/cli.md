@@ -33,7 +33,7 @@ For example, `const` lists managed environment variables and `help` lists comman
 | `--json` | Machine-readable output; only where listed in [JSON output](#json-output), elsewhere exit `64` |
 | `--plain` | A list view's rows only, tab-separated; only where listed in [Plain output](#plain-output), elsewhere (and with `--json`) exit `64` |
 | `--no-color`, `--no-colour` | No ANSI escape codes (same as `NO_COLOR=1`) |
-| `--shell <zsh\|bash\|fish>` | Act on this shell's files instead of the one detected from `$SHELL` |
+| `--shell <zsh\|bash\|fish>` | Select a shell. `login edit` defaults to Wayu. Other commands use the detected shell. |
 | `--full`, `-f` | `path`/`alias`/`const list`: include external entries (same as `--source all`); elsewhere exit `64` |
 | `--source <filter>`, `--source=<filter>` | `path`/`alias`/`const list`: `wayu` (default), `inactive`, `external` or `all`; elsewhere exit `64` |
 | `--help`, `-h`, `help` | Global help, or a command's help after the command (`wayu path --help`) |
@@ -84,7 +84,8 @@ Run `wayu init` to set up a host shell. Writes that would grow
    Inside the quotes flags are part of the value
    (`wayu alias add hd 'helm install --dry-run'`). A dash word right where
    the value starts is the value: `wayu const add OFFSET -5`.
-3. Anywhere else a global flag may appear in any position.
+3. Put flags after the action in `wayu login edit --shell zsh`. Other
+   commands also accept global flags before the command or action.
 4. Any other `-x` / `--xyz` word must be a flag of that command (listed per
    command below), else wayu exits `64` (`Unknown option`) before doing
    anything — a typo like `--dryrun` never performs a real write. A word
@@ -241,14 +242,11 @@ It keeps a leading `~` or `~/` for expansion at startup. To remove an old
 relative entry, use `fpath rm` with the exact spelling from `fpath list`,
 then add it again from the intended directory.
 
-wayu's own completions parse the line rather than count positions: global
-flags (with their values) may come anywhere, command flags complete at any
-position after the command, and `--` ends the flags. Besides commands,
-actions and flags they offer the values of `--shell`, `--source`, `--lang`,
-`--category`/`-c`, `--template`, existing entries for `rm`/`get`/... ,
-`backup list|restore|rm` types and `backup restore <type>` numbers,
-`template apply` and `plugin add` names, `secrets run` secret names and,
-after `--`, the command. Run `generate` again after upgrading wayu.
+Tab completes commands, actions, flags and values such as shell names after
+`--shell`. It also suggests existing entries for `get` and `rm`, backup types
+and numbers, templates and plugins. For `secrets run`, Tab suggests secret
+names before `--` and commands after it. Run `wayu completions generate`
+again after upgrading Wayu.
 
 ### `wayu backup`
 
@@ -409,6 +407,27 @@ identify. Before writing, `--fix` checks the result with the shell's `-n`
 option. If that check fails it leaves the file alone and exits `65`.
 A change to either the source or destination during validation stops
 the copy with exit `74`. Review the changed files and run the scan again.
+
+### `wayu login`
+
+Run `wayu login edit` to open `~/.config/wayu/login.wy`. At the Wayu prompt,
+use `login edit`. Only native login shells run this script, after loading
+your settings and managed entries. Start one with `wayu -l`.
+
+| Action | What it does |
+|---|---|
+| `edit` | Open `login.wy`. |
+| `edit --shell zsh` | Open `.zlogin` in `$ZDOTDIR` or your home directory. If only `.zprofile` exists, open it. |
+| `edit --shell bash` | Open the first existing file among `.bash_profile`, `.bash_login` and `.profile`. Default to `.bash_profile`. |
+| `edit --shell fish` | Open `config.fish`. Put login commands inside `if status is-login` … `end`. |
+| `help` | Show usage. |
+
+Use `--dry-run` to preview the path. Wayu creates a missing file or backs
+up an existing one before editing. `WAYU_CONFIG_DIR` sets the directory
+for `login.wy`.
+
+Wayu uses `EDITOR`, then `VISUAL`, then `vi` at a terminal. With neither
+variable set and no terminal, it prints the file path.
 
 ### `wayu build`
 
@@ -871,9 +890,9 @@ them instead (with backups) and prints what it moved.
 Run `wayu` to start the native shell, or pipe commands to its standard input.
 `wayu -c 'echo hello'` evaluates one command string and returns its exit status.
 `wayu -s [args…]` reads standard input, with the arguments in `$1` and up.
-`-i` reads `config.wayu` even for a command string or piped input. Combine
-flags as in `wayu -ilc 'echo "$PATH"'` to load login and interactive settings
-before running a command. A command string does not start the line editor.
+Use `wayu -lc 'echo "$PATH"'` to run a command after login startup.
+A command string does not start the line editor. The deprecated `-i`
+flag has no effect and prints a warning on stderr.
 
 Run management commands directly at the prompt, in native scripts or in
 a command string such as `wayu -c 'version'`. In Zsh, Bash and Fish, keep
@@ -1028,9 +1047,8 @@ apply on the next command line. If `entries.json` is malformed, the session
 reports it once and keeps its current configuration. `reload` returns 78.
 A new session skips the file until you fix it.
 
-Interactive sessions read `~/.config/wayu/config.wayu` after loading managed
-entries. `WAYU_CONFIG_DIR` overrides the directory. Use `source <file>` to run native
-commands in the current session.
+Edit general settings in `wayu.toml` with `wayu config edit`. Use
+`source <file>` to run native commands in the current session.
 
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
 Interactive sessions store visits in `<data>/directories.json`. Native
@@ -1082,8 +1100,8 @@ in `path=~/bin:~/tools`.
 Set `[settings] capture_bytes` in `wayu.toml` to cap each substitution, including nested ones. An overflow discards the expansion and returns 65. Use `||` to recover. A streaming pipeline can pass any amount of data.
 Use `type name`, `where name`, or `command -v name` to look up a command.
 
-Login sessions read `login.wayu` from the Wayu config directory before interactive
-`config.wayu`. On macOS a login session first builds `PATH` the way `path_helper`
+Login shells run [`login.wy`](#wayu-login) if it exists.
+On macOS a login session first builds `PATH` the way `path_helper`
 does for zsh and bash logins: the directories in `/etc/paths`, then those in
 each file of `/etc/paths.d` in name order, then the inherited `PATH`, each once.
 Wayu's PATH entries go in front of that list. Start one with `wayu -l`, `wayu --login`, or `wayu -lc 'echo hello'`. Arguments after the command string set `$0`, `$1`, and the remaining positional parameters.
@@ -1323,6 +1341,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu toml bogus` | 64 |
 | `wayu hooks bogus` | 64 |
 | `wayu config bogus` | 64 |
+| `wayu login bogus` | 64 |
 | `wayu doctor bogus` | 64 |
 | `wayu path list --source bogus` | 64 |
 | `wayu --shell bogus path list` | 64 |
@@ -1348,6 +1367,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu completions rm ../x` | 65 |
 | `wayu completions add jj /no/such/_jj` | 66 |
 | `wayu config edit unexpected` | 64 |
+| `wayu login edit unexpected` | 64 |
 | `wayu completions zsh unexpected` | 64 |
 | `wayu function rm no_such_function` | 66 |
 | `wayu script rm no_such_script --yes` | 65 |

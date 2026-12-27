@@ -1,4 +1,4 @@
-// config_command.odin - Implementation of `wayu config {extend,edit,scan}`
+// config_command.odin - `wayu config {extend,edit,scan}` and `wayu login edit`
 //
 // Extracted from main.odin (2026-04-24) per code review L1. Owns the full
 // `wayu config` command family:
@@ -17,6 +17,103 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:time"
+
+// The native shell is always the default, even when the calling shell is Zsh.
+login_edit_path :: proc(shell: ShellType) -> string {
+	if shell == .UNKNOWN {
+		return native_login_script_path()
+	}
+
+	home := os.get_env("HOME", context.temp_allocator)
+	if home == "" {
+		print_error_simple("Set HOME to edit another shell's login file.")
+		wayu_exit(EXIT_CONFIG)
+	}
+
+	#partial switch shell {
+	case .ZSH:
+		dir := zsh_dotdir(home)
+		login := fmt.tprintf("%s/.zlogin", dir)
+		profile := fmt.tprintf("%s/.zprofile", dir)
+		// Reuse an existing profile when it is the only login file.
+		return profile if !os.exists(login) && os.exists(profile) else login
+	case .BASH:
+		return startup_targets(.BASH)[1]
+	case .FISH:
+		return fmt.tprintf("%s/config.fish", fish_config_dir(home))
+	}
+
+	return ""
+}
+
+handle_login_command :: proc(action: Action, shell: ShellType) {
+	if action != .UPDATE {
+		help_usage("wayu login edit", "wayu login edit --shell zsh")
+		help_description(
+			"Edit login.wy in $EDITOR or $VISUAL. Changes apply to the next login shell.",
+		)
+		spec := find_command_spec(.LOGIN)
+		help_actions_panel(spec)
+		help_options_panel(
+			spec,
+			{
+				{
+					"--shell",
+					"",
+					"Select zsh, bash or fish. In config.fish, use 'if status is-login' and 'end'.",
+				},
+				{"--dry-run", "-n", "Show the path without opening the file"},
+			},
+		)
+		if action != .HELP {
+			wayu_exit(EXIT_USAGE)
+		}
+
+		return
+	}
+
+	path := login_edit_path(shell)
+	if wayu.dry_run {
+		print_dry_run_lines(fmt.tprintf("Would edit %s", path))
+		return
+	}
+
+	initial := "# Commands for Wayu login shells\n"
+	if shell == .UNKNOWN {
+		if err := make_wayu_dir(wayu.config); err != nil {
+			print_error_simple("Cannot create %s: %v", wayu.config, err)
+			wayu_exit(EXIT_CANTCREAT)
+		}
+
+		// Finish migration and release the lock before starting the editor.
+		if !native_prepare_login(path) {
+			wayu_exit(EXIT_IOERR)
+		}
+	} else {
+		dir, _ := os.split_path(path)
+		if err := os.make_directory_all(dir); err != nil {
+			print_error_simple("Cannot create %s: %v", dir, err)
+			wayu_exit(EXIT_CANTCREAT)
+		}
+
+		initial = "# Login shell commands\n"
+		if shell == .FISH {
+			initial = "if status is-login\n    # Login shell commands\nend\n"
+		}
+	}
+
+	existing := os.is_file(path)
+	if !existing {
+		if err := create_file_exclusive(path, initial, 0o600); err != .NONE {
+			print_error_simple("Cannot create %s: %s", path, create_file_error_text(err))
+			wayu_exit(EXIT_CANTCREAT)
+		}
+	}
+
+	if _, ok := editor_maybe_open(path, backup = existing); !ok {
+		wayu_exit(EXIT_FAILURE)
+	}
+}
 
 handle_config_extra_command :: proc(action: Action, args: []string) {
 	if wayu.dry_run && (action == .ADD || action == .UPDATE) {

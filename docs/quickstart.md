@@ -37,9 +37,11 @@ const add EDITOR nvim
 env
 ```
 
-Use `env --full` to include external variables. Put startup commands in
-`~/.config/wayu/config.wayu`. Press Tab to complete a command or Ctrl+R to
-search history. Type `exit` to return to your previous shell.
+Use `env --full` to include external variables. Press Tab to complete a
+command or Ctrl+R to search history. Type `exit` to return to your previous shell.
+
+Use `wayu config edit` for general settings. To run a command only when
+you start a login shell, add it with [`wayu login edit`](cli.md#wayu-login).
 
 **Keep your current shell.** Run the command for each shell you use.
 

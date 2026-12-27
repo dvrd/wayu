@@ -133,6 +133,17 @@
 follow the steps for each version you cross, starting with the oldest.</p>
 <h2 id="unreleased">Unreleased<a class="anchor" href="#unreleased" aria-label="Link to this section">#</a></h2>
 <ul>
+<li><strong>Only login shells run a startup script.</strong> Use <code class="nw">wayu login edit</code> to edit
+<code class="nw">login.wy</code>. On the first login or edit, Wayu backs up <code class="nw">login.wayu</code> and
+moves it to <code class="nw">login.wy</code>. If both exist, Wayu uses <code class="nw">login.wy</code> and leaves
+the old file alone.
+</li>
+<li><strong>Wayu no longer runs <code class="nw">config.wayu</code>.</strong> The file stays on disk. Use
+<code class="nw">wayu config edit</code> for general settings in <code class="nw">wayu.toml</code>. Run an existing
+script explicitly with <code class="nw">source</code> when needed. The deprecated <code class="nw">-i</code> flag
+prints a warning and has no effect. Replace <code class="nw">-ic</code> with <code class="nw">-c</code> and <code class="nw">-ilc</code>
+with <code class="nw">-lc</code>.
+</li>
 <li><strong>Native Wayu now runs management commands directly.</strong> At the prompt,
 in scripts and with <code class="nw">-c</code>, names such as <code class="nw">const</code>, <code class="nw">path</code> and <code class="nw">build</code> take
 precedence over programs on PATH. To run a program with the same name,

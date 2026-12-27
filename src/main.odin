@@ -44,6 +44,7 @@ Command :: enum {
 	PLUGIN,
 	INIT,
 	CONFIG,
+	LOGIN,
 	BUILD, // Compile wayu.toml + entries.json into shell init files
 	EXPORT, // High-performance turbo export
 	TOML, // TOML configuration management
@@ -223,7 +224,7 @@ main :: proc() {
 
 	shell_args := os.args[1:]
 	login := strings.has_prefix(os.args[0], "-")
-	interactive, from_stdin, command := false, false, false
+	legacy_interactive, from_stdin, command := false, false, false
 	// Consume only complete shell flag clusters. Stop before the command
 	// string or stdin parameters, even if they look like more flags.
 	for len(shell_args) > 0 && !command && !from_stdin {
@@ -236,12 +237,20 @@ main :: proc() {
 			}
 
 			login = login || strings.contains(arg, "l")
-			interactive = interactive || strings.contains(arg, "i")
+			legacy_interactive = legacy_interactive || strings.contains(arg, "i")
 			from_stdin = strings.contains(arg, "s")
 			command = strings.contains(arg, "c")
 		}
 
 		shell_args = shell_args[1:]
+	}
+
+	// Keep accepting -i and clusters such as -ic while scripts migrate.
+	// Interactive settings come from wayu.toml, with no extra startup script.
+	if legacy_interactive {
+		fmt.eprintln(
+			"wayu: -i is deprecated and has no effect. Use 'source FILE' to run a script explicitly.",
+		)
 	}
 
 	script_file :=
@@ -296,16 +305,12 @@ main :: proc() {
 			wayu_exit(EXIT_USAGE)
 		}
 
-		run_native_shell(shell_args[0], login, shell_args[1:], load_interactive = interactive)
+		run_native_shell(shell_args[0], login, shell_args[1:])
 		return
 	}
 
 	if from_stdin || len(shell_args) == 0 {
-		run_native_shell(
-			login = login,
-			stdin_parameters = shell_args,
-			load_interactive = interactive,
-		)
+		run_native_shell(login = login, stdin_parameters = shell_args)
 		return
 	}
 
@@ -323,7 +328,7 @@ main :: proc() {
 		}
 		defer delete(source)
 
-		run_native_shell(string(source), login, shell_args, path, load_interactive = interactive)
+		run_native_shell(string(source), login, shell_args, path)
 		return
 	}
 
@@ -416,6 +421,8 @@ main :: proc() {
 		}
 	case .CONFIG:
 		handle_config_extra_command(parsed.action, parsed.args)
+	case .LOGIN:
+		handle_login_command(parsed.action, parsed.shell)
 	case .BUILD:
 		if parsed.action == .UNKNOWN || len(parsed.args) > 0 {
 			print_error_simple(
@@ -965,10 +972,10 @@ print_help :: proc() {
 		{
 			{"wayu", "", "Start the native shell"},
 			{"wayu -c COMMAND", "", "Evaluate a shell command"},
-			{"wayu -i", "", "Load config.wayu before the command or script"},
+			{"wayu -i", "", "Deprecated. Interactive settings come from wayu.toml."},
 			{"wayu -s", "", "Read commands from standard input"},
 			{"wayu FILE.wy", "", "Run a native shell script"},
-			{"wayu -l", "", "Login session: also loads login.wayu"},
+			{"wayu -l", "", "Start a login shell and read login.wy if present"},
 		},
 	)
 
@@ -1034,7 +1041,7 @@ print_help :: proc() {
 		},
 	)
 	help_description(
-		"Flags may appear anywhere, except after '--' and inside the value of 'alias add' and 'const add': there only long flags at the end of the line stay flags, so put short flags before the value. Unknown options exit 64. The CLI never prompts, so it is safe in scripts.",
+		"Put flags after the command and action, as in 'wayu login edit --shell zsh'. Use '--' to end flag parsing. For 'alias add' and 'const add', put short flags before the value. Unknown options exit 64.",
 	)
 }
 

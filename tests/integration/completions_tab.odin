@@ -11,6 +11,10 @@ Tab_Case :: struct {
 }
 tab_cases := [?]Tab_Case {
 	{"wayu ", {"path", "alias", "secrets", "backup"}, {"add", "gst"}},
+	{"wayu login ", {"edit"}, {"add", "list"}},
+	{"wayu login --", {"--help"}, {"--shell", "--dry-run"}},
+	{"wayu login edit --", {"--shell", "--dry-run"}, {}},
+	{"wayu login edit --shell ", {"zsh", "bash", "fish"}, {"edit"}},
 	{"wayu --dry-run al", {"alias"}, {"add"}},
 	{"wayu --shell bash alias rm ", {"gst"}, {"add"}},
 	{"wayu alias rm ", {"gst"}, {"add", "rm"}},

@@ -510,7 +510,7 @@ delete_backup_keys :: proc(keys: []string, allocator := context.allocator) {
 // A file is backed up once per process (see
 // _backed_up_this_run), so bulk commands can't flood the backup dir or
 // prune away their own pre-command snapshot.
-create_backup_cli :: proc(file_path: string) -> bool {
+create_backup_cli :: proc(file_path: string, report_failure := true) -> bool {
 	for f in _backed_up_this_run {
 		if f == file_path {
 			return true
@@ -531,8 +531,10 @@ create_backup_cli :: proc(file_path: string) -> bool {
 
 	if !ok && file_existed {
 		// File was present but backup failed — abort to prevent data loss.
-		print_error("Failed to create backup for %s", file_path)
-		fmt.println(" Aborting operation to prevent data loss.")
+		if report_failure {
+			print_error("Failed to create backup for %s", file_path)
+			fmt.println(" Aborting operation to prevent data loss.")
+		}
 
 		return false
 	}

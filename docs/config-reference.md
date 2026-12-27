@@ -41,7 +41,7 @@ In filenames, `<ext>` stands for `zsh`, `bash` or `fish`.
 
 | Variable | Default | Holds |
 |---|---|---|
-| `WAYU_CONFIG_DIR` | `~/.config/wayu` | Files you edit: `wayu.toml`, `hooks.conf`, `alias-sources.conf`, `extra.<ext>`, `tools.<ext>`, `config.<ext>` |
+| `WAYU_CONFIG_DIR` | `~/.config/wayu` | `wayu.toml`, `login.wy`, `hooks.conf`, `alias-sources.conf`, `extra.<ext>`, `tools.<ext>`, `config.<ext>` |
 | `WAYU_DATA_DIR` | `${XDG_DATA_HOME:-~/.local/share}/wayu` | Data wayu manages: `entries.json`, `plugins.json`, `functions/` (`wayu function`), `scripts/` and `bin/` (`wayu script`), and generated / runtime files: `init.<ext>`, `core.<ext>`, `path_sync.<ext>`, `turbo.<ext>`, `plugins.<ext>`, `plugins/`, `completions/`, `backup/`, `.wayu.lock` |
 
 - Each variable is read independently: setting one never moves the other.
@@ -71,11 +71,10 @@ In filenames, `<ext>` stands for `zsh`, `bash` or `fish`.
 
 ### Native shell startup and history
 
-Interactive Wayu sessions read `config.wayu` in `WAYU_CONFIG_DIR`
-after loading Wayu-managed entries. For example, `export EDITOR=vi` in that
-file sets the editor for commands launched from the native prompt. Managed
-functions run in child processes using the interpreter named by their file
-extension. Existing shell-specific startup files apply when using those shells.
+Use `wayu config edit` to change general settings in `wayu.toml`. Wayu loads
+managed PATH entries, aliases, plain constants and functions at startup.
+Only native login shells then run `login.wy`, if present. Open it with
+[`wayu login edit`](cli.md#wayu-login). Changes take effect at the next login.
 
 The native shell appends each interactive command to `history.jsonl` in
 `WAYU_DATA_DIR` once it finishes, one JSON value per line, so multiline

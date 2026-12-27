@@ -5,6 +5,15 @@ follow the steps for each version you cross, starting with the oldest.
 
 ## Unreleased
 
+- **Only login shells run a startup script.** Use `wayu login edit` to edit
+  `login.wy`. On the first login or edit, Wayu backs up `login.wayu` and
+  moves it to `login.wy`. If both exist, Wayu uses `login.wy` and leaves
+  the old file alone.
+- **Wayu no longer runs `config.wayu`.** The file stays on disk. Use
+  `wayu config edit` for general settings in `wayu.toml`. Run an existing
+  script explicitly with `source` when needed. The deprecated `-i` flag
+  prints a warning and has no effect. Replace `-ic` with `-c` and `-ilc`
+  with `-lc`.
 - **Native Wayu now runs management commands directly.** At the prompt,
   in scripts and with `-c`, names such as `const`, `path` and `build` take
   precedence over programs on PATH. To run a program with the same name,

@@ -18,7 +18,7 @@ ParsedArgs :: struct {
 	command:             Command,
 	action:              Action,
 	args:                []string,
-	shell:               ShellType,
+	shell:               ShellType, // Explicit --shell only. wayu.shell also includes auto-detection.
 	path_portable:       bool, // path add --portable, never a literal after --
 
 	// Component testing (PRP-13)
@@ -460,7 +460,7 @@ parse_doctor_flags :: proc(filtered_args: []string, parsed: ^ParsedArgs) {
 
 parse_args :: proc(args: []string) -> ParsedArgs {
 	parsed := ParsedArgs {
-		shell = wayu.shell,
+		shell = .UNKNOWN,
 	}
 
 	filtered_args := make([dynamic]string)
@@ -474,6 +474,12 @@ parse_args :: proc(args: []string) -> ParsedArgs {
 	wayu.source_filter = flags.source_filter
 
 	parse_command_and_action(filtered_args[:], &parsed)
+	if parsed.command == .LOGIN &&
+	   (parsed.action == .UPDATE || parsed.shell != .UNKNOWN) &&
+	   (len(args) < 2 || args[0] != "login" || args[1] != "edit") {
+		parsed.bad_flag_value = "Put flags after 'login edit'. Try 'wayu login edit --shell zsh'."
+	}
+
 	if flags.path_portable {
 		if parsed.action == .ADD {
 			parsed.path_portable = true
@@ -580,7 +586,7 @@ operand_limit :: proc(command: Command, action: Action, args: []string) -> int {
 	case .CONFIG:
 		if action == .CHECK && len(args) > 0 && args[0] == "--fix" do return 1
 		return 0
-	case .HOOKS, .VERSION, .TOML, .EXPORT:
+	case .LOGIN, .HOOKS, .VERSION, .TOML, .EXPORT:
 		return 0
 	case .SEARCH, .RELOAD:
 		return 1

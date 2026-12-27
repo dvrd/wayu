@@ -298,6 +298,16 @@ WAYU_COMMAND_SPECS := [?]WayuCommandSpec {
 		flags = {{"--fix", "Repair what 'config scan' found"}},
 	},
 	{
+		command = .LOGIN,
+		names = {"login"},
+		desc = "Edit login shell commands",
+		default_action = .HELP,
+		actions = {
+			{"edit", .UPDATE, "Open login.wy or the selected shell's login file"},
+			{"help", .HELP, "Show help"},
+		},
+	},
+	{
 		command = .BUILD,
 		names = {"build"},
 		desc = "Compile wayu.toml + entries.json into shell init files",
@@ -1055,6 +1065,7 @@ _wayu() {
         fi
         return
     fi
+    if [[ $cmd == login && -z $act && $cur == -* ]]; then compadd -- -h --help; return; fi
     if [[ $cur == -* ]]; then _wayu_flags "$cmd"; return; fi
     if [[ -z $cmd ]]; then _wayu_commands; return; fi
     [[ $cmd == '?' ]] && return
@@ -1230,6 +1241,7 @@ _wayu_completion() {
         return 0
     fi
     _wayu_words "$cmd"
+    if [ "$cmd" = login ] && [ -z "$act" ]; then gflags="-h --help"; fi
     case "$cur" in
         -*) COMPREPLY=($(compgen -W "$cflags $gflags" -- "$cur")); return 0 ;;
     esac
@@ -1457,6 +1469,10 @@ function __wayu_complete
         return
     end
     if string match -q -- '-*' "$cur"
+        if test "$cmd" = login; and test -z "$act"
+            printf '%s\n' -h --help
+            return
+        end
         __wayu_flags "$cmd"
         return
     end
