@@ -258,10 +258,10 @@ functions run in child processes using the interpreter named by their file
 extension. Existing shell-specific startup files apply when using those shells.</p>
 <p>The native shell appends each interactive command to <code class="nw">history.jsonl</code> in
 <code class="nw">WAYU_DATA_DIR</code> once it finishes, one JSON value per line, so multiline
-commands survive across sessions. A record is an object,
-<code>{&quot;cmd&quot;:&quot;…&quot;,&quot;time&quot;:&lt;Unix seconds at start&gt;,&quot;duration_ms&quot;:&lt;n&gt;,&quot;exit&quot;:&lt;status&gt;}</code>;
-older records are bare JSON strings (the command only), and both
-forms are read. Start a command with a space to omit it. Suggestions and the
+commands survive across sessions. Each record stores the command (<code class="nw">cmd</code>),
+its start time in Unix seconds (<code class="nw">time</code>), its duration in milliseconds
+(<code class="nw">duration_ms</code>) and its exit status (<code class="nw">exit</code>). Wayu also reads older records
+that contain only the command string. Start a command with a space to omit it. Suggestions and the
 Ctrl+R history picker can also read your previous shell history and Atuin.</p>
 <h2 id="wayutoml">wayu.toml<a class="anchor" href="#wayutoml" aria-label="Link to this section">#</a></h2>
 <p><code class="nw">$WAYU_CONFIG_DIR/wayu.toml</code> is the file you edit for <code class="nw">[shell]</code>,
@@ -1347,15 +1347,26 @@ backend = &quot;auto&quot;
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy toml code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <p>Encrypted constants (<code>wayu const add NAME [VALUE] --secret</code>) are kept in
 <code class="nw">&lt;data&gt;/secrets.json</code> (<code class="nw">0600</code>, managed by wayu, not for hand edits):</p>
-<div class="code"><pre><code class="language-json">{&quot;version&quot;: 1, &quot;cipher&quot;: &quot;chacha20poly1305&quot;, &quot;values&quot;: {&quot;NAME&quot;: &quot;&lt;base64 nonce||ciphertext||tag&gt;&quot;}, &quot;run_only&quot;: [&quot;NAME&quot;]}
+<div class="code"><pre><code class="language-json">{
+  &quot;version&quot;: 1,
+  &quot;cipher&quot;: &quot;chacha20poly1305&quot;,
+  &quot;values&quot;: {
+    &quot;NAME&quot;: &quot;&lt;base64 nonce||ciphertext||tag&gt;&quot;
+  },
+  &quot;run_only&quot;: [
+    &quot;NAME&quot;
+  ]
+}
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy json code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>Each value is encrypted with ChaCha20-Poly1305 under a 256-bit master key,
-with a random nonce and the variable name as associated data. In <code class="nw">entries.json</code> a
-secret is <code>{&quot;name&quot;: &quot;NAME&quot;, &quot;secret&quot;: true}</code>, with no value, at its place
-in the constants&#39; order. A run-only secret (<code class="nw">--run-only</code>) is also listed in
-<code class="nw">run_only</code> (written only when non-empty) and marked <code class="nw">&quot;run_only&quot;: true</code> in
-<code class="nw">entries.json</code>; it is never written to the session cache, so shells never
-export it, and only <code class="nw">wayu secrets run</code> decrypts it. The mark is part of the
+<p>Wayu encrypts each value with ChaCha20-Poly1305 under a 256-bit master key,
+with a random nonce and the variable name as associated data. In <code class="nw">entries.json</code>,
+the constant keeps its name and position. Wayu sets <code class="nw">secret</code> to <code class="nw">true</code> and
+omits <code class="nw">value</code>.</p>
+<p>For a run-only secret (<code class="nw">--run-only</code>), Wayu also sets <code class="nw">run_only</code> to <code class="nw">true</code> in
+<code class="nw">entries.json</code> and lists the name in the <code class="nw">run_only</code> array in <code class="nw">secrets.json</code>.
+Wayu omits the array when empty. Run-only secrets stay out of the session
+cache and shell environment. Only <code class="nw">wayu secrets run</code> decrypts them.
+The run-only flag is part of the
 associated data (<code class="nw">NAME</code> + <code class="nw">\0run-only</code>), so removing it from <code class="nw">secrets.json</code>
 makes the value fail to decrypt rather than get exported. The file is read
 strictly: any other field, text after the object, a name that is not a shell
@@ -1437,14 +1448,35 @@ reading a newer version exits <code class="nw">78</code> naming the upgrade.</p>
   &quot;cipher&quot;: &quot;chacha20poly1305&quot;,
   &quot;key_id&quot;: &quot;3f9a1c0e5b7d2a41&quot;,
   &quot;recipients&quot;: [
-    {&quot;name&quot;: &quot;laptop&quot;, &quot;recipient&quot;: &quot;age1…&quot;, &quot;stanza&quot;: &quot;&lt;share&gt; &lt;body&gt;&quot;}
+    {
+      &quot;name&quot;: &quot;laptop&quot;,
+      &quot;recipient&quot;: &quot;age1…&quot;,
+      &quot;stanza&quot;: &quot;&lt;share&gt; &lt;body&gt;&quot;
+    }
   ],
-  &quot;recovery&quot;: {&quot;recipient&quot;: &quot;age1…&quot;, &quot;stanza&quot;: &quot;…&quot;, &quot;kdf&quot;: &quot;argon2id&quot;, &quot;m&quot;: 65536, &quot;t&quot;: 3, &quot;p&quot;: 4, &quot;salt&quot;: &quot;…&quot;, &quot;identity&quot;: &quot;…&quot;},
+  &quot;recovery&quot;: {
+    &quot;recipient&quot;: &quot;age1…&quot;,
+    &quot;stanza&quot;: &quot;…&quot;,
+    &quot;kdf&quot;: &quot;argon2id&quot;,
+    &quot;m&quot;: 65536,
+    &quot;t&quot;: 3,
+    &quot;p&quot;: 4,
+    &quot;salt&quot;: &quot;…&quot;,
+    &quot;identity&quot;: &quot;…&quot;
+  },
   &quot;rotations&quot;: [
-    {&quot;from&quot;: &quot;a17c…&quot;, &quot;to&quot;: &quot;3f9a1c0e5b7d2a41&quot;, &quot;proof&quot;: &quot;…&quot;}
+    {
+      &quot;from&quot;: &quot;a17c…&quot;,
+      &quot;to&quot;: &quot;3f9a1c0e5b7d2a41&quot;,
+      &quot;proof&quot;: &quot;…&quot;
+    }
   ],
-  &quot;values&quot;: {&quot;NAME&quot;: &quot;&lt;base64 nonce||ciphertext||tag&gt;&quot;},
-  &quot;run_only&quot;: [&quot;NAME&quot;]
+  &quot;values&quot;: {
+    &quot;NAME&quot;: &quot;&lt;base64 nonce||ciphertext||tag&gt;&quot;
+  },
+  &quot;run_only&quot;: [
+    &quot;NAME&quot;
+  ]
 }
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy json code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <ul>
@@ -1538,28 +1570,55 @@ into <code class="nw">core.&lt;ext&gt;</code>. They are not read from <code clas
 <code class="nw">[aliases]</code> or <code class="nw">[env]</code> table there is an error for <code class="nw">wayu toml validate</code> and
 <code class="nw">wayu doctor</code>, naming the command to use instead.</p>
 <h3 id="entriesjson">entries.json<a class="anchor" href="#entriesjson" aria-label="Link to this section">#</a></h3>
-<p><code class="nw">$WAYU_DATA_DIR/entries.json</code>:</p>
+<p>Wayu stores PATH entries, aliases and constants in <code class="nw">$WAYU_DATA_DIR/entries.json</code>.
+This example expands each entry for readability. Wayu writes one entry per line.</p>
 <div class="code"><pre><code class="language-json">{
   &quot;version&quot;: 1,
   &quot;paths&quot;: [
-    {&quot;key&quot;: &quot;local_bin&quot;, &quot;dir&quot;: &quot;~/.local/bin&quot;},
-    {&quot;key&quot;: &quot;cargo_bin&quot;, &quot;dir&quot;: &quot;$HOME/.cargo/bin&quot;},
-    {&quot;key&quot;: &quot;go_bin&quot;, &quot;dir&quot;: &quot;$GOPATH/bin&quot;},
-    {&quot;key&quot;: &quot;homebrew_bin&quot;, &quot;dir&quot;: &quot;/opt/homebrew/bin&quot;}
+    {
+      &quot;key&quot;: &quot;local_bin&quot;,
+      &quot;dir&quot;: &quot;~/.local/bin&quot;
+    },
+    {
+      &quot;key&quot;: &quot;cargo_bin&quot;,
+      &quot;dir&quot;: &quot;$HOME/.cargo/bin&quot;
+    },
+    {
+      &quot;key&quot;: &quot;go_bin&quot;,
+      &quot;dir&quot;: &quot;$GOPATH/bin&quot;
+    },
+    {
+      &quot;key&quot;: &quot;homebrew_bin&quot;,
+      &quot;dir&quot;: &quot;/opt/homebrew/bin&quot;
+    }
   ],
   &quot;aliases&quot;: [
-    {&quot;name&quot;: &quot;ll&quot;, &quot;value&quot;: &quot;ls -lah&quot;},
-    {&quot;name&quot;: &quot;gs&quot;, &quot;value&quot;: &quot;git status&quot;},
-    {&quot;name&quot;: &quot;onlead-logs&quot;, &quot;value&quot;: &quot;tail -f /var/log/onlead.log&quot;},
-    {&quot;name&quot;: &quot;gl&quot;, &quot;value&quot;: &quot;git log --format=\&quot;%h %s\&quot;&quot;}
+    {
+      &quot;name&quot;: &quot;onlead-logs&quot;,
+      &quot;value&quot;: &quot;tail -f /var/log/onlead.log&quot;
+    },
+    {
+      &quot;name&quot;: &quot;gl&quot;,
+      &quot;value&quot;: &quot;git log --format=\&quot;%h %s\&quot;&quot;
+    }
   ],
   &quot;env&quot;: [
-    {&quot;name&quot;: &quot;EDITOR&quot;, &quot;value&quot;: &quot;nvim&quot;},
-    {&quot;name&quot;: &quot;GOPATH&quot;, &quot;value&quot;: &quot;$HOME/go&quot;},
-    {&quot;name&quot;: &quot;GOBIN&quot;, &quot;value&quot;: &quot;${GOPATH}/bin&quot;},
-    {&quot;name&quot;: &quot;PAGER_OPTS&quot;, &quot;value&quot;: &quot;${LESS:--R}&quot;},
-    {&quot;name&quot;: &quot;PRICE&quot;, &quot;value&quot;: &quot;costs $5&quot;},
-    {&quot;name&quot;: &quot;GITHUB_TOKEN&quot;, &quot;value&quot;: &quot;ghp_example&quot;}
+    {
+      &quot;name&quot;: &quot;GOPATH&quot;,
+      &quot;value&quot;: &quot;$HOME/go&quot;
+    },
+    {
+      &quot;name&quot;: &quot;GOBIN&quot;,
+      &quot;value&quot;: &quot;${GOPATH}/bin&quot;
+    },
+    {
+      &quot;name&quot;: &quot;PAGER_OPTS&quot;,
+      &quot;value&quot;: &quot;${LESS:--R}&quot;
+    },
+    {
+      &quot;name&quot;: &quot;PRICE&quot;,
+      &quot;value&quot;: &quot;costs $5&quot;
+    }
   ]
 }
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy json code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
@@ -1577,15 +1636,15 @@ into <code class="nw">core.&lt;ext&gt;</code>. They are not read from <code clas
 </tr>
 <tr>
 <td><code class="nw">paths[]</code></td>
-<td><code class="nw">{&quot;key&quot;, &quot;dir&quot;}</code>: PATH entries, highest priority first. <code class="nw">key</code>: letters, digits, <code class="nw">_</code>; <code class="nw">dir</code>: non-empty, no <code class="nw">:</code> or newline.</td>
+<td>PATH entries in priority order, highest first. A <code class="nw">key</code> can contain letters, digits and <code class="nw">_</code>. Each <code class="nw">dir</code> must be nonempty and cannot contain <code class="nw">:</code> or a newline.</td>
 </tr>
 <tr>
 <td><code class="nw">aliases[]</code></td>
-<td><code class="nw">{&quot;name&quot;, &quot;value&quot;}</code>: aliases. <code class="nw">name</code> follows the <a href="#aliases">alias name rule</a>; <code class="nw">value</code> must not be blank. Optionally <code class="nw">&quot;host_only&quot;: true</code> (written only when true): zsh, bash and fish define the alias, the native shell does not (<code class="nw">wayu alias add --host-only</code>).</td>
+<td>Each alias needs a <a href="#aliases">valid name</a> and a nonblank <code class="nw">value</code>. With <code class="nw">wayu alias add --host-only</code>, only Zsh, Bash and Fish define the alias. Wayu writes <code class="nw">host_only</code> only when true.</td>
 </tr>
 <tr>
 <td><code class="nw">env[]</code></td>
-<td><code class="nw">{&quot;name&quot;, &quot;value&quot;}</code>: constants (exported variables), in export order. <code class="nw">name</code>: letters, digits, <code class="nw">_</code>, not starting with a digit. An encrypted one is <code class="nw">{&quot;name&quot;, &quot;secret&quot;: true}</code> (no <code class="nw">value</code>), optionally <code class="nw">&quot;run_only&quot;: true</code>.</td>
+<td>Constants in export order. Each <code class="nw">name</code> can contain letters, digits and <code class="nw">_</code> and cannot start with a digit. Plain constants have a <code class="nw">value</code>. Encrypted constants omit it and set <code class="nw">secret</code> to <code class="nw">true</code>. A run-only secret also sets <code class="nw">run_only</code> to <code class="nw">true</code>.</td>
 </tr>
 <tr>
 <td><code class="nw">fpath[]</code></td>
@@ -1593,15 +1652,14 @@ into <code class="nw">core.&lt;ext&gt;</code>. They are not read from <code clas
 </tr>
 <tr>
 <td><code class="nw">generators[]</code></td>
-<td><code class="nw">{&quot;shell&quot;, &quot;cmd&quot;, &quot;args&quot;}</code>: <code class="nw">source &lt;(cmd args)</code> / <code class="nw">eval &quot;$(cmd args)&quot;</code> lines moved by <code class="nw">wayu optimize</code>. <code class="nw">core.&lt;shell&gt;</code> (only that shell&#39;s) runs <code class="nw">_wayu_evalcache cmd args</code> after everything else, before the aliases; zsh/bash in interactive shells only. <code class="nw">args</code> follows the <code class="nw">[tools]</code> args rules. Written only when non-empty.</td>
+<td><code class="nw">wayu optimize</code> records the <code class="nw">shell</code>, <code class="nw">cmd</code> and <code class="nw">args</code> from <code class="nw">source &lt;(cmd args)</code> and <code class="nw">eval &quot;$(cmd args)&quot;</code> lines. That shell’s <code class="nw">core.&lt;shell&gt;</code> runs <code class="nw">_wayu_evalcache cmd args</code> just before the aliases. In Zsh and Bash this runs only in interactive shells. The <code class="nw">[tools]</code> rules apply to <code class="nw">args</code>. Wayu omits empty generator lists.</td>
 </tr>
 </tbody>
 </table></div>
 <ul>
 <li><strong>Writes</strong> are atomic (temp file + rename, symlinks kept), under the lock
-shared by concurrent wayu commands, owner-only (<code class="nw">0600</code>), pretty-printed with
-one entry per line, in stable order: a write changes only the entries it
-touches. The state before a write is backed up first, unless the newest
+shared by concurrent wayu commands, with owner-only permissions (<code class="nw">0600</code>).
+The entry order stays stable. The state before a write is backed up first, unless the newest
 backup already holds it (<code class="nw">wayu backup restore entries</code>).
 </li>
 <li><strong>Reading is strict.</strong> A missing file is an empty store. Anything else
@@ -1926,7 +1984,7 @@ checkouts at their recorded revisions and regenerates the loaders. The
 version remains <code class="nw">&quot;1.0&quot;</code>; ordinary commands still reject paths outside the
 current plugins directory. Existing checkouts are kept, including edits;
 use <code class="nw">plugin update</code> explicitly to advance them. See <a href="/docs/cli/#wayu-plugin">cli.md</a>.</p>
-<div class="code"><pre><code class="language-json5">{
+<div class="code"><pre><code class="language-json">{
   &quot;version&quot;: &quot;1.0&quot;,
   &quot;last_updated&quot;: &quot;2026-11-07T14:35:37Z&quot;,
   &quot;plugins&quot;: [
@@ -1939,11 +1997,11 @@ use <code class="nw">plugin update</code> explicitly to advance them. See <a hre
       &quot;use&quot;: [],
       &quot;template&quot;: &quot;Source&quot;,
       &quot;dependencies&quot;: [],
-      &quot;priority&quot;: 100,
-    },
-  ],
+      &quot;priority&quot;: 100
+    }
+  ]
 }
-</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy json5 code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy json code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
 <div class="table-wrap"><table>
 <thead>
 <tr>

@@ -1157,31 +1157,57 @@ Any other word exits `64` with the global help.
 
 ## JSON output
 
-`--json` is accepted by `path|alias|const|plugin|backup|script list`,
-`secrets recipient list`, `search` and `doctor` (and by any `help`); anywhere else it exits `64`. Output is one
-JSON document on stdout (errors stay on stderr); an empty list is `[]`. The
-shapes below are checked by `tests/integration/cli_output.odin` — new
-keys may be added, existing ones keep their meaning.
+The commands below accept `--json` and write one JSON document to stdout.
+Errors go to stderr. Help also accepts the flag. Other commands exit `64`.
+This example shows the output of `wayu alias list --json` for one active
+alias, formatted for readability.
 
-| Command | Document |
-|---------|----------|
-| `path list` | `{"paths": [{"path", "source", "exists": bool}]}` |
-| `alias list` | `{"aliases": [{"alias", "command", "source"}]}`, plus `"host_only": true` for an alias added with `--host-only` |
-| `const list` | `{"constants": [{"constant", "value", "source"}]}`; an encrypted constant is `{"constant", "secret": true, "source"}` (no `value`; source `wayu (secret)` or `wayu (secret, inactive)`), plus `"run_only": true` and source `wayu (run-only)` for a run-only one |
-| `plugin list` | `{"plugins": [{"name", "enabled": bool, "priority": int, "shell", "url", "commit", "installed_path", "conflicts": [{"kind", "name", "with"}]}], "count": int, "enabled": int}` |
-| `backup list` | `{"backups": [{"file", "count": int, "entries": [{"index": int, "timestamp", "size_bytes": int, "path", "pre_restore": bool}]}]}` |
-| `script list` | `{"scripts": [{"name", "lang", "source", "bin", "compiled": bool, "stale": bool}], "count": int}` |
-| `secrets recipient list` | `{"recipients": [{"name", "recipient", "this_machine": bool}], "key_id", "recovery": bool}` (experimental). `key_id` is the local pin, empty on version 1 or before adoption. A version 1 store has `"recipients": []` |
-| `search QUERY` | `{"query", "results": [{"type", "name", "value", "match", "field", "score": int}], "count": int}`; `field` is always `name`; an encrypted constant adds `"secret": true` (its `value` is `""`) |
-| `doctor` | `{"checks": [{"name", "status", "message", "fixable": bool}], "summary": {"ok", "warnings", "errors", "info", "fixable"}}` |
+```json
+{
+  "aliases": [
+    {
+      "alias": "gs",
+      "command": "git status -sb",
+      "source": "wayu"
+    }
+  ]
+}
+```
 
-Unmarked fields are strings. `source` is `wayu`, `wayu (inactive)` (in
-entries.json but not in this shell's environment) or `external`; `--source`
-and `--full` filter rows, not the shape. `const list` masks secret-looking
-values as `********` unless `--reveal` is given. Plugin `shell` is
-`zsh|bash|both|fish|any`; a conflict's `kind` is `function|alias|env` and
-`with` is another plugin or `entries.json`. Doctor `status` is
-`ok|warning|error|info`; `backup list` `timestamp` is ISO 8601 UTC.
+Each document is an object. The **Array** column names the field that
+holds the results, which is `[]` when empty. Fields are strings unless
+marked otherwise. New fields may appear in later versions.
+
+| Command | Array | Fields in each item | Other top-level fields |
+|---------|-------|---------------------|------------------------|
+| `path list` | `paths` | `path`, `source`, `exists` (bool) | — |
+| `alias list` | `aliases` | `alias`, `command`, `source`, optional `host_only` (bool) | — |
+| `const list` | `constants` | `constant`, `source`, `value` or secret flags (below) | — |
+| `plugin list` | `plugins` | `name`, `enabled` (bool), `priority` (int), `shell`, `url`, `commit`, `installed_path`, `conflicts` (array) | `count` and `enabled` (int) |
+| `backup list` | `backups` | `file`, `count` (int), `entries` (array) | — |
+| `script list` | `scripts` | `name`, `lang`, `source`, `bin`, `compiled` and `stale` (bool) | `count` (int) |
+| `secrets recipient list` | `recipients` | `name`, `recipient`, `this_machine` (bool) | `key_id`, `recovery` (bool) |
+| `search QUERY` | `results` | `type`, `name`, `value`, `match`, `field`, `score` (int), optional `secret` (bool) | `query`, `count` (int) |
+| `doctor` | `checks` | `name`, `status`, `message`, `fixable` (bool) | `summary` (object) |
+
+- **Paths, aliases and constants.** The `source` is `wayu`, `wayu (inactive)`
+  (saved but absent from this shell) or `external`. The `--source` and `--full`
+  flags filter rows. Aliases added with `--host-only` have `host_only` set to `true`.
+- **Constants.** Wayu masks secret-looking values as `********` unless you pass
+  `--reveal`. Encrypted constants omit `value`, set `secret` to `true` and report
+  `wayu (secret)` or `wayu (secret, inactive)`. Run-only secrets also set
+  `run_only` to `true` and report `wayu (run-only)`.
+- **Plugins.** The `shell` is `zsh`, `bash`, `both`, `fish` or `any`. Each
+  conflict has a `kind` (`function`, `alias` or `env`), a `name` and a `with`
+  field naming another plugin or `entries.json`.
+- **Backups.** Each entry has `index` and `size_bytes` (integers), `timestamp`
+  (ISO 8601 UTC), `path` and `pre_restore` (bool).
+- **Recipients (experimental).** The local pin `key_id` is empty before adoption
+  and on version 1 stores. Version 1 also returns an empty `recipients` array.
+- **Search.** The `field` is always `name`. Encrypted constants set `secret`
+  to `true` and return an empty string for `value`.
+- **Doctor.** The `status` is `ok`, `warning`, `error` or `info`. The `summary`
+  counts `ok`, `warnings`, `errors`, `info` and `fixable` as integers.
 
 ## Plain output
 

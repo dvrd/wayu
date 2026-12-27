@@ -662,7 +662,7 @@ still leave the line unchanged.
 </li>
 <li>The native shell writes a command to <code class="nw">history.jsonl</code> when it finishes
 rather than when it starts, as an object with its start time, duration and
-exit status (<code>{&quot;cmd&quot;:…,&quot;time&quot;:…,&quot;duration_ms&quot;:…,&quot;exit&quot;:…}</code>). Existing
+exit status (fields <code class="nw">cmd</code>, <code class="nw">time</code>, <code class="nw">duration_ms</code> and <code class="nw">exit</code>). Existing
 records (bare JSON strings) are kept and read as before; nothing is
 migrated. A command still running is not yet in other sessions&#39; history,
 and a release before this one skips the new records (it reads only the
@@ -1687,10 +1687,11 @@ attested.
 <code>source &quot;$HOME/.config/wayu/init.zsh&quot;</code> line; <code class="nw">wayu init</code> prints the new one.
 </li>
 <li><code class="nw">[paths]</code>, <code class="nw">[aliases]</code> and <code class="nw">[env]</code> are no longer read from <code class="nw">wayu.toml</code>.
-They live in <code class="nw">&lt;data&gt;/entries.json</code>
-(<code>{&quot;version&quot;:1,&quot;paths&quot;:[{&quot;key&quot;,&quot;dir&quot;}],&quot;aliases&quot;:[{&quot;name&quot;,&quot;value&quot;}],&quot;env&quot;:[{&quot;name&quot;,&quot;value&quot;}]}</code>),
-written only by wayu (<code class="nw">wayu path|alias|const</code>, the TUI, templates):
-atomic, owner-only (<code class="nw">0600</code>), pretty-printed, stable order. A malformed
+They live in <code class="nw">&lt;data&gt;/entries.json</code> with <code class="nw">version</code> set to <code class="nw">1</code>. Items in
+<code class="nw">paths</code> have a <code class="nw">key</code> and a <code class="nw">dir</code>. Items in <code class="nw">aliases</code> and <code class="nw">env</code> have a
+<code class="nw">name</code> and a <code class="nw">value</code>. Wayu writes the file atomically through
+<code class="nw">wayu path|alias|const</code>, the TUI and templates. It uses owner-only
+permissions (<code class="nw">0600</code>), indentation and a stable order. A malformed
 <code class="nw">entries.json</code> makes every command that reads it exit <code class="nw">78</code> naming the file;
 a missing one is empty.
 </li>
@@ -1752,8 +1753,8 @@ language&#39;s interpreter or compiler is not on PATH.
 macOS keychain / Secret Service / <code class="nw">&lt;config&gt;/secret.key</code>
 (<code class="nw">[secrets] backend</code>). Without VALUE it is read from stdin. <code class="nw">const get</code>
 decrypts, <code class="nw">const rm</code> removes, <code class="nw">const list</code> shows <code class="nw">********</code> with source
-<code class="nw">wayu (secret)</code>; in <code class="nw">--json</code> such a row is
-<code>{&quot;constant&quot;, &quot;secret&quot;: true, &quot;source&quot;}</code> with no <code class="nw">value</code>.
+<code class="nw">wayu (secret)</code>. With <code class="nw">--json</code>, the row includes <code class="nw">constant</code> and <code class="nw">source</code>,
+sets <code class="nw">secret</code> to <code class="nw">true</code> and omits <code class="nw">value</code>.
 </li>
 <li>Converting a plain constant with <code class="nw">--secret</code> deletes the entries.json
 backups that still hold its plaintext value.
@@ -1977,8 +1978,8 @@ left out.
 or by a plugin and your <code class="nw">wayu.toml</code> (<code class="nw">[aliases]</code> / <code class="nw">[env]</code>), is now
 reported: <code class="nw">plugin add</code> and <code class="nw">plugin enable</code> print a warning (stderr)
 naming each one, <code class="nw">plugin list</code> ends with a conflicts section (stderr),
-<code class="nw">plugin list --json</code> has a <code>&quot;conflicts&quot;: [{&quot;kind&quot;, &quot;name&quot;, &quot;with&quot;}]</code>
-array per plugin (<code class="nw">with</code> is a plugin name or <code class="nw">&quot;wayu.toml&quot;</code>), and
+<code class="nw">plugin list --json</code> has a <code class="nw">conflicts</code> array per plugin. Each conflict
+includes <code class="nw">kind</code>, <code class="nw">name</code> and <code class="nw">with</code> (a plugin name or <code class="nw">wayu.toml</code>).
 <code class="nw">wayu doctor</code> adds a <code class="nw">plugin conflicts</code> warning (exit code unchanged).
 Several statements on one line (<code class="nw">export X=1; alias gs=...</code>) are all
 scanned; the ones after the first were ignored.
@@ -2540,8 +2541,8 @@ existing directory exit <code class="nw">78</code> with the &quot;not initialize
 <p class="pseudo-h" id="--json"><strong>--json<a class="anchor" href="#--json" aria-label="Link to this section">#</a></strong></p>
 <ul>
 <li><code class="nw">alias list --json</code>, <code class="nw">const list --json</code> and <code class="nw">plugin list --json</code> print
-an empty JSON list (<code class="nw">{&quot;aliases&quot;: []}</code>, …) when there is nothing to list;
-they printed <code class="nw">ℹ No … found</code>.
+an empty array in <code class="nw">aliases</code>, <code class="nw">constants</code> or <code class="nw">plugins</code> when there is
+nothing to list. Previously they printed <code class="nw">ℹ No … found</code>.
 </li>
 <li><code class="nw">plugin list --json</code> escapes every string (a quote or backslash in a
 path broke the document).
@@ -2550,7 +2551,9 @@ path broke the document).
 <code class="nw">$PATH</code> entries the table shows (<code class="nw">&quot;source&quot;: &quot;external&quot;</code>); they were
 dropped.
 </li>
-<li><code class="nw">search QUERY --json</code> prints <code>{&quot;query&quot;: …, &quot;results&quot;: [{&quot;type&quot;, &quot;name&quot;, &quot;value&quot;, &quot;match&quot;, &quot;field&quot;, &quot;score&quot;}], &quot;count&quot;: N}</code>; it ignored <code class="nw">--json</code>.
+<li><code class="nw">search QUERY --json</code> returns <code class="nw">query</code>, <code class="nw">results</code> and <code class="nw">count</code>. Each result
+includes <code class="nw">type</code>, <code class="nw">name</code>, <code class="nw">value</code>, <code class="nw">match</code>, <code class="nw">field</code> and <code class="nw">score</code>.
+Previously the command ignored <code class="nw">--json</code>.
 </li>
 <li><code class="nw">--json</code> on a command/action without JSON output (<code class="nw">path add</code>,
 <code class="nw">const get</code>, <code class="nw">hooks</code>, <code class="nw">toml show</code>, …) exits <code class="nw">64</code> and names the commands
