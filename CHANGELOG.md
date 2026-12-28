@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Behavior changes per release: [docs/UPGRADING.md](docs/UPGRADING.md).
 
+## [18.0.0] - 2026-12-28
+
+### ⚠ Upgrade notes
+
+- **native**: In native sessions and scripts, management names take precedence over PATH programs. Use env -- NAME or a full path for the external program. Bare env now lists managed constants. Use printenv or /usr/bin/env for the raw environment.
+- **native**: Only login shells run login.wy. Wayu backs up and migrates login.wayu automatically when login.wy is absent. Wayu no longer runs config.wayu automatically. The deprecated -i flag warns and has no effect.
+- **login**: Login edit --shell now opens profiles in existing directories on the pinned build. It previously exited 73 in this case.
+- **native**: Use 'wayu login edit' even inside Wayu. Unprefixed 'login' and all its arguments go through normal shell command lookup.
+
+### Fixed
+
+- **native**: Run Wayu commands directly in the shell
+- **native**: Use one login script and open it with login edit
+- **login**: Reuse existing shell profile directories
+- **native**: Leave login to the system program
 ## [17.0.0] - 2026-12-26
 
 ### ⚠ Upgrade notes
@@ -1831,6 +1846,7 @@ Major version bump to 2.0.0 due to multi-shell architecture changes.
 ### Changed
 
 - Clean up code and improve error handling
+[18.0.0]: https://github.com/dvrd/wayu/releases/tag/v18.0.0
 [17.0.0]: https://github.com/dvrd/wayu/releases/tag/v17.0.0
 [16.0.0]: https://github.com/dvrd/wayu/releases/tag/v16.0.0
 [15.0.0]: https://github.com/dvrd/wayu/releases/tag/v15.0.0

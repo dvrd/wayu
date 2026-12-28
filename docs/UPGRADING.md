@@ -3,7 +3,7 @@
 Run `wayu --version` to check your installed version. If you skip releases,
 follow the steps for each version you cross, starting with the oldest.
 
-## Unreleased
+## 18.0.0
 
 - **Only login shells run a startup script.** Use `wayu login edit` to edit
   `login.wy`. Keep the `wayu` prefix even inside Wayu. `login` runs the
