@@ -715,6 +715,68 @@ native_function_args :: proc(fn: Native_Function, args: []string) -> []string {
 	return cmd[:]
 }
 
+native_login_script_path :: proc() -> string {
+	return fmt.tprintf("%s/login.wy", wayu.config)
+}
+
+// Only the first use of a legacy file needs the lock. Never overwrite a
+// login.wy supplied by the user, including a dangling symlink.
+native_prepare_login :: proc(path: string) -> bool {
+	if _, err := os.lstat(path, context.temp_allocator); err == nil {
+		return true
+	}
+
+	old := fmt.tprintf("%s/login.wayu", wayu.config)
+	if !os.exists(old) {
+		return true
+	}
+
+	if !config_lock_acquire() {
+		return false
+	}
+	defer config_lock_release()
+
+	if _, err := os.lstat(path, context.temp_allocator); err == nil || !os.exists(old) {
+		return true
+	}
+
+	if !os.is_file(old) || !create_backup_cli(old, report_failure = false) {
+		fmt.eprintfln("wayu: cannot back up %s", old)
+		return false
+	}
+
+	// Publish the same file under the new name without replacing an
+	// existing target. linkat also preserves relative dotfile symlinks.
+	src := strings.clone_to_cstring(old, context.temp_allocator)
+	dst := strings.clone_to_cstring(path, context.temp_allocator)
+	if posix.linkat(posix.AT_FDCWD, src, posix.AT_FDCWD, dst, {}) != .OK {
+		err := posix.errno()
+		if err == .EEXIST {
+			return true
+		}
+
+		fmt.eprintfln("wayu: cannot migrate %s: %s", old, posix.strerror(err))
+		return false
+	}
+
+	before, after: posix.stat_t
+	if posix.lstat(src, &before) != .OK ||
+	   posix.lstat(dst, &after) != .OK ||
+	   before.st_dev != after.st_dev ||
+	   before.st_ino != after.st_ino {
+		fmt.eprintfln("wayu: cannot verify %s, keeping %s", path, old)
+		return false
+	}
+
+	if posix.unlink(src) != .OK {
+		fmt.eprintfln("wayu: using %s but could not remove %s", path, old)
+	} else {
+		fmt.eprintln("wayu: backed up login.wayu and moved it to login.wy")
+	}
+
+	return true
+}
+
 native_source :: proc(s: ^Native_Session, path: string) -> int {
 	if s.source_depth >= 32 {
 		fmt.eprintln("source: nesting exceeds 32 files")

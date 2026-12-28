@@ -375,6 +375,7 @@ jobs:
       run: |
         odin build build -out:build_it
         ./build_it docs --check
+        python3 tests/site/json_examples.py
 
     - name: Check required files exist
       run: |

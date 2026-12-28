@@ -13,6 +13,10 @@ Run `wayu help` to list commands or `wayu <command> --help` for a specific
 command. See [Configuration](config-reference.md) for file formats and
 [Upgrading](UPGRADING.md) for changes by release.
 
+At the [native Wayu prompt](#native-shell), most commands work without the
+`wayu` prefix. For example, `const` lists managed environment variables.
+Always use [`wayu login edit`](#wayu-login) to edit login commands.
+
 - [Global flags](#global-flags)
 - [Where flags are recognised](#where-flags-are-recognised)
 - [Commands](#commands)
@@ -30,7 +34,7 @@ command. See [Configuration](config-reference.md) for file formats and
 | `--json` | Machine-readable output; only where listed in [JSON output](#json-output), elsewhere exit `64` |
 | `--plain` | A list view's rows only, tab-separated; only where listed in [Plain output](#plain-output), elsewhere (and with `--json`) exit `64` |
 | `--no-color`, `--no-colour` | No ANSI escape codes (same as `NO_COLOR=1`) |
-| `--shell <zsh\|bash\|fish>` | Act on this shell's files instead of the one detected from `$SHELL` |
+| `--shell <zsh\|bash\|fish>` | Select a shell. `wayu login edit` defaults to Wayu. Other commands use the detected shell. |
 | `--full`, `-f` | `path`/`alias`/`const list`: include external entries (same as `--source all`); elsewhere exit `64` |
 | `--source <filter>`, `--source=<filter>` | `path`/`alias`/`const list`: `wayu` (default), `inactive`, `external` or `all`; elsewhere exit `64` |
 | `--help`, `-h`, `help` | Global help, or a command's help after the command (`wayu path --help`) |
@@ -81,7 +85,8 @@ Run `wayu init` to set up a host shell. Writes that would grow
    Inside the quotes flags are part of the value
    (`wayu alias add hd 'helm install --dry-run'`). A dash word right where
    the value starts is the value: `wayu const add OFFSET -5`.
-3. Anywhere else a global flag may appear in any position.
+3. Put flags after the action in `wayu login edit --shell zsh`. Other
+   commands also accept global flags before the command or action.
 4. Any other `-x` / `--xyz` word must be a flag of that command (listed per
    command below), else wayu exits `64` (`Unknown option`) before doing
    anything — a typo like `--dryrun` never performs a real write. A word
@@ -238,14 +243,11 @@ It keeps a leading `~` or `~/` for expansion at startup. To remove an old
 relative entry, use `fpath rm` with the exact spelling from `fpath list`,
 then add it again from the intended directory.
 
-wayu's own completions parse the line rather than count positions: global
-flags (with their values) may come anywhere, command flags complete at any
-position after the command, and `--` ends the flags. Besides commands,
-actions and flags they offer the values of `--shell`, `--source`, `--lang`,
-`--category`/`-c`, `--template`, existing entries for `rm`/`get`/... ,
-`backup list|restore|rm` types and `backup restore <type>` numbers,
-`template apply` and `plugin add` names, `secrets run` secret names and,
-after `--`, the command. Run `generate` again after upgrading wayu.
+Tab completes commands, actions, flags and values such as shell names after
+`--shell`. It also suggests existing entries for `get` and `rm`, backup types
+and numbers, templates and plugins. For `secrets run`, Tab suggests secret
+names before `--` and commands after it. Run `wayu completions generate`
+again after upgrading Wayu.
 
 ### `wayu backup`
 
@@ -406,6 +408,29 @@ identify. Before writing, `--fix` checks the result with the shell's `-n`
 option. If that check fails it leaves the file alone and exits `65`.
 A change to either the source or destination during validation stops
 the copy with exit `74`. Review the changed files and run the scan again.
+
+### `wayu login`
+
+Run `wayu login edit` to open `~/.config/wayu/login.wy`. Keep the `wayu`
+prefix even at the Wayu prompt. `login` runs the system program.
+
+Only native login shells run this script, after loading your settings
+and managed entries. Start one with `wayu -l`.
+
+| Action | What it does |
+|---|---|
+| `edit` | Open `login.wy`. |
+| `edit --shell zsh` | Open `.zlogin` in `$ZDOTDIR` or your home directory. If only `.zprofile` exists, open it. |
+| `edit --shell bash` | Open the first existing file among `.bash_profile`, `.bash_login` and `.profile`. Default to `.bash_profile`. |
+| `edit --shell fish` | Open `config.fish`. Put login commands inside `if status is-login` … `end`. |
+| `help` | Show usage. |
+
+Use `--dry-run` to preview the path. Wayu creates a missing file or backs
+up an existing one before editing. `WAYU_CONFIG_DIR` sets the directory
+for `login.wy`.
+
+Wayu uses `EDITOR`, then `VISUAL`, then `vi` at a terminal. With neither
+variable set and no terminal, it prints the file path.
 
 ### `wayu build`
 
@@ -868,9 +893,40 @@ them instead (with backups) and prints what it moved.
 Run `wayu` to start the native shell, or pipe commands to its standard input.
 `wayu -c 'echo hello'` evaluates one command string and returns its exit status.
 `wayu -s [args…]` reads standard input, with the arguments in `$1` and up.
-`-i` reads `config.wayu` even for a command string or piped input. Combine
-flags as in `wayu -ilc 'echo "$PATH"'` to load login and interactive settings
-before running a command. A command string does not start the line editor.
+Use `wayu -lc 'echo "$PATH"'` to run a command after login startup.
+A command string does not start the line editor. The deprecated `-i`
+flag has no effect and prints a warning on stderr.
+
+Run most management commands directly at the prompt, in native scripts or in
+a command string such as `wayu -c 'version'`. In Zsh, Bash and Fish, keep
+the `wayu` prefix.
+
+```sh
+const add EDITOR nvim
+env
+const get EDITOR
+alias add gs 'git status -sb'
+path list
+```
+
+`const`, `constants` and `env` show the same table of managed constants.
+Secret values are masked by default. Use `env --full` to include external
+variables or `env --source external` to see only those variables.
+`printenv` and `/usr/bin/env` print the raw environment and can expose secrets.
+
+Aliases and functions can override management commands. Use `type NAME` to
+check what runs and `where NAME` to see programs on PATH. Use a full path
+or `env -- NAME` to run a program that shares a Wayu command name.
+
+| Inside Wayu | What runs |
+|---|---|
+| `env add`, `env get`, `env list`, `env remove` | The corresponding `const` action |
+| `env NAME=value CMD`, `env -i CMD`, `env ls`, `env rm` | The system `env` utility |
+| `export NAME`, `export NAME=value` | Export a shell variable. Use `export --check`, `export --eval` or `export --turbo` for Wayu exports. |
+| `reload` | Refresh the current session. Use `watch status` to check the file watcher. |
+| `find` | The filesystem search utility. Use `search` or `f` for Wayu entries. |
+| `login` | The system login program. Use `wayu login edit` to edit login commands. |
+| `warp project` | Change the current directory to the best match for `project`. |
 
 Commands support pipes, file redirection (including `2>` and `2>&1`), sequencing, and
 conditional execution (`&&`, `||`). Use `cd`, `export`, and `unset` to change
@@ -937,7 +993,7 @@ if ! grep -q TODO notes.txt; then echo "No TODO left"; fi
 
 A pipeline returns its rightmost failing stage’s status. If the only failure is
 an upstream process receiving SIGPIPE because its reader finished, the pipeline
-succeeds. For example, `build | tee build.log` exposes a failed build, and
+succeeds. For example, `./build | tee build.log` exposes a failed build, and
 `yes | head -n 1` succeeds. Launching a background pipeline returns immediately.
 Use `wait "$!"` to collect its status.
 
@@ -952,7 +1008,7 @@ be pending at once; `defer` past that fails with status 1.
 ```sh
 tmp=$(mktemp)
 defer rm -f "$tmp"
-build > "$tmp"
+./build > "$tmp"
 publish "$tmp"
 ```
 
@@ -990,14 +1046,14 @@ in store order. A reference to the same name or a later constant uses its
 value from before Wayu first applied that name. An explicit session change
 to a later constant takes precedence. For example, a constant
 defined as `ROOT=$ROOT/bin` adds the suffix once across repeated reloads.
-The `reload` builtin reloads immediately; aliases it loads apply from the next
-command line. A managed function named `reload` takes precedence over it. In the native shell, `alias` runs `wayu alias`: bare `alias` lists the
-managed aliases and `alias add`/`alias remove` change them for this session
-and every other one. A function or alias named `alias` takes precedence. If `entries.json` is malformed, the session reports it once and
-keeps its current configuration (`reload` then returns 78); a new session
-starts without the file's PATH entries, aliases and constants and loads them
-once the file is fixed. Interactive sessions then read `config.wayu` from the Wayu config
-directory. Use `source <file>` to run native commands in the current session.
+The `reload` builtin refreshes the session immediately. Newly loaded aliases
+apply on the next command line. If `entries.json` is malformed, the session
+reports it once and keeps its current configuration. `reload` returns 78.
+A new session skips the file until you fix it.
+
+Edit general settings in `wayu.toml` with `wayu config edit`. Use
+`source <file>` to run native commands in the current session.
+
 The built-in `z <keywords>` jumps to a directory visited with `cd` or `z`.
 Interactive sessions store visits in `<data>/directories.json`. Native
 scripts, `-c` and piped input can search visits without updating them. Keywords
@@ -1027,7 +1083,7 @@ belong to their respective interpreters. Use native functions to change the curr
 `while`, and `until` at the prompt, in a sourced file, or with `-c`. Use `break` to leave the nearest loop and `continue` to skip to its next iteration.
 
 **What the native shell does not have.** Wayu rejects `[[ … ]]` (use `[ … ]`
-or `test`), `case`, `{ …; }` groups, `( … )` subshells, `function name`,
+or `test`), `case`, `{ …; }` groups, `( … )` subshells, `function name { …; }`,
 `select`, `coproc` and here-documents (`<<`). It reports unsupported shell
 builtins by name, including `ulimit`, `getopts`, `hash`, `unalias`, `fc`, `local`,
 `declare`, `typeset`, `readonly`, `shift`, `set`, `eval`, `exec`, `trap`, `let`,
@@ -1048,8 +1104,8 @@ in `path=~/bin:~/tools`.
 Set `[settings] capture_bytes` in `wayu.toml` to cap each substitution, including nested ones. An overflow discards the expansion and returns 65. Use `||` to recover. A streaming pipeline can pass any amount of data.
 Use `type name`, `where name`, or `command -v name` to look up a command.
 
-Login sessions read `login.wayu` from the Wayu config directory before interactive
-`config.wayu`. On macOS a login session first builds `PATH` the way `path_helper`
+Login shells run [`login.wy`](#wayu-login) if it exists.
+On macOS a login session first builds `PATH` the way `path_helper`
 does for zsh and bash logins: the directories in `/etc/paths`, then those in
 each file of `/etc/paths.d` in name order, then the inherited `PATH`, each once.
 Wayu's PATH entries go in front of that list. Start one with `wayu -l`, `wayu --login`, or `wayu -lc 'echo hello'`. Arguments after the command string set `$0`, `$1`, and the remaining positional parameters.
@@ -1157,31 +1213,57 @@ Any other word exits `64` with the global help.
 
 ## JSON output
 
-`--json` is accepted by `path|alias|const|plugin|backup|script list`,
-`secrets recipient list`, `search` and `doctor` (and by any `help`); anywhere else it exits `64`. Output is one
-JSON document on stdout (errors stay on stderr); an empty list is `[]`. The
-shapes below are checked by `tests/integration/cli_output.odin` — new
-keys may be added, existing ones keep their meaning.
+The commands below accept `--json` and write one JSON document to stdout.
+Errors go to stderr. Help also accepts the flag. Other commands exit `64`.
+This example shows the output of `wayu alias list --json` for one active
+alias, formatted for readability.
 
-| Command | Document |
-|---------|----------|
-| `path list` | `{"paths": [{"path", "source", "exists": bool}]}` |
-| `alias list` | `{"aliases": [{"alias", "command", "source"}]}`, plus `"host_only": true` for an alias added with `--host-only` |
-| `const list` | `{"constants": [{"constant", "value", "source"}]}`; an encrypted constant is `{"constant", "secret": true, "source"}` (no `value`; source `wayu (secret)` or `wayu (secret, inactive)`), plus `"run_only": true` and source `wayu (run-only)` for a run-only one |
-| `plugin list` | `{"plugins": [{"name", "enabled": bool, "priority": int, "shell", "url", "commit", "installed_path", "conflicts": [{"kind", "name", "with"}]}], "count": int, "enabled": int}` |
-| `backup list` | `{"backups": [{"file", "count": int, "entries": [{"index": int, "timestamp", "size_bytes": int, "path", "pre_restore": bool}]}]}` |
-| `script list` | `{"scripts": [{"name", "lang", "source", "bin", "compiled": bool, "stale": bool}], "count": int}` |
-| `secrets recipient list` | `{"recipients": [{"name", "recipient", "this_machine": bool}], "key_id", "recovery": bool}` (experimental). `key_id` is the local pin, empty on version 1 or before adoption. A version 1 store has `"recipients": []` |
-| `search QUERY` | `{"query", "results": [{"type", "name", "value", "match", "field", "score": int}], "count": int}`; `field` is always `name`; an encrypted constant adds `"secret": true` (its `value` is `""`) |
-| `doctor` | `{"checks": [{"name", "status", "message", "fixable": bool}], "summary": {"ok", "warnings", "errors", "info", "fixable"}}` |
+```json
+{
+  "aliases": [
+    {
+      "alias": "gs",
+      "command": "git status -sb",
+      "source": "wayu"
+    }
+  ]
+}
+```
 
-Unmarked fields are strings. `source` is `wayu`, `wayu (inactive)` (in
-entries.json but not in this shell's environment) or `external`; `--source`
-and `--full` filter rows, not the shape. `const list` masks secret-looking
-values as `********` unless `--reveal` is given. Plugin `shell` is
-`zsh|bash|both|fish|any`; a conflict's `kind` is `function|alias|env` and
-`with` is another plugin or `entries.json`. Doctor `status` is
-`ok|warning|error|info`; `backup list` `timestamp` is ISO 8601 UTC.
+Each document is an object. The **Array** column names the field that
+holds the results, which is `[]` when empty. Fields are strings unless
+marked otherwise. New fields may appear in later versions.
+
+| Command | Array | Fields in each item | Other top-level fields |
+|---------|-------|---------------------|------------------------|
+| `path list` | `paths` | `path`, `source`, `exists` (bool) | — |
+| `alias list` | `aliases` | `alias`, `command`, `source`, optional `host_only` (bool) | — |
+| `const list` | `constants` | `constant`, `source`, `value` or secret flags (below) | — |
+| `plugin list` | `plugins` | `name`, `enabled` (bool), `priority` (int), `shell`, `url`, `commit`, `installed_path`, `conflicts` (array) | `count` and `enabled` (int) |
+| `backup list` | `backups` | `file`, `count` (int), `entries` (array) | — |
+| `script list` | `scripts` | `name`, `lang`, `source`, `bin`, `compiled` and `stale` (bool) | `count` (int) |
+| `secrets recipient list` | `recipients` | `name`, `recipient`, `this_machine` (bool) | `key_id`, `recovery` (bool) |
+| `search QUERY` | `results` | `type`, `name`, `value`, `match`, `field`, `score` (int), optional `secret` (bool) | `query`, `count` (int) |
+| `doctor` | `checks` | `name`, `status`, `message`, `fixable` (bool) | `summary` (object) |
+
+- **Paths, aliases and constants.** The `source` is `wayu`, `wayu (inactive)`
+  (saved but absent from this shell) or `external`. The `--source` and `--full`
+  flags filter rows. Aliases added with `--host-only` have `host_only` set to `true`.
+- **Constants.** Wayu masks secret-looking values as `********` unless you pass
+  `--reveal`. Encrypted constants omit `value`, set `secret` to `true` and report
+  `wayu (secret)` or `wayu (secret, inactive)`. Run-only secrets also set
+  `run_only` to `true` and report `wayu (run-only)`.
+- **Plugins.** The `shell` is `zsh`, `bash`, `both`, `fish` or `any`. Each
+  conflict has a `kind` (`function`, `alias` or `env`), a `name` and a `with`
+  field naming another plugin or `entries.json`.
+- **Backups.** Each entry has `index` and `size_bytes` (integers), `timestamp`
+  (ISO 8601 UTC), `path` and `pre_restore` (bool).
+- **Recipients (experimental).** The local pin `key_id` is empty before adoption
+  and on version 1 stores. Version 1 also returns an empty `recipients` array.
+- **Search.** The `field` is always `name`. Encrypted constants set `secret`
+  to `true` and return an empty string for `value`.
+- **Doctor.** The `status` is `ok`, `warning`, `error` or `info`. The `summary`
+  counts `ok`, `warnings`, `errors`, `info` and `fixable` as integers.
 
 ## Plain output
 
@@ -1263,6 +1345,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu toml bogus` | 64 |
 | `wayu hooks bogus` | 64 |
 | `wayu config bogus` | 64 |
+| `wayu login bogus` | 64 |
 | `wayu doctor bogus` | 64 |
 | `wayu path list --source bogus` | 64 |
 | `wayu --shell bogus path list` | 64 |
@@ -1288,6 +1371,7 @@ Run against a freshly initialized config (`wayu init`) by
 | `wayu completions rm ../x` | 65 |
 | `wayu completions add jj /no/such/_jj` | 66 |
 | `wayu config edit unexpected` | 64 |
+| `wayu login edit unexpected` | 64 |
 | `wayu completions zsh unexpected` | 64 |
 | `wayu function rm no_such_function` | 66 |
 | `wayu script rm no_such_script --yes` | 65 |

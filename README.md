@@ -162,17 +162,22 @@ described in [docs/config-reference.md](docs/config-reference.md).
 
 ### Try the native shell beta
 
-Run `wayu` from a terminal to open the Odin shell. Type part of a
-previous command, cycle matching suggestions with Ctrl+N or Ctrl+P, and
+Run `wayu` from a terminal. Most commands work without the `wayu` prefix. For
+example, `const add EDITOR nvim` sets Neovim as your editor. Run `const`
+or `env` to list managed constants, or `env --full` to include external variables.
+
+Type part of a previous command, cycle matching suggestions with Ctrl+N or Ctrl+P, and
 press Right to accept. Ctrl+R opens a history picker below the prompt:
 type to filter, ↑/↓ to choose, Enter to run the choice or Tab to edit it. It lists Wayu's
 history, your previous shell's history and Atuin's when Atuin is configured.
 History works without Atuin. Type `exit` to return to the launching shell.
 
-The beta reads your Wayu PATH entries, aliases, and plain constants. Put
-native startup commands in `~/.config/wayu/config.wayu`. Scripts with a
-shebang still run with their declared interpreter. For the supported command
-language and editing keys, see [the CLI reference](docs/cli.md#native-shell).
+Wayu loads your settings from `wayu.toml`, along with managed PATH entries,
+aliases and plain constants. Use `wayu config edit` for general settings.
+Use `wayu login edit` to open `~/.config/wayu/login.wy`. Keep the `wayu`
+prefix even at the Wayu prompt. `login` runs the system program.
+Start a login shell with `wayu -l`. For Zsh, use `wayu login edit --shell zsh`.
+See the [CLI reference](docs/cli.md#native-shell) for scripts and editing keys.
 
 ## Upgrading
 
@@ -309,6 +314,7 @@ rule), the `--json` document shapes and the exit codes.
 | `plugin` | Install and manage shell plugins |
 | `init` | Create the config and wire up your shell |
 | `config` | Edit wayu.toml / extra.<shell>, scan your rc file |
+| `login` | Edit `login.wy` for native login shells |
 | `build` | Regenerate the init files; `profile` startup; clear the evalcache |
 | `export` | Write turbo.<shell> or print env/PATH/aliases for eval |
 | `toml` | Validate / show wayu.toml |

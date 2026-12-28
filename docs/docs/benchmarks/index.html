@@ -116,7 +116,7 @@
           </ul>
           <p class="side-label" id="g-6">Evidence</p>
           <ul class="pages" aria-labelledby="g-6">
-            <li><a href="/docs/benchmarks/" data-page="benchmarks" aria-current="page">Benchmarks</a><ul class="toc-list side-toc"><li><a class="l2" href="#wayu-next-to-other-shells" data-id="wayu-next-to-other-shells">wayu next to other shells</a></li><li><a class="l2" href="#wayu-inside-zsh-recorded-comparison" data-id="wayu-inside-zsh-recorded-comparison">wayu inside zsh: recorded comparison</a></li><li><a class="l2" href="#reproduce" data-id="reproduce">Reproduce</a></li><li><a class="l2" href="#what-the-report-records" data-id="what-the-report-records">What the report records</a></li><li><a class="l2" href="#native-shell-resources" data-id="native-shell-resources">Native shell resources</a></li></ul></li>
+            <li><a href="/docs/benchmarks/" data-page="benchmarks" aria-current="page">Benchmarks</a><ul class="toc-list side-toc"><li><a class="l2" href="#wayu-next-to-other-shells" data-id="wayu-next-to-other-shells">Wayu next to other shells</a></li><li><a class="l2" href="#wayu-inside-zsh-recorded-comparison" data-id="wayu-inside-zsh-recorded-comparison">Wayu inside Zsh (recorded comparison)</a></li><li><a class="l2" href="#reproduce" data-id="reproduce">Reproduce</a></li><li><a class="l2" href="#what-the-report-records" data-id="what-the-report-records">What the report records</a></li><li><a class="l2" href="#native-shell-resources" data-id="native-shell-resources">Native shell resources</a></li></ul></li>
             <li><a href="/docs/validation/" data-page="validation">Validation</a></li>
             <li><a href="/docs/security-review/" data-page="security-review">Security review</a></li>
           </ul>
@@ -129,7 +129,7 @@
         <p class="doc-meta"><span class="crumb">Evidence</span><a href="https://github.com/dvrd/wayu/blob/main/docs/benchmarks.md">Source: docs/benchmarks.md</a></p>
         <div class="md">
 <h1 id="shell-benchmarks">Shell benchmarks</h1>
-<h2 id="wayu-next-to-other-shells">wayu next to other shells<a class="anchor" href="#wayu-next-to-other-shells" aria-label="Link to this section">#</a></h2>
+<h2 id="wayu-next-to-other-shells">Wayu next to other shells<a class="anchor" href="#wayu-next-to-other-shells" aria-label="Link to this section">#</a></h2>
 <p><code class="nw">tests/benchmark/shells.py</code> compares the native shell with zsh, bash, fish
 and nushell. Each shell runs in a PTY, with a fresh HOME holding the same
 20 aliases, 10 PATH entries and 5 environment variables written in its own
@@ -155,16 +155,21 @@ between commands, such as recording history and refreshing suggestions
 <div class="code"><pre><code class="language-sh">./build_it &amp;&amp; tests/benchmark/shells.py --wayu bin/wayu --iters 32 \
   --zsh-plugins DIR --json shells.json
 </code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
-<p>The landing page shows the 2026-12-11 report from an Apple M1 Max on macOS
-27.2 (<a href="https://github.com/dvrd/wayu/blob/main/docs/evidence/shells-2026-12-11-macos-m1max.json">JSON</a>): wayu v14.0.0 with
-the startup, prompt and <code class="nw">read</code> work of <code class="nw">perf/native-builtins</code> (<code class="nw">4d9d139</code>),
-zsh 5.9, bash 3.2.57 (macOS <code class="nw">/bin/bash</code>), fish 4.9.3 and nushell 0.117.0.
-These are wall-clock times on one machine; the ecosystem workflow also runs
-the harness on the macOS and Linux runners and keeps the JSON.</p>
-<h2 id="wayu-inside-zsh-recorded-comparison">wayu inside zsh: recorded comparison<a class="anchor" href="#wayu-inside-zsh-recorded-comparison" aria-label="Link to this section">#</a></h2>
-<p>The “Zsh startup” chart shows the <strong>2026-12-11</strong> run of the ecosystem workflow on
-GitHub Actions (<code class="nw">macos-15</code> arm64 and <code class="nw">ubuntu-24.04</code> x86_64), measuring
-wayu v14.0.0 at source <code class="nw">23568a3</code>, with 32 raw samples per metric and setup.
+<p>The <a href="https://github.com/dvrd/wayu/blob/main/docs/evidence/shells-2026-12-11-macos-m1max.json">December 11, 2026 report</a>
+on the homepage comes from an Apple M1 Max running macOS 27.2. The Wayu
+build (<code class="nw">4d9d139</code>) reported v14.0.0 and included the startup, prompt and
+<code class="nw">read</code> changes that shipped in v15.0.0. The other shells were Zsh 5.9,
+Bash 3.2.57 (macOS <code class="nw">/bin/bash</code>), Fish 4.9.3 and Nushell 0.117.0.
+Compare times within a single run. The ecosystem workflow also saves
+separate reports from macOS and Linux runners.</p>
+<h2 id="wayu-inside-zsh-recorded-comparison">Wayu inside Zsh (recorded comparison)<a class="anchor" href="#wayu-inside-zsh-recorded-comparison" aria-label="Link to this section">#</a></h2>
+<p>Every row in the “Wayu inside Zsh” chart starts Zsh. The baseline sets
+only the prompt in <code class="nw">.zshrc</code>. In the Wayu rows, Zsh loads configuration
+generated by Wayu. For the native Wayu shell, see
+<a href="#wayu-next-to-other-shells">the shell comparison</a>.</p>
+<p>The <strong>2026-12-11</strong> run of the ecosystem workflow on GitHub Actions
+(<code class="nw">macos-15</code> arm64 and <code class="nw">ubuntu-24.04</code> x86_64) measured Wayu v14.0.0 at
+source <code class="nw">23568a3</code>, with 32 raw samples per metric and setup.
 Retained reports: <a href="https://github.com/dvrd/wayu/blob/main/docs/evidence/benchmark-2026-12-11-macos.json">macOS JSON</a> and
 <a href="https://github.com/dvrd/wayu/blob/main/docs/evidence/benchmark-2026-12-11-linux.json">Linux JSON</a>. Each records its own
 commit, binary hash, machine and tool pins. The two platforms are separate
@@ -328,7 +333,7 @@ security review.</p>
     <aside class="rail" id="rail" aria-label="On this page">
       <p class="side-label">On this page</p>
       <ul class="toc-list" id="toc">
-        <li><a class="l2" href="#wayu-next-to-other-shells" data-id="wayu-next-to-other-shells">wayu next to other shells</a></li><li><a class="l2" href="#wayu-inside-zsh-recorded-comparison" data-id="wayu-inside-zsh-recorded-comparison">wayu inside zsh: recorded comparison</a></li><li><a class="l2" href="#reproduce" data-id="reproduce">Reproduce</a></li><li><a class="l2" href="#what-the-report-records" data-id="what-the-report-records">What the report records</a></li><li><a class="l2" href="#native-shell-resources" data-id="native-shell-resources">Native shell resources</a></li>
+        <li><a class="l2" href="#wayu-next-to-other-shells" data-id="wayu-next-to-other-shells">Wayu next to other shells</a></li><li><a class="l2" href="#wayu-inside-zsh-recorded-comparison" data-id="wayu-inside-zsh-recorded-comparison">Wayu inside Zsh (recorded comparison)</a></li><li><a class="l2" href="#reproduce" data-id="reproduce">Reproduce</a></li><li><a class="l2" href="#what-the-report-records" data-id="what-the-report-records">What the report records</a></li><li><a class="l2" href="#native-shell-resources" data-id="native-shell-resources">Native shell resources</a></li>
       </ul>
     </aside>
   </div>

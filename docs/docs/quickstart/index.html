@@ -145,9 +145,16 @@ installs <code class="nw">wayu</code> in <code class="nw">~/.local/bin</code>. I
 that directory to your PATH.</p>
 <p>For other platforms, follow the <a href="https://github.com/dvrd/wayu#from-source" rel="noopener">source build instructions</a>.</p>
 <h2 id="set-up-your-shell">Set up your shell<a class="anchor" href="#set-up-your-shell" aria-label="Link to this section">#</a></h2>
-<p><strong>Try the native shell (beta).</strong> Run <code class="nw">wayu</code> in a terminal. Press Ctrl+R
-to search history or Tab to complete a command. Type <code class="nw">exit</code> to return
-to your previous shell. Your login shell stays the same.</p>
+<p><strong>Try the native shell (beta).</strong> Run <code class="nw">wayu</code> in a terminal. At the Wayu
+prompt, set your editor to Neovim and check your saved constants.</p>
+<div class="code"><pre><code class="language-sh">const add EDITOR nvim
+env
+</code></pre><button type="button" class="icon-btn copy-btn" aria-label="Copy sh code"><svg class="cp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v6.6a2.2 2.2 0 0 0 2.2 2.2h1.8"/></svg><svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button></div>
+<p>Use <code class="nw">env --full</code> to include external variables. Press Tab to complete a
+command or Ctrl+R to search history. Type <code class="nw">exit</code> to return to your previous shell.</p>
+<p>Use <code class="nw">config edit</code> for general settings. For login commands, use
+<a href="/docs/cli/#wayu-login"><code class="nw">wayu login edit</code></a>. The <code class="nw">wayu</code> prefix is required
+because <code class="nw">login</code> runs the system program.</p>
 <p><strong>Keep your current shell.</strong> Run the command for each shell you use.</p>
 <div class="table-wrap"><table>
 <thead>

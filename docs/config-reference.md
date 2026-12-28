@@ -41,7 +41,7 @@ In filenames, `<ext>` stands for `zsh`, `bash` or `fish`.
 
 | Variable | Default | Holds |
 |---|---|---|
-| `WAYU_CONFIG_DIR` | `~/.config/wayu` | Files you edit: `wayu.toml`, `hooks.conf`, `alias-sources.conf`, `extra.<ext>`, `tools.<ext>`, `config.<ext>` |
+| `WAYU_CONFIG_DIR` | `~/.config/wayu` | `wayu.toml`, `login.wy`, `hooks.conf`, `alias-sources.conf`, `extra.<ext>`, `tools.<ext>`, `config.<ext>` |
 | `WAYU_DATA_DIR` | `${XDG_DATA_HOME:-~/.local/share}/wayu` | Data wayu manages: `entries.json`, `plugins.json`, `functions/` (`wayu function`), `scripts/` and `bin/` (`wayu script`), and generated / runtime files: `init.<ext>`, `core.<ext>`, `path_sync.<ext>`, `turbo.<ext>`, `plugins.<ext>`, `plugins/`, `completions/`, `backup/`, `.wayu.lock` |
 
 - Each variable is read independently: setting one never moves the other.
@@ -71,18 +71,17 @@ In filenames, `<ext>` stands for `zsh`, `bash` or `fish`.
 
 ### Native shell startup and history
 
-Interactive Wayu sessions read `config.wayu` in `WAYU_CONFIG_DIR`
-after loading Wayu-managed entries. For example, `export EDITOR=vi` in that
-file sets the editor for commands launched from the native prompt. Managed
-functions run in child processes using the interpreter named by their file
-extension. Existing shell-specific startup files apply when using those shells.
+Use `wayu config edit` to change general settings in `wayu.toml`. Wayu loads
+managed PATH entries, aliases, plain constants and functions at startup.
+Only native login shells then run `login.wy`, if present. Open it with
+[`wayu login edit`](cli.md#wayu-login). Changes take effect at the next login.
 
 The native shell appends each interactive command to `history.jsonl` in
 `WAYU_DATA_DIR` once it finishes, one JSON value per line, so multiline
-commands survive across sessions. A record is an object,
-`{"cmd":"…","time":<Unix seconds at start>,"duration_ms":<n>,"exit":<status>}`;
-older records are bare JSON strings (the command only), and both
-forms are read. Start a command with a space to omit it. Suggestions and the
+commands survive across sessions. Each record stores the command (`cmd`),
+its start time in Unix seconds (`time`), its duration in milliseconds
+(`duration_ms`) and its exit status (`exit`). Wayu also reads older records
+that contain only the command string. Start a command with a space to omit it. Suggestions and the
 Ctrl+R history picker can also read your previous shell history and Atuin.
 
 ## wayu.toml
@@ -673,21 +672,33 @@ default_lang = "python"
 backend = "auto"
 ```
 
-Encrypted constants (`wayu const add NAME [VALUE] --secret`) are kept in
-`<data>/secrets.json` (`0600`, managed by wayu, not for hand edits):
+Wayu manages `<data>/secrets.json` with owner-only permissions (`0600`).
+Use `wayu const add NAME --secret` to add an encrypted constant. The
+example below shows the resulting version 1 store with a placeholder
+for the encrypted value.
 
 ```json
-{"version": 1, "cipher": "chacha20poly1305", "values": {"NAME": "<base64 nonce||ciphertext||tag>"}, "run_only": ["NAME"]}
+{
+  "version": 1,
+  "cipher": "chacha20poly1305",
+  "values": {
+    "NAME": "<base64 nonce||ciphertext||tag>"
+  }
+}
 ```
 
-Each value is encrypted with ChaCha20-Poly1305 under a 256-bit master key,
-with a random nonce and the variable name as associated data. In `entries.json` a
-secret is `{"name": "NAME", "secret": true}`, with no value, at its place
-in the constants' order. A run-only secret (`--run-only`) is also listed in
-`run_only` (written only when non-empty) and marked `"run_only": true` in
-`entries.json`; it is never written to the session cache, so shells never
-export it, and only `wayu secrets run` decrypts it. The mark is part of the
-associated data (`NAME` + `\0run-only`), so removing it from `secrets.json`
+Wayu encrypts each value with ChaCha20-Poly1305 under a 256-bit master key,
+with a random nonce and the variable name as associated data. In `entries.json`,
+the constant keeps its name and position. Wayu sets `secret` to `true` and
+omits `value`.
+
+For a run-only secret (`--run-only`), Wayu also sets `run_only` to `true` in
+`entries.json` and lists the name in the `run_only` array in `secrets.json`.
+Wayu omits the array when empty. Run-only secrets skip the session cache
+and automatic shell exports. `wayu secrets run` passes the value to the
+selected command and its children. `wayu const get NAME` can still print it.
+The run-only flag is part of the associated data (`NAME` + `\0run-only`),
+so removing it from `secrets.json`
 makes the value fail to decrypt rather than get exported. The file is read
 strictly: any other field, text after the object, a name that is not a shell
 variable name, a non-string value, or a `run_only` name missing from
@@ -761,14 +772,35 @@ reading a newer version exits `78` naming the upgrade.
   "cipher": "chacha20poly1305",
   "key_id": "3f9a1c0e5b7d2a41",
   "recipients": [
-    {"name": "laptop", "recipient": "age1…", "stanza": "<share> <body>"}
+    {
+      "name": "laptop",
+      "recipient": "age1…",
+      "stanza": "<share> <body>"
+    }
   ],
-  "recovery": {"recipient": "age1…", "stanza": "…", "kdf": "argon2id", "m": 65536, "t": 3, "p": 4, "salt": "…", "identity": "…"},
+  "recovery": {
+    "recipient": "age1…",
+    "stanza": "…",
+    "kdf": "argon2id",
+    "m": 65536,
+    "t": 3,
+    "p": 4,
+    "salt": "…",
+    "identity": "…"
+  },
   "rotations": [
-    {"from": "a17c…", "to": "3f9a1c0e5b7d2a41", "proof": "…"}
+    {
+      "from": "a17c…",
+      "to": "3f9a1c0e5b7d2a41",
+      "proof": "…"
+    }
   ],
-  "values": {"NAME": "<base64 nonce||ciphertext||tag>"},
-  "run_only": ["NAME"]
+  "values": {
+    "NAME": "<base64 nonce||ciphertext||tag>"
+  },
+  "run_only": [
+    "NAME"
+  ]
 }
 ```
 
@@ -866,30 +898,57 @@ into `core.<ext>`. They are not read from `wayu.toml`; a `[paths]`,
 
 ### entries.json
 
-`$WAYU_DATA_DIR/entries.json`:
+Wayu stores PATH entries, aliases and constants in `$WAYU_DATA_DIR/entries.json`.
+This example expands each entry for readability. Wayu writes one entry per line.
 
 ```json
 {
   "version": 1,
   "paths": [
-    {"key": "local_bin", "dir": "~/.local/bin"},
-    {"key": "cargo_bin", "dir": "$HOME/.cargo/bin"},
-    {"key": "go_bin", "dir": "$GOPATH/bin"},
-    {"key": "homebrew_bin", "dir": "/opt/homebrew/bin"}
+    {
+      "key": "local_bin",
+      "dir": "~/.local/bin"
+    },
+    {
+      "key": "cargo_bin",
+      "dir": "$HOME/.cargo/bin"
+    },
+    {
+      "key": "go_bin",
+      "dir": "$GOPATH/bin"
+    },
+    {
+      "key": "homebrew_bin",
+      "dir": "/opt/homebrew/bin"
+    }
   ],
   "aliases": [
-    {"name": "ll", "value": "ls -lah"},
-    {"name": "gs", "value": "git status"},
-    {"name": "onlead-logs", "value": "tail -f /var/log/onlead.log"},
-    {"name": "gl", "value": "git log --format=\"%h %s\""}
+    {
+      "name": "onlead-logs",
+      "value": "tail -f /var/log/onlead.log"
+    },
+    {
+      "name": "gl",
+      "value": "git log --format=\"%h %s\""
+    }
   ],
   "env": [
-    {"name": "EDITOR", "value": "nvim"},
-    {"name": "GOPATH", "value": "$HOME/go"},
-    {"name": "GOBIN", "value": "${GOPATH}/bin"},
-    {"name": "PAGER_OPTS", "value": "${LESS:--R}"},
-    {"name": "PRICE", "value": "costs $5"},
-    {"name": "GITHUB_TOKEN", "value": "ghp_example"}
+    {
+      "name": "GOPATH",
+      "value": "$HOME/go"
+    },
+    {
+      "name": "GOBIN",
+      "value": "${GOPATH}/bin"
+    },
+    {
+      "name": "PAGER_OPTS",
+      "value": "${LESS:--R}"
+    },
+    {
+      "name": "PRICE",
+      "value": "costs $5"
+    }
   ]
 }
 ```
@@ -897,16 +956,15 @@ into `core.<ext>`. They are not read from `wayu.toml`; a `[paths]`,
 | Field | Meaning |
 |---|---|
 | `version` | The number `1` (required). A larger integer requires a newer wayu. Other values, including `"1"` and `1.0`, are invalid. |
-| `paths[]` | `{"key", "dir"}`: PATH entries, highest priority first. `key`: letters, digits, `_`; `dir`: non-empty, no `:` or newline. |
-| `aliases[]` | `{"name", "value"}`: aliases. `name` follows the [alias name rule](#aliases); `value` must not be blank. Optionally `"host_only": true` (written only when true): zsh, bash and fish define the alias, the native shell does not (`wayu alias add --host-only`). |
-| `env[]` | `{"name", "value"}`: constants (exported variables), in export order. `name`: letters, digits, `_`, not starting with a digit. An encrypted one is `{"name", "secret": true}` (no `value`), optionally `"run_only": true`. |
+| `paths[]` | PATH entries in priority order, highest first. A `key` can contain letters, digits and `_`. Each `dir` must be nonempty and cannot contain `:` or a newline. |
+| `aliases[]` | Each alias needs a [valid name](#aliases) and a nonblank `value`. With `wayu alias add --host-only`, only Zsh, Bash and Fish define the alias. Wayu writes `host_only` only when true. |
+| `env[]` | Constants in export order. Each `name` can contain letters, digits and `_` and cannot start with a digit. Plain constants have a `value`. Encrypted constants omit it and set `secret` to `true`. A run-only secret also sets `run_only` to `true`. |
 | `fpath[]` | Strings, zsh only: completion dirs put on `fpath` (first = front) before wayu's `compinit`; the dump is rebuilt when their file list changes. Same expansion as PATH entries. No `:`, newline or glob character (`* ? [ ] ( ) < > | # ^ ~`, except a leading `~`/`~/`): `compinit` glob-expands fpath dirs. Written only when non-empty (`wayu completions fpath`, `wayu optimize`). |
-| `generators[]` | `{"shell", "cmd", "args"}`: `source <(cmd args)` / `eval "$(cmd args)"` lines moved by `wayu optimize`. `core.<shell>` (only that shell's) runs `_wayu_evalcache cmd args` after everything else, before the aliases; zsh/bash in interactive shells only. `args` follows the `[tools]` args rules. Written only when non-empty. |
+| `generators[]` | `wayu optimize` records the `shell`, `cmd` and `args` from `source <(cmd args)` and `eval "$(cmd args)"` lines. That shell’s `core.<shell>` runs `_wayu_evalcache cmd args` just before the aliases. In Zsh and Bash this runs only in interactive shells. The `[tools]` rules apply to `args`. Wayu omits empty generator lists. |
 
 - **Writes** are atomic (temp file + rename, symlinks kept), under the lock
-  shared by concurrent wayu commands, owner-only (`0600`), pretty-printed with
-  one entry per line, in stable order: a write changes only the entries it
-  touches. The state before a write is backed up first, unless the newest
+  shared by concurrent wayu commands, with owner-only permissions (`0600`).
+  The entry order stays stable. The state before a write is backed up first, unless the newest
   backup already holds it (`wayu backup restore entries`).
 - **Reading is strict.** A missing file is an empty store. Anything else
   must be exactly one JSON document (nothing after it, no trailing commas, no
@@ -1118,7 +1176,7 @@ version remains `"1.0"`; ordinary commands still reject paths outside the
 current plugins directory. Existing checkouts are kept, including edits;
 use `plugin update` explicitly to advance them. See [cli.md](cli.md#wayu-plugin).
 
-```json5
+```json
 {
   "version": "1.0",
   "last_updated": "2026-11-07T14:35:37Z",
@@ -1132,9 +1190,9 @@ use `plugin update` explicitly to advance them. See [cli.md](cli.md#wayu-plugin)
       "use": [],
       "template": "Source",
       "dependencies": [],
-      "priority": 100,
-    },
-  ],
+      "priority": 100
+    }
+  ]
 }
 ```
 

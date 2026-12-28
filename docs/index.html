@@ -2401,7 +2401,7 @@
           <div class="term demo" id="demo-shell">
             <div class="term-bar">
               <span class="demo-title"><span class="demo-dot" aria-hidden="true"></span>wayu</span>
-              <span class="demo-note">Simulation<span>. Scenes recorded from wayu v16.0.0.</span></span>
+              <span class="demo-note">Simulation<span>. Uses sample files and settings.</span></span>
               <button class="demo-reset" id="demo-reset" type="button" aria-label="Reset the demo shell"><svg aria-hidden="true"><use href="#i-reset"/></svg></button>
             </div>
             <div class="demo-screen" id="demo-screen">
@@ -2460,9 +2460,9 @@
             <h3 class="mode-cmd"><span class="sigil" aria-hidden="true">$</span> wayu</h3>
             <p class="mode-text">Start Wayu in your current terminal. Type <code class="nw">exit</code> to return to your previous shell.</p>
             <ul class="ticks">
-              <li>Press Tab to complete a command or path.</li>
-              <li>Run a script with <code>wayu deploy.wy</code>.</li>
-              <li>Use <code>wayu -c 'pwd'</code> for a single command.</li>
+              <li>Set your editor with <code>const add EDITOR nvim</code>.</li>
+              <li>Run <code>const</code> or <code>env</code> to see your saved constants.</li>
+              <li>Edit general settings with <code>config edit</code>.</li>
             </ul>
             <a class="more" href="docs/cli/#native-shell">What the native shell supports <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </article>
@@ -2536,7 +2536,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
           </div>
           <div>
             <dt>Login shell</dt>
-            <dd><code>wayu -l</code> reads <code>login.wayu</code> before <code>config.wayu</code>.</dd>
+            <dd>Use <a href="docs/cli/#wayu-login"><code>wayu login edit</code></a> to open <code>login.wy</code>. Only login shells run it.</dd>
           </div>
           <div>
             <dt>Highlighting and vi mode</dt>
@@ -2551,13 +2551,13 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
       <div class="wrap">
         <div class="sec-head">
           <h2 id="bench-title">Shell benchmarks</h2>
-          <p>Each shell loads 20 aliases, 10 PATH entries and 5 environment variables. The charts show median times. Shorter bars are faster.</p>
+          <p>We tested the native Wayu shell, Bash, Zsh, Fish and Nushell with 20 aliases, 10 PATH entries and 5 environment variables each. Shorter bars mean less time or memory.</p>
         </div>
 
         <div class="bench" id="bench-shells">
           <div class="bench-side">
             <p class="bench-figure"><span class="bench-figure-value" id="shell-figure">6.1</span><span class="bench-figure-unit">ms</span></p>
-            <p class="bench-figure-label">to the first prompt on an Apple M1 Max, measured with a Wayu v14 build on December 11, 2026</p>
+            <p class="bench-figure-label">to the first prompt in native Wayu on an Apple M1 Max. The December 11, 2026 test included the startup improvements released in v15.</p>
             <dl class="bench-key">
               <div><dt>Wayu</dt><dd>History suggestions and command timing enabled.</dd></div>
               <div><dt>Zsh and Bash</dt><dd>Default settings.</dd></div>
@@ -2578,8 +2578,8 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 
         <div class="bench bench--second" id="bench-zsh">
           <div class="bench-side">
-            <h3>Zsh startup</h3>
-            <p class="bench-side-text">Compare Wayu v14 with a hand-written <code>.zshrc</code> and plugin managers on macOS or Linux.</p>
+            <h3>Wayu inside Zsh</h3>
+            <p class="bench-side-text">Every row starts Zsh. Compare configurations loaded by Wayu v14, a hand-written <code>.zshrc</code> and other plugin managers.</p>
             <div class="seg" role="tablist" aria-label="Runner" id="zsh-platforms"></div>
           </div>
           <div class="bench-main">
@@ -2602,7 +2602,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
       <script type="application/json" id="shell-data">
     {
       "date": "2026-12-11",
-      "wayu": "v14.0.0",
+      "wayu": "v14.0.0 with pre-release v15 changes",
       "rowLabel": "Shell",
       "commit": "4d9d1391596dffe3ba8746b5257c3d58060fd871",
       "method": "A Python harness drives each shell in a PTY, answering its terminal queries like a terminal would. Shells run interleaved in a fresh HOME each; the first round is discarded; median of 32 rounds.",
@@ -2618,9 +2618,9 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
       "scenarios": [
         {
           "id": "first_prompt",
-          "tab": "First prompt",
-          "title": "Time to the first prompt",
-          "metric": "spawn to prompt drawn, median ms",
+          "tab": "Startup",
+          "title": "Shell startup",
+          "metric": "time to the first prompt, median ms",
           "unit": "ms",
           "decimals": 1,
           "rows": [
@@ -2945,26 +2945,26 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
         {
           "id": "loaded",
           "tab": "Everything loaded",
-          "title": "Time until the first command runs",
+          "title": "Time to the first command in Zsh",
           "metric": "first command lag, median ms",
-          "note": "Same workload in every setup: compinit, zsh-autosuggestions and zsh-syntax-highlighting, 20 aliases, 10 PATH entries, 5 environment variables and a minimal prompt. \"wayu, built-in\" uses wayu's own suggestions and highlighting instead of the two plugins. The empty-zsh row is the floor every setup starts from.",
+          "note": "The baseline loads only a prompt. Each configured Zsh loads 20 aliases, 10 PATH entries, 5 environment variables and compinit. Wayu built-ins provide suggestions and highlighting. The other setups load zsh-autosuggestions and zsh-syntax-highlighting.",
           "rows": [
             {
               "id": "loaded:floor",
-              "name": "zsh, no config",
-              "floor": true,
-              "short": "zsh with no config"
+              "name": "Zsh, prompt only",
+              "floor": true
             },
             {
               "id": "loaded:wayu",
-              "name": "wayu",
+              "name": "Zsh + Wayu with zsh-autosuggestions and zsh-syntax-highlighting",
+              "short": "Zsh + Wayu plugins",
               "highlight": true
             },
             {
               "id": "loaded:wayu-native",
-              "name": "wayu, built-in suggestions + highlighting",
+              "name": "Zsh + Wayu with built-in suggestions and highlighting",
               "highlight": true,
-              "short": "wayu, built-in"
+              "short": "Zsh + Wayu built-ins"
             },
             {
               "id": "loaded:plain",
@@ -2996,15 +2996,15 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
         {
           "id": "deferred",
           "tab": "Deferred plugins",
-          "title": "Time to the first prompt, plugins loaded after it",
+          "title": "Time to the first Zsh prompt with deferred plugins",
           "metric": "first prompt lag, median ms",
-          "note": "Same workload; plugins load after the prompt is drawn (wayu defer_plugins = true, antidote kind:defer, zinit turbo). Plugins are not active yet when the first command runs, so compare these rows only with each other.",
+          "note": "Zsh draws the prompt before the plugins load. They are still inactive when the first command runs. Compare these rows only with each other.",
           "rows": [
             {
               "id": "deferred:wayu-defer",
-              "name": "wayu (defer_plugins)",
+              "name": "Zsh + Wayu (defer_plugins = true)",
               "highlight": true,
-              "short": "wayu, defer_plugins"
+              "short": "Zsh + Wayu deferred"
             },
             {
               "id": "deferred:antidote-defer",
@@ -3021,7 +3021,7 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
         {
           "id": "optimize",
           "tab": "wayu optimize",
-          "title": "A grown .zshrc before and after wayu optimize",
+          "title": "Zsh before and after wayu optimize",
           "metric": "first command lag, median ms",
           "note": "The same workload plus plain compinit and eval \"$(tool completion zsh)\" for 3 simulated CLIs that take about 25 ms each to start. After wayu optimize --yes, the PATH, env and alias lines move into wayu, compinit is wayu's and the completion output is cached.",
           "rows": [
@@ -3086,9 +3086,8 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
     </section>
 
     <!-- ============================ Manager ============================ -->
-    <!-- Every excerpt below is cut from what wayu v16.0.0 printed or wrote in a
-         throwaway home directory, shown as /Users/ana. A line marked with an
-         ellipsis stands for lines left out. -->
+    <!-- Examples use output from Wayu v16.0.0 in a throwaway home, shown as
+         /Users/ana. JSON excerpts show selected fields with two-space indents. -->
     <section id="manager" aria-labelledby="manager-title">
       <div class="wrap">
         <div class="sec-head">
@@ -3122,8 +3121,15 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <div class="trace-col">
 <p class="trace-step"><span class="trace-n" aria-hidden="true">2</span>wayu stores it</p>
 <figure class="file" aria-label="entries.json">
-<div class="file-bar">entries.json</div>
-<pre tabindex="0"><code><span class="fl"><span class="s-var">"paths"</span>: [</span><span class="fl" style="--i:2">  {<span class="s-var">"key"</span>: <span class="s-str">"hidden_cargo_bin"</span>, <span class="s-var">"dir"</span>: <span class="s-str">"/Users/ana/.cargo/bin"</span>}</span><span class="fl">],</span></code></pre>
+<div class="file-bar">entries.json · excerpt</div>
+<pre tabindex="0"><code class="language-json">{
+  <span class="s-var">"paths"</span>: [
+    {
+      <span class="s-var">"key"</span>: <span class="s-str">"hidden_cargo_bin"</span>,
+      <span class="s-var">"dir"</span>: <span class="s-str">"/Users/ana/.cargo/bin"</span>
+    }
+  ]
+}</code></pre>
 </figure>
 <p class="trace-step"><span class="trace-n" aria-hidden="true">3</span>Your shell loads it</p>
 <figure class="file" aria-label="core.zsh">
@@ -3150,8 +3156,21 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <div class="trace-col">
 <p class="trace-step"><span class="trace-n" aria-hidden="true">2</span>wayu stores them</p>
 <figure class="file" aria-label="entries.json">
-<div class="file-bar">entries.json</div>
-<pre tabindex="0"><code><span class="fl"><span class="s-var">"aliases"</span>: [</span><span class="fl" style="--i:2">  {<span class="s-var">"name"</span>: <span class="s-str">"gs"</span>, <span class="s-var">"value"</span>: <span class="s-str">"git status -sb"</span>}</span><span class="fl">],</span><span class="fl"><span class="s-var">"env"</span>: [</span><span class="fl" style="--i:2">  {<span class="s-var">"name"</span>: <span class="s-str">"EDITOR"</span>, <span class="s-var">"value"</span>: <span class="s-str">"nvim"</span>}</span><span class="fl">]</span></code></pre>
+<div class="file-bar">entries.json · excerpt</div>
+<pre tabindex="0"><code class="language-json">{
+  <span class="s-var">"aliases"</span>: [
+    {
+      <span class="s-var">"name"</span>: <span class="s-str">"gs"</span>,
+      <span class="s-var">"value"</span>: <span class="s-str">"git status -sb"</span>
+    }
+  ],
+  <span class="s-var">"env"</span>: [
+    {
+      <span class="s-var">"name"</span>: <span class="s-str">"EDITOR"</span>,
+      <span class="s-var">"value"</span>: <span class="s-str">"nvim"</span>
+    }
+  ]
+}</code></pre>
 </figure>
 <p class="trace-step"><span class="trace-n" aria-hidden="true">3</span>Your shell loads them</p>
 <figure class="file" aria-label="core.zsh">
@@ -3179,8 +3198,19 @@ wayu: wayu exited with status 1. The current command stopped.</pre>
 <div class="trace-col">
 <p class="trace-step"><span class="trace-n" aria-hidden="true">2</span>wayu records it</p>
 <figure class="file" aria-label="plugins.json">
-<div class="file-bar">plugins.json</div>
-<pre tabindex="0"><code><span class="fl"><span class="s-var">"name"</span>: <span class="s-str">"zsh-autosuggestions"</span>,</span><span class="fl"><span class="s-var">"url"</span>: <span class="s-str">"https://github.com/zsh-users/zsh-autosuggestions.git"</span>,</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl" style="--i:2">  <span class="s-var">"commit"</span>: <span class="s-str">"85919cd"</span>,</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl"><span class="s-var">"priority"</span>: <span class="s-num">100</span>,</span></code></pre>
+<div class="file-bar">plugins.json · excerpt</div>
+<pre tabindex="0"><code class="language-json">{
+  <span class="s-var">"plugins"</span>: [
+    {
+      <span class="s-var">"name"</span>: <span class="s-str">"zsh-autosuggestions"</span>,
+      <span class="s-var">"url"</span>: <span class="s-str">"https://github.com/zsh-users/zsh-autosuggestions.git"</span>,
+      <span class="s-var">"git"</span>: {
+        <span class="s-var">"commit"</span>: <span class="s-str">"85919cd"</span>
+      },
+      <span class="s-var">"priority"</span>: <span class="s-num">100</span>
+    }
+  ]
+}</code></pre>
 </figure>
 <p class="trace-step"><span class="trace-n" aria-hidden="true">3</span>Your shell loads it</p>
 <figure class="file" aria-label="plugins.zsh">
@@ -3270,12 +3300,24 @@ Value for OPENAI_API_KEY (input hidden):
             <h3><span class="step-n" aria-hidden="true">2</span>Check what gets stored</h3>
             <p>Wayu encrypts the value in <code>secrets.json</code>. The entry in <code>entries.json</code> records the name and flags.</p>
             <figure class="file" aria-label="entries.json">
-<div class="file-bar">entries.json</div>
-<pre tabindex="0"><code><span class="fl"><span class="s-var">"env"</span>: [</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl" style="--i:2">  {<span class="s-var">"name"</span>: <span class="s-str">"OPENAI_API_KEY"</span>, <span class="s-var">"secret"</span>: <span class="s-num">true</span>},</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl">]</span></code></pre>
+<div class="file-bar">entries.json · excerpt</div>
+<pre tabindex="0"><code class="language-json">{
+  <span class="s-var">"env"</span>: [
+    {
+      <span class="s-var">"name"</span>: <span class="s-str">"OPENAI_API_KEY"</span>,
+      <span class="s-var">"secret"</span>: <span class="s-num">true</span>
+    }
+  ]
+}</code></pre>
 </figure>
             <figure class="file" aria-label="secrets.json">
-<div class="file-bar">secrets.json</div>
-<pre tabindex="0"><code><span class="fl"><span class="s-var">"cipher"</span>: <span class="s-str">"chacha20poly1305"</span>,</span><span class="fl"><span class="s-var">"values"</span>: {</span><span class="fl"><span class="gap"><span aria-hidden="true">⋯</span><span class="sr-only"> lines left out</span></span></span><span class="fl" style="--i:2">  <span class="s-var">"OPENAI_API_KEY"</span>: <span class="s-str">"awGreq8wFHVq…</span></span><span class="fl">},</span></code></pre>
+<div class="file-bar">secrets.json · excerpt</div>
+<pre tabindex="0"><code class="language-json">{
+  <span class="s-var">"cipher"</span>: <span class="s-str">"chacha20poly1305"</span>,
+  <span class="s-var">"values"</span>: {
+    <span class="s-var">"OPENAI_API_KEY"</span>: <span class="s-str">"awGreq…"</span>
+  }
+}</code></pre>
 </figure>
           </li>
           <li class="step">
@@ -3512,14 +3554,14 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
   </footer>
   <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
 
-  <script type="application/json" id="demo-rec">{"ls:~":["bin             go              projects"],"ls:~/projects/api":["deploy.wy       README.md       src"],"git:sb":[["## ",["main","g"]],[" ",["M","r"]," src/server.go"],[["??","r"]," deploy.wy"]],"file:~/projects/api/deploy.wy":["tmp=$(mktemp)","defer rm -f \"$tmp\"","defer echo \"cleaned up\"","echo \"building into $tmp\" > \"$tmp\"","for target in api web; do","  echo \"deploy $target\"","done","false","echo \"never printed\""],"deploy":["deploy api","deploy web","deploy.wy, line 8: false exited with status 1. Execution stopped here.","cleaned up","wayu: wayu exited with status 1. The current command stopped."],"alias:none":[[["ℹ","ok x"],[" No Aliases found","ok"]]],"ls:~/projects/web":["package.json    src"],"git:fatal":["fatal: not a git repository (or any of the parent directories): .git","wayu: git exited with status 128. The current command stopped."],"ls:~/projects/docs":["index.md"],"ls:~/projects":["api     docs    web"],"path:add":[[["✓ Added to PATH: /Users/ana/.cargo/bin","ok"]],"  Open shells apply it at their next prompt; new shells pick it up automatically."],"ls:~/bin":["wayu"],"ls:~/go":["bin"],"ls:~/go/bin":[],"ls:~/projects/api/src":["server.go"],"file:~/projects/api/README.md":["# api"],"file:~/projects/api/src/server.go":["package main","","func main() { serve() }"],"git:status":["On branch main","Changes not staged for commit:","  (use \"git add <file>...\" to update what will be committed)","  (use \"git restore <file>...\" to discard changes in working directory)",["        ",["modified:   src/server.go","r"]],"","Untracked files:","  (use \"git add <file>...\" to include in what will be committed)",["        ",["deploy.wy","r"]],"","no changes added to commit (use \"git add\" and/or \"git commit -a\")"],"git:branch":[["* ",["main","g"]]],"git:log":[[["6792e36 (","y"],["HEAD","c B"],[" -> ","y"],["main","g B"],[")","y"]," init"]],"git:diffstat":[[" src/server.go | 2 ",["+","g"],["-","r"]]," 1 file changed, 1 insertion(+), 1 deletion(-)"],"file:~/projects/web/package.json":["{ \"name\": \"web\" }"],"file:~/projects/docs/index.md":["# docs"]}</script>
+  <script type="application/json" id="demo-rec">{"ls:~":["bin             go              projects"],"ls:~/projects/api":["deploy.wy       README.md       src"],"git:sb":[["## ",["main","g"]],[" ",["M","r"]," src/server.go"],[["??","r"]," deploy.wy"]],"file:~/projects/api/deploy.wy":["tmp=$(mktemp)","defer rm -f \"$tmp\"","defer echo \"cleaned up\"","echo \"building into $tmp\" > \"$tmp\"","for target in api web; do","  echo \"deploy $target\"","done","false","echo \"never printed\""],"deploy":["deploy api","deploy web","deploy.wy, line 8: false exited with status 1. Execution stopped here.","cleaned up","wayu: wayu exited with status 1. The current command stopped."],"alias:none":[[["ℹ","ok x"],[" No Aliases found","ok"]]],"ls:~/projects/web":["package.json    src"],"git:fatal":["fatal: not a git repository (or any of the parent directories): .git","wayu: git exited with status 128. The current command stopped."],"ls:~/projects/docs":["index.md"],"ls:~/projects":["api     docs    web"],"path:add":[[["✓ Added to PATH: /Users/ana/.cargo/bin","ok"]],"  Open shells apply it at their next prompt; new shells pick it up automatically."],"ls:~/bin":["wayu"],"ls:~/go":["bin"],"ls:~/go/bin":[],"ls:~/projects/api/src":["server.go"],"file:~/projects/api/README.md":["# api"],"file:~/projects/api/src/server.go":["package main","","func main() { serve() }"],"git:status":["On branch main","Changes not staged for commit:","  (use \"git add <file>...\" to update what will be committed)","  (use \"git restore <file>...\" to discard changes in working directory)",["        ",["modified:   src/server.go","r"]],"","Untracked files:","  (use \"git add <file>...\" to include in what will be committed)",["        ",["deploy.wy","r"]],"","no changes added to commit (use \"git add\" and/or \"git commit -a\")"],"git:branch":[["* ",["main","g"]]],"git:log":[[["6792e36 (","y"],["HEAD","c B"],[" -> ","y"],["main","g B"],[")","y"]," init"]],"git:diffstat":[[" src/server.go | 2 ",["+","g"],["-","r"]]," 1 file changed, 1 insertion(+), 1 deletion(-)"],"file:~/projects/web/package.json":["{ \"name\": \"web\" }"],"file:~/projects/docs/index.md":["# docs"],"const:editor":[" ╭─────────────┬───────┬────────╮"," │ 💾 Constant │ Value │ Source │"," ├─────────────┼───────┼────────┤"," │ EDITOR      │ nvim  │ wayu   │"," ╰─────────────┴───────┴────────╯"," 1 active · 0 inactive · 5 external · --full shows the 5 external entries"],"const:none":[" ╭─────────────┬───────┬────────╮"," │ 💾 Constant │ Value │ Source │"," ├─────────────┼───────┼────────┤"," ╰─────────────┴───────┴────────╯"," 0 active · 0 inactive · 5 external · --full shows the 5 external entries"],"const:inactive":[" ╭─────────────┬───────┬─────────────────╮"," │ 💾 Constant │ Value │ Source          │"," ├─────────────┼───────┼─────────────────┤"," │ EDITOR      │ nvim  │ wayu (inactive) │"," ╰─────────────┴───────┴─────────────────╯"," 0 active · 1 inactive · 5 external · --full shows the 5 external entries"]}</script>
   <script>
   (function () {
   'use strict';
 
   /* ---------- The demo shell ----------
      A small model of wayu's native shell for the terminal at the top of the
-     page. It replays output recorded from wayu v16.0.0 in a throwaway home
+     page. It replays output recorded from Wayu in a throwaway home
      (REC) and follows the shell's own rules for suggestions, Tab, `z`, the
      Ctrl+R picker and `;` / `&&` / `||`. What was not recorded gets a note
      that says so; it never invents output. */
@@ -3544,16 +3586,20 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
 
     // Commands the demo machine has: the shell's builtins, what the
     // recordings run, and the tools in the seeded history.
-    var NAMES = ['alias', 'bg', 'break', 'cargo', 'cat', 'cd', 'command', 'continue', 'defer', 'docker', 'echo',
-      'exit', 'export', 'false', 'fg', 'git', 'grep', 'jobs', 'kubectl', 'ls', 'make', 'mkdir', 'npm', 'printf',
+    var NAMES = ['alias', 'bg', 'break', 'cargo', 'cat', 'cd', 'command', 'const', 'constants', 'continue', 'defer', 'docker', 'echo',
+      'env', 'exit', 'export', 'false', 'fg', 'git', 'grep', 'jobs', 'kubectl', 'ls', 'make', 'mkdir', 'npm', 'path', 'printf',
       'pwd', 'read', 'reload', 'return', 'source', 'ssh', 'test', 'true', 'type', 'umask', 'unset', 'wait', 'wayu',
       'wc', 'where', 'z'];
     var TYPES = {
       z: 'z is a shell builtin', cd: 'cd is a shell builtin', echo: 'echo is a shell builtin',
       pwd: 'pwd is a shell builtin', 'true': 'true is a shell builtin', exit: 'exit is a shell builtin',
-      alias: 'alias is a shell builtin (wayu alias)', git: 'git is /opt/homebrew/bin/git', ls: 'ls is /bin/ls',
+      git: 'git is /opt/homebrew/bin/git', ls: 'ls is /bin/ls',
       cat: 'cat is /bin/cat', wayu: 'wayu is /Users/ana/bin/wayu'
     };
+    var MANAGERS = ['alias', 'const', 'constants', 'env', 'path'];
+    MANAGERS.forEach(function (name) {
+      TYPES[name] = name + ' is a shell builtin (wayu ' + name + ')';
+    });
     // [seconds ago, duration ms, exit status, command], oldest first.
     var SEED = [
       [263200, 48213, 0, 'cargo build --release'],
@@ -3569,7 +3615,7 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       [660, 14, 0, 'git status -sb'],
       [540, 32, 1, 'wayu deploy.wy']
     ];
-    var HINT = 'Recorded: z, cd, ls, cat, git status -sb, wayu deploy.wy, alias add, echo.';
+    var HINT = 'Try z, ls, git status -sb, alias add, const add EDITOR nvim, env or wayu deploy.wy.';
 
     var sh = {
       home: HOME, cwd: HOME, prev: '', status: 0, env: {}, aliases: [], visits: {}, history: [],
@@ -3581,7 +3627,7 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       sh.cwd = cwd || HOME;
       sh.prev = '';
       sh.status = 0;
-      sh.env = { HOME: HOME, USER: 'ana', PWD: sh.cwd };
+      sh.env = { HOME: HOME, USER: 'ana', PWD: sh.cwd, SHELL: HOME + '/bin/wayu', PATH: HOME + '/bin:/usr/bin:/bin' };
       sh.aliases = [];
       sh.ran = {};
       sh.cfg = { prompt: false, highlight: false };
@@ -3857,6 +3903,10 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
         return done(sh.aliases.length ? aliasTable() : REC['alias:none']);
       }
       var name = args[1];
+      if (verb === 'get' && args.length === 2) {
+        var found = sh.aliases.find(function (a) { return a.name === name; });
+        return found ? done([found.value]) : null;
+      }
       if (verb === 'add' && args.length === 3 && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(name) && args[2]) {
         var had = sh.aliases.filter(function (a) { return a.name === name; })[0];
         if (had) had.value = args[2];
@@ -3872,6 +3922,34 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       return null;
     }
 
+    // Management commands update the store immediately. The next prompt
+    // (or an explicit reload) applies those changes to shell variables.
+    function reloadEntries() {
+      if (sh.ran.constant) sh.env.EDITOR = 'nvim';
+      else delete sh.env.EDITOR;
+      if (sh.ran.path) sh.env.PATH = HOME + '/.cargo/bin:' + HOME + '/bin:/usr/bin:/bin';
+    }
+
+    function constantsTable(full) {
+      var inactive = sh.ran.constant && !sh.env.EDITOR;
+      var rows = REC[inactive ? 'const:inactive' : sh.ran.constant ? 'const:editor' : 'const:none'];
+      if (!full) return rows;
+      var keys = ['HOME', 'USER', 'PWD', 'SHELL', 'PATH'];
+      var width = Math.max.apply(null, keys.map(function (key) { return sh.env[key].length; }));
+      var sourceWidth = inactive ? 15 : 8;
+      function rule(left, mid, right) {
+        return ' ' + left + '─'.repeat(13) + mid + '─'.repeat(width + 2) + mid + '─'.repeat(sourceWidth + 2) + right;
+      }
+      function row(name, value, source) {
+        return ' │ ' + name.padEnd(11) + ' │ ' + value.padEnd(width) + ' │ ' + source.padEnd(sourceWidth) + ' │';
+      }
+      var out = [rule('╭', '┬', '╮'), row('💾 Constant', 'Value', 'Source'), rule('├', '┼', '┤')];
+      if (sh.ran.constant) out.push(row('EDITOR', 'nvim', inactive ? 'wayu (inactive)' : 'wayu'));
+      keys.forEach(function (key) { out.push(row(key, sh.env[key], 'external')); });
+      out.push(rule('╰', '┴', '╯'), rows[rows.length - 1].split(' · --full')[0]);
+      return out;
+    }
+
     // Runs one simple command. null = not in the recording.
     function exec(words, status) {
       var first = words[0];
@@ -3883,6 +3961,8 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       }
       var name = words[0];
       var args = words.slice(1);
+      var prefixed = name === 'wayu' && MANAGERS.indexOf(args[0]) >= 0;
+      if (prefixed) name = args.shift();
       var arg = args[0];
       var p;
       sh.last = name;
@@ -3951,18 +4031,39 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
         return TYPES[arg] ? done([TYPES[arg]]) : null;
       case 'alias':
         return alias(args);
-      case 'wayu':
-        var rest = args.join(' ');
-        if (arg === 'alias') return alias(args.slice(1));
-        if (rest === 'const add EDITOR nvim' && !sh.ran.constant) {
-          sh.ran.constant = true;
-          sh.env.EDITOR = 'nvim';
-          return done([ok('✓ Constant added: EDITOR')]);
+      case 'reload':
+        if (args.length) return null;
+        reloadEntries();
+        return done();
+      case 'const':
+      case 'constants':
+      case 'env':
+        var shortActions = name !== 'env' || prefixed;
+        var list = arg === 'list' || (arg === 'ls' && shortActions);
+        if (!args.length || (args.length === 1 && list)) return done(constantsTable(false));
+        if (args.length === (list ? 2 : 1) && /^(--full|-f)$/.test(args[args.length - 1])) {
+          return done(constantsTable(true));
         }
-        if (args.length === 3 && arg === 'path' && args[1] === 'add' && args[2] === HOME + '/.cargo/bin' && !sh.ran.path) {
+        if (args.length === 3 && arg === 'add' && args[1] === 'EDITOR' && args[2] === 'nvim') {
+          var verb = sh.ran.constant ? 'updated' : 'added';
+          sh.ran.constant = true;
+          return done([ok('✓ Constant ' + verb + ': EDITOR')]);
+        }
+        if (args.length === 2 && args[1] === 'EDITOR' && sh.ran.constant) {
+          if (arg === 'get') return done(['nvim']);
+          if (arg === 'remove' || (arg === 'rm' && shortActions)) {
+            sh.ran.constant = false;
+            return done([ok('✓ Constant removed: EDITOR')]);
+          }
+        }
+        return null;
+      case 'path':
+        if (args.length === 2 && arg === 'add' && args[1] === HOME + '/.cargo/bin' && !sh.ran.path) {
           sh.ran.path = true;
           return done(REC['path:add']);
         }
+        return null;
+      case 'wayu':
         if (args.length === 1 && /\.wy$/.test(arg)) {
           p = resolve(arg);
           if (p === REPO + '/deploy.wy') return done(REC.deploy.slice(0, 4), 1, 'wayu');
@@ -4023,6 +4124,7 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
           break;
         }
       }
+      reloadEntries();
       sh.status = status;
       if (recorded && line[0] !== ' ') {
         sh.history.push({ cmd: line.trim(), time: clock(), dur: cost, exit: status });
@@ -4075,7 +4177,7 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       return out;
     };
 
-    /* --- Tab (commands, then paths) --- */
+    /* --- Tab (commands, actions, then paths) --- */
 
     sh.completions = function (line) {
       var m = /(\S*)$/.exec(line);
@@ -4087,6 +4189,8 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
         if (word) {
           items = commandNames().filter(function (n) { return n.indexOf(word) === 0; });
         }
+      } else if (/^(wayu\s+)?(alias|const|constants|env)$/.test(before)) {
+        items = ['add', 'get', 'list', 'remove'].filter(function (n) { return n.indexOf(word) === 0; });
       } else {
         var cut = word.lastIndexOf('/');
         var typed = cut < 0 ? '' : word.slice(0, cut + 1);
@@ -4864,8 +4968,8 @@ odin build build -out:build_it &amp;&amp; ./build_it install</pre>
       script: [['do', function () { fresh(API); }], ['wait', 300], ['type', 'cat deploy.wy'], ['key', 'Enter'], ['wait', 700],
         ['type', 'w'], ['wait', 500], ['key', 'ArrowRight'], ['key', 'Enter']],
       live: [['do', function () { fresh(API); }], ['wait', 300], ['type', "alias add gs 'git status -sb'"], ['key', 'Enter'],
-        ['type', 'gs'], ['key', 'Enter'], ['type', 'wayu const add EDITOR nvim'], ['key', 'Enter'],
-        ['type', 'echo $EDITOR'], ['key', 'Enter']],
+        ['type', 'gs'], ['key', 'Enter'], ['type', 'const add EDITOR nvim'], ['key', 'Enter'],
+        ['type', 'echo $EDITOR'], ['key', 'Enter'], ['type', 'env'], ['key', 'Enter']],
       prompt: [['do', function () {
         fresh();
         sh.cfg = { prompt: true, highlight: true };

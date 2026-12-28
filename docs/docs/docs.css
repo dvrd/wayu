@@ -677,6 +677,13 @@ body {
   color: inherit;
 }
 
+/* The opening brace leaves the first line clear for the copy button. */
+.code pre:has(> code.language-json) {
+  padding-right: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Opaque, so a long line scrolls under the button instead of through it. */
 .code .copy-btn {
   position: absolute;

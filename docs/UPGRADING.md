@@ -3,6 +3,26 @@
 Run `wayu --version` to check your installed version. If you skip releases,
 follow the steps for each version you cross, starting with the oldest.
 
+## Unreleased
+
+- **Only login shells run a startup script.** Use `wayu login edit` to edit
+  `login.wy`. Keep the `wayu` prefix even inside Wayu. `login` runs the
+  system program. On the first login or edit, Wayu backs up `login.wayu` and
+  moves it to `login.wy`. If both exist, Wayu uses `login.wy` and leaves
+  the old file alone.
+- **Wayu no longer runs `config.wayu`.** The file stays on disk. Use
+  `wayu config edit` for general settings in `wayu.toml`. Run an existing
+  script explicitly with `source` when needed. The deprecated `-i` flag
+  prints a warning and has no effect. Replace `-ic` with `-c` and `-ilc`
+  with `-lc`.
+- **Native Wayu now runs management commands directly.** At the prompt,
+  in scripts and with `-c`, names such as `const`, `path` and `build` take
+  precedence over programs on PATH. To run a program with the same name,
+  use its path or `env -- build`. Zsh, Bash and Fish are unchanged.
+- **Bare `env` shows managed constants.** Use `env --full` to include
+  external variables in the table. Use `printenv` or `/usr/bin/env` for
+  the raw process environment. Raw output can contain secrets.
+
 ## 17.0.0
 
 - **Run `wayu init --shell bash` again** to check both `.bashrc` and the
@@ -459,7 +479,7 @@ The native shell language now matches POSIX shells in five places:
   still leave the line unchanged.
 - The native shell writes a command to `history.jsonl` when it finishes
   rather than when it starts, as an object with its start time, duration and
-  exit status (`{"cmd":…,"time":…,"duration_ms":…,"exit":…}`). Existing
+  exit status (fields `cmd`, `time`, `duration_ms` and `exit`). Existing
   records (bare JSON strings) are kept and read as before; nothing is
   migrated. A command still running is not yet in other sessions' history,
   and a release before this one skips the new records (it reads only the
@@ -1346,10 +1366,11 @@ Commands:
   (`init.bash` likewise; fish: see the README). Replace the old
   `source "$HOME/.config/wayu/init.zsh"` line; `wayu init` prints the new one.
 - `[paths]`, `[aliases]` and `[env]` are no longer read from `wayu.toml`.
-  They live in `<data>/entries.json`
-  (`{"version":1,"paths":[{"key","dir"}],"aliases":[{"name","value"}],"env":[{"name","value"}]}`),
-  written only by wayu (`wayu path|alias|const`, the TUI, templates):
-  atomic, owner-only (`0600`), pretty-printed, stable order. A malformed
+  They live in `<data>/entries.json` with `version` set to `1`. Items in
+  `paths` have a `key` and a `dir`. Items in `aliases` and `env` have a
+  `name` and a `value`. Wayu writes the file atomically through
+  `wayu path|alias|const`, the TUI and templates. It uses owner-only
+  permissions (`0600`), indentation and a stable order. A malformed
   `entries.json` makes every command that reads it exit `78` naming the file;
   a missing one is empty.
 - Nothing is converted. To upgrade: run `wayu init`, re-add each entry with
@@ -1402,8 +1423,8 @@ the same entries in `entries.json`, or no longer apply.
   macOS keychain / Secret Service / `<config>/secret.key`
   (`[secrets] backend`). Without VALUE it is read from stdin. `const get`
   decrypts, `const rm` removes, `const list` shows `********` with source
-  `wayu (secret)`; in `--json` such a row is
-  `{"constant", "secret": true, "source"}` with no `value`.
+  `wayu (secret)`. With `--json`, the row includes `constant` and `source`,
+  sets `secret` to `true` and omits `value`.
 - Converting a plain constant with `--secret` deletes the entries.json
   backups that still hold its plaintext value.
 - A `--secret` at the end of a `const add` line is now a flag, not part of
@@ -1586,8 +1607,8 @@ before these features were removed; they no longer apply.
   or by a plugin and your `wayu.toml` (`[aliases]` / `[env]`), is now
   reported: `plugin add` and `plugin enable` print a warning (stderr)
   naming each one, `plugin list` ends with a conflicts section (stderr),
-  `plugin list --json` has a `"conflicts": [{"kind", "name", "with"}]`
-  array per plugin (`with` is a plugin name or `"wayu.toml"`), and
+  `plugin list --json` has a `conflicts` array per plugin. Each conflict
+  includes `kind`, `name` and `with` (a plugin name or `wayu.toml`).
   `wayu doctor` adds a `plugin conflicts` warning (exit code unchanged).
   Several statements on one line (`export X=1; alias gs=...`) are all
   scanned; the ones after the first were ignored.
@@ -2028,15 +2049,16 @@ before these features were removed; they no longer apply.
 
 **--json**
 - `alias list --json`, `const list --json` and `plugin list --json` print
-  an empty JSON list (`{"aliases": []}`, …) when there is nothing to list;
-  they printed `ℹ No … found`.
+  an empty array in `aliases`, `constants` or `plugins` when there is
+  nothing to list. Previously they printed `ℹ No … found`.
 - `plugin list --json` escapes every string (a quote or backslash in a
   path broke the document).
 - `path list --json --source external` (and `--full`) include the external
   `$PATH` entries the table shows (`"source": "external"`); they were
   dropped.
-- `search QUERY --json` prints `{"query": …, "results": [{"type", "name",
-  "value", "match", "field", "score"}], "count": N}`; it ignored `--json`.
+- `search QUERY --json` returns `query`, `results` and `count`. Each result
+  includes `type`, `name`, `value`, `match`, `field` and `score`.
+  Previously the command ignored `--json`.
 - `--json` on a command/action without JSON output (`path add`,
   `const get`, `hooks`, `toml show`, …) exits `64` and names the commands
   that support it; it used to be ignored. Supported: `path|alias|const|
